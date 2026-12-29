@@ -3,8 +3,8 @@ export * as DesktopViewer from "./viewer.ts";
 import type { BotColor } from "@sugabots/contracts";
 import { DesktopUnavailable } from "@sugabots/contracts/errors/computers";
 import { userText } from "@sugabots/errors";
-import { and, eq, not } from "drizzle-orm";
-import { Context, Effect, Layer, type Scope } from "effect";
+import { and, eq, gt, not } from "drizzle-orm";
+import { Context, DateTime, Effect, Fiber, Layer, Schedule, type Scope } from "effect";
 import { ComputerProviderStore } from "../../../computers/computer-provider-store.ts";
 import type { Computers } from "../../../computers/computers.ts";
 import { ProjectComputers } from "../../../computers/project-computers.ts";
@@ -12,6 +12,7 @@ import { query, serviceOperations } from "../../../database/database.ts";
 import {
 	bot as botTable,
 	chatParticipant,
+	computerLease,
 	computer as computerTable,
 	projectBot,
 } from "../../../database/schema.ts";
@@ -54,11 +55,12 @@ export interface Interface {
 	 * The id of the computer the bot's desktop in the chat is shown on, for
 	 * proving again that the member may still use it: refused once the bot
 	 * left the chat, is being deleted, stopped using its computer, or the
-	 * computer is gone.
+	 * computer or this viewer's lease is gone.
 	 */
 	readonly stillShown: <P, C, B>(
 		chat: ReachesChat<P, C>,
 		bot: Named<B, string>,
+		holder: ProjectComputers.Holder,
 	) => Effect.Effect<string, DesktopUnavailable>;
 }
 
@@ -68,6 +70,7 @@ interface OpenedComputer {
 	readonly id: string;
 	readonly computer: Computers.Computer;
 	readonly holder: ProjectComputers.Holder;
+	readonly leaseEnded: Effect.Effect<void>;
 	readonly chat: string;
 	readonly bot: { readonly id: string; readonly color: BotColor };
 }
@@ -158,13 +161,39 @@ export const make = Effect.gen(function* () {
 					const place = { workspaceId: chat.workspace, projectId: chat.project.id };
 					const provider = yield* providers.enabled(place.workspaceId);
 					if (!provider) return yield* new DesktopUnavailable({ reason: COMPUTERS_OFF });
-					const holder: ProjectComputers.Holder = { kind: "viewer", id: yield* ids.random };
+					if (chat.as.kind !== "member")
+						return yield* new DesktopUnavailable({ reason: NO_COMPUTER });
+					const holder: ProjectComputers.Holder = {
+						kind: "viewer",
+						id: `${chat.as.place.actor.memberId}/${yield* ids.random}`,
+					};
 					yield* Effect.addFinalizer(() => projectComputers.release(holder));
 					const { computer, record } = yield* projectComputers.open(place, provider, holder);
+					// Retry a transient database failure, but end the relay before a stalled renewal
+					// could let a member keep working on an expired lease.
+					const renew = projectComputers.renew(holder);
+					const renewal = yield* Effect.forkScoped(
+						renew.pipe(
+							Effect.catchCause((cause) =>
+								Effect.logWarning("Could not renew a desktop lease. Retrying.", cause).pipe(
+									Effect.andThen(Effect.delay(renew, "1 second")),
+								),
+							),
+							Effect.timeoutOrElse({
+								duration: ProjectComputers.LEASE_RENEWAL,
+								orElse: () => Effect.succeed(false),
+							}),
+							Effect.repeat({
+								while: (renewed) => renewed,
+								schedule: Schedule.spaced(ProjectComputers.LEASE_RENEWAL),
+							}),
+						),
+					);
 					return {
 						id: record,
 						computer,
 						holder,
+						leaseEnded: Effect.asVoid(Fiber.await(renewal)),
 						chat: chat.chat.value,
 						bot: shown,
 					};
@@ -186,11 +215,6 @@ export const make = Effect.gen(function* () {
 					// The watch server ignores input, so a viewer's mouse and keys never
 					// reach the desktop, whatever their client sends.
 					const server = canUse.control ? desktop.control : desktop.watch;
-					yield* Effect.forkScoped(
-						projectComputers
-							.renew(opened.holder)
-							.pipe(Effect.delay(ProjectComputers.LEASE_RENEWAL), Effect.forever),
-					);
 					return {
 						endpoint: yield* opened.computer.endpoint(server.port),
 						password: server.password,
@@ -199,7 +223,7 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		stillShown: (chat, bot) =>
+		stillShown: (chat, bot, holder) =>
 			operation(
 				"stillShown",
 				Effect.gen(function* () {
@@ -208,7 +232,12 @@ export const make = Effect.gen(function* () {
 					// the workspace's: switched off, or another switched on instead.
 					const provider = yield* providers.enabled(chat.workspace);
 					if (!provider) return yield* new DesktopUnavailable({ reason: COMPUTERS_OFF });
-					const id = yield* computerOf(chat.project.id, provider.id);
+					const id = yield* computerOf(
+						chat.project.id,
+						provider.id,
+						holder,
+						yield* DateTime.nowAsDate,
+					);
 					if (id === undefined) return yield* new DesktopUnavailable({ reason: NO_COMPUTER });
 					return id;
 				}),
@@ -222,16 +251,31 @@ export const layer = layerNoDeps.pipe(
 	Layer.provide([ProjectComputers.layer, ComputerProviderStore.layer]),
 );
 
-/** The id of the project's computer, if it has one, and it was made by the provider `providerId`. */
-const computerOf = (projectId: string, providerId: string) =>
+/** A forced upgrade can replace the machine under the same record. Only the original lease counts. */
+const computerOf = (
+	projectId: string,
+	providerId: string,
+	holder: ProjectComputers.Holder,
+	now: Date,
+) =>
 	query((db) =>
 		db
 			.select({ id: computerTable.id })
 			.from(computerTable)
+			.innerJoin(
+				computerLease,
+				and(
+					eq(computerLease.computerId, computerTable.id),
+					eq(computerLease.providerComputerId, computerTable.providerComputerId),
+				),
+			)
 			.where(
 				and(
 					eq(computerTable.projectId, projectId),
 					eq(computerTable.computerProviderId, providerId),
+					eq(computerLease.holderKind, holder.kind),
+					eq(computerLease.holderId, holder.id),
+					gt(computerLease.expiresAt, now),
 				),
 			)
 			.limit(1),

@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { streamEvent, userStream } from "@sugabots/contracts";
 import { DesktopUnavailable } from "@sugabots/contracts/errors/computers";
 import type { OutputOf } from "@sugabots/contracts/operations";
 import { userText } from "@sugabots/errors";
-import { and, eq } from "drizzle-orm";
-import { Cause, Effect, Exit, Layer, Queue, Redacted, Scope, Stream } from "effect";
+import { eq } from "drizzle-orm";
+import { Cause, Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
 	seedBot,
@@ -16,20 +16,30 @@ import {
 } from "../../authentication/seed.test-support.ts";
 import { chatServicesForTests } from "../../chats/testing.ts";
 import { DesktopViewer } from "../../chats/tools/browser/viewer.ts";
+import { TurnComputers } from "../../chats/tools/computer/turn-computers.ts";
 import { ComputerProviderStore } from "../../computers/computer-provider-store.ts";
-import { Computers } from "../../computers/computers.ts";
+import { ProjectComputerSetup } from "../../computers/project-computer-setup.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
-import { Database, query } from "../../database/database.ts";
+import { inMemoryComputers } from "../../computers/testing.ts";
+import { type Database, query } from "../../database/database.ts";
 import { EventBus } from "../../database/events/bus.ts";
 import { EventOutbox } from "../../database/events/outbox.ts";
 import { EventStore } from "../../database/events/store.ts";
-import { chatParticipant, computerProvider, session } from "../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
+import { chatParticipant, computer, project, session, turn } from "../../database/schema.ts";
+import {
+	closeDatabase,
+	holdTransaction,
+	onDatabase,
+	runOnPostgres,
+} from "../../database/testing.ts";
+import { ChatFileStore } from "../../files/chat-file-store.ts";
 import type { UserSession } from "../../principal.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import { Streams } from "../../streams/streams.ts";
-import { unimplemented } from "../../testing.ts";
 import { type CallOperation, servedRegistry } from "../testing.ts";
+import { forceComputerChange, projectComputer } from "./project-computer.ts";
+import { resetComputer } from "./reset-computer.ts";
+import { setBotAccess } from "./set-bot-access.ts";
 import { viewDesktop } from "./view-desktop.ts";
 
 type Opened = OutputOf<"computers.viewDesktop">;
@@ -50,95 +60,56 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 	/** Chats where the stand-in finds the bot gone after the desktop opened. */
 	const leftAfterOpening = new Set<string>();
 
-	const unexpectedComputerCall = () =>
-		Effect.die(new Error("The desktop stand-in owns computer calls"));
-	const desktopComputer = {
-		id: Computers.ComputerId("desktop-test"),
-		exec: unexpectedComputerCall,
-		readFile: unexpectedComputerCall,
-		writeFile: unexpectedComputerCall,
-		downloadFile: unexpectedComputerCall,
-		uploadFile: unexpectedComputerCall,
-		endpoint: unexpectedComputerCall,
-		setNetwork: unexpectedComputerCall,
-	} satisfies Computers.Computer;
+	let setup: ProjectComputerSetup.Interface;
+	let steps: TurnComputers.Interface;
+	let providers: ComputerProviderStore.Interface;
+	let standIn: DesktopViewer.Interface;
+	const computers = inMemoryComputers({ workKeptApart: true });
+	const run = <A, E>(effect: Effect.Effect<A, E, ProjectComputerSetup.Service | Database>) =>
+		runOnPostgres(Effect.provideService(effect, ProjectComputerSetup.Service, setup));
 
-	/**
-	 * Shows a desktop on the computer seeded for the chat's project, once the
-	 * viewer's own check finds the bot works there, as it does again on each
-	 * proof: only opening a computer and starting its desktop are stood in for.
-	 */
-	const standInOver = (production: DesktopViewer.Interface) =>
-		DesktopViewer.Service.of({
-			openComputer: (chat, shown) =>
-				Effect.map(production.stillShown(chat, shown), (id) => ({
-					id,
-					computer: desktopComputer,
-					holder: { kind: "viewer", id: randomUUID() },
-					chat: chat.chat.value,
-					bot: { id: shown.value, color: "green" },
-				})),
+	beforeAll(async () => {
+		const chats = await chatServicesForTests(bus);
+		({ call } = await servedRegistry({ chats, bus: Layer.succeed(EventBus.Service, bus) }));
+		signedIn = principals(await authenticators());
+		const [production, computerSetup, store, turnComputers] = await runOnPostgres(
+			Effect.all([
+				DesktopViewer.Service,
+				ProjectComputerSetup.Service,
+				ComputerProviderStore.Service,
+				TurnComputers.Service,
+			]).pipe(
+				Effect.provide(
+					Layer.mergeAll(
+						DesktopViewer.layerNoDeps,
+						ProjectComputerSetup.layerNoDeps,
+						TurnComputers.layerNoDeps,
+					).pipe(
+						Layer.provideMerge(ProjectComputers.layerNoDeps),
+						Layer.provideMerge(ComputerProviderStore.layer),
+						Layer.provide([computers.layer, ChatFileStore.layer]),
+						Layer.provide(Layer.succeedContext(chats)),
+					),
+				),
+			),
+		);
+		setup = computerSetup;
+		steps = turnComputers;
+		providers = store;
+		// Keep real leases and access checks. Only starting the desktop is stood in for.
+		standIn = DesktopViewer.Service.of({
+			openComputer: production.openComputer,
 			show: (opened, canUse) =>
 				Effect.succeed({
 					endpoint: { url: `http://desktop.test/${opened.id}`, headers: {} },
 					password: "password",
 					control: canUse.control,
 				}),
-			stillShown: (chat, shown) =>
+			stillShown: (chat, shown, holder) =>
 				leftAfterOpening.has(chat.chat.value)
 					? Effect.fail(new DesktopUnavailable({ reason: userText`The bot has no desktop here.` }))
-					: production.stillShown(chat, shown),
+					: production.stillShown(chat, shown, holder),
 		});
-	let standIn: DesktopViewer.Interface;
-
-	const unreachableProvider: Computers.ProviderAccess = {
-		provider: "opensandbox",
-		baseUrl: "http://computers.test",
-		apiKey: Redacted.make("never-used"),
-		image: "debian",
-		size: { cpuCount: 1, memoryGiB: 1 },
-		networkMode: "allowed-hosts-only",
-	};
-	/** The workspace's enabled provider, as stored, with no way to reach it: the stand-in makes no computer. */
-	let database: Database["Service"];
-	const enabledProvider = (workspaceId: string) =>
-		query((db) =>
-			db
-				.select({
-					id: computerProvider.id,
-					configurationRevision: computerProvider.configurationRevision,
-				})
-				.from(computerProvider)
-				.where(
-					and(eq(computerProvider.workspaceId, workspaceId), eq(computerProvider.enabled, true)),
-				)
-				.limit(1),
-		).pipe(
-			Effect.map(
-				([row]): ComputerProviderStore.Configured | undefined =>
-					row && { ...row, access: unreachableProvider },
-			),
-			Effect.provideService(Database, database),
-		);
-
-	beforeAll(async () => {
-		const chats = await chatServicesForTests(bus);
-		({ call } = await servedRegistry({ chats, bus: Layer.succeed(EventBus.Service, bus) }));
-		signedIn = principals(await authenticators());
-		database = await runOnPostgres(Effect.service(Database));
-		standIn = standInOver(
-			await runOnPostgres(
-				Effect.provide(
-					DesktopViewer.Service,
-					DesktopViewer.layerNoDeps.pipe(
-						Layer.provide([
-							unimplemented(ProjectComputers.Service),
-							unimplemented(ComputerProviderStore.Service, { enabled: enabledProvider }),
-						]),
-					),
-				),
-			),
-		);
 		streams = await runOnPostgres(
 			Effect.provide(
 				Streams.Service,
@@ -247,17 +218,192 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		});
 		const chat = await seedProjectChat(workspace, project, ed);
 		await onDatabase((db) => db.insert(chatParticipant).values({ chatId: chat, botId: pub.id }));
-		await seedComputer(workspace, project);
-		const [provider] = await onDatabase((db) =>
-			db
-				.update(computerProvider)
-				.set({ enabled: true })
-				.where(eq(computerProvider.workspaceId, workspace))
-				.returning({ id: computerProvider.id }),
+		const provider = await runOnPostgres(
+			providers.create(workspace, {
+				createdById: admin,
+				provider: {
+					settings: {
+						builtIn: "opensandbox",
+						serverUrl: "http://computers.test",
+						image: `debian@sha256:${"a".repeat(64)}`,
+					},
+					enabled: true,
+					apiKey: "test",
+				},
+			}),
 		);
-		if (!provider) throw new Error("The computer has no provider");
 		return { workspace, admin, ed, vi, erin, pub, project, chat, provider: provider.id };
 	};
+
+	const request = { kind: "request" } as const;
+	const status = async (principal: UserSession, projectId: string) => {
+		const { computer } = await run(projectComputer.run(principal, { projectId }, request));
+		if (computer.kind !== "present") throw new Error("Expected an open computer");
+		return computer;
+	};
+	const review = async (principal: UserSession, projectId: string) => {
+		const { impact } = await status(principal, projectId);
+		if (!impact) throw new Error("Expected work to review");
+		return impact;
+	};
+	const force = (
+		principal: UserSession,
+		projectId: string,
+		action: "reset" | "upgrade",
+		confirmation: string,
+	) => run(forceComputerChange.run(principal, { projectId, action, confirmation }, request));
+
+	it("shows only Managers who will disconnect and requires confirmation for the same action and sessions", async () => {
+		const world = await staffed();
+		const projectId = world.project;
+		const ed = await signedIn.member(world.ed);
+		const manager = await signedIn.member(world.admin);
+		const first = await view(ed, world.chat, world.pub.id);
+		expect((await status(ed, projectId)).impact).toBeUndefined();
+		const impact = await review(manager, projectId);
+		expect(impact.viewers).toEqual([expect.stringMatching(/^Member .* \(@.+\)$/)]);
+		const upgrade = (principal: UserSession, confirmation: string) =>
+			force(principal, projectId, "upgrade", confirmation);
+		await expect(upgrade(ed, impact.upgrade)).rejects.toMatchObject({ _tag: "ActionForbidden" });
+		await expect(upgrade(manager, impact.reset)).rejects.toMatchObject({ _tag: "ComputerInUse" });
+
+		const second = await view(ed, world.chat, world.pub.id);
+		await expect(upgrade(manager, impact.upgrade)).rejects.toMatchObject({
+			_tag: "ComputerInUse",
+		});
+		const current = await review(manager, projectId);
+		expect(current.viewers).toEqual(impact.viewers);
+		await upgrade(manager, current.upgrade);
+		expect(await Promise.all([first.ends(), second.ends()])).toEqual([true, true]);
+	});
+
+	it("lets only the member in a direct chat force a reset there, even when someone else manages the bot", async () => {
+		const world = await staffed();
+		const ed = await signedIn.member(world.ed);
+		const manager = await signedIn.member(world.admin);
+		const botId = world.pub.id;
+		const { projectId } = await call(ed, "bots.open", { botId });
+		await run(setBotAccess.run(ed, { projectId, botId, granted: true }, request));
+		const chat = await seedProjectChat(world.workspace, projectId, world.ed);
+		const viewer = await view(ed, chat, botId);
+		const impact = await review(ed, projectId);
+		const reset = (principal: UserSession) => force(principal, projectId, "reset", impact.reset);
+		await expect(status(manager, projectId)).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await expect(reset(manager)).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await reset(ed);
+		expect(await viewer.ends()).toBe(true);
+	});
+
+	it("keeps a bot's shared history private while its computer is busy", async () => {
+		const { workspace, admin, pub } = await staffed();
+		const owner = await signedIn.member(admin);
+		const chat = await seedProjectChat(workspace, pub.defaultProject, admin);
+		await view(owner, chat, pub.id);
+		const computer = await status(owner, pub.defaultProject);
+		expect(computer.membersWatching).toBe(1);
+		expect(computer.impact).toBeUndefined();
+		await expect(force(owner, pub.defaultProject, "reset", "a".repeat(64))).rejects.toMatchObject({
+			_tag: "ActionForbidden",
+		});
+	});
+
+	it("keeps the desktop session when the upgrade cannot find its source", async () => {
+		const { admin, project, chat, pub } = await staffed();
+		const manager = await signedIn.member(admin);
+		await view(manager, chat, pub.id);
+		const impact = await review(manager, project);
+		const [machine] = await onDatabase((db) =>
+			db.select().from(computer).where(eq(computer.projectId, project)),
+		);
+		if (!machine) throw new Error("Expected an open computer");
+		computers.lose(machine.providerComputerId);
+		await expect(force(manager, project, "upgrade", impact.upgrade)).rejects.toMatchObject({
+			_tag: "NoComputer",
+		});
+		expect((await status(manager, project)).membersWatching).toBe(1);
+	});
+
+	it("rechecks the Manager's role after waiting to reset a busy computer", async () => {
+		const world = await staffed();
+		const projectId = world.project;
+		const manager = await signedIn.member(world.admin);
+		const ed = await signedIn.member(world.ed);
+		await call(manager, "projects.changeRole", { projectId, memberId: world.ed, role: "manager" });
+		await view(manager, world.chat, world.pub.id);
+		const impact = await review(ed, projectId);
+		const held = holdTransaction(
+			query((db) =>
+				db.select().from(computer).where(eq(computer.projectId, projectId)).for("update"),
+			),
+		);
+		await held.held;
+		const reset = force(ed, projectId, "reset", impact.reset);
+		await held.waitForWaiters(1);
+		await call(manager, "projects.changeRole", {
+			projectId,
+			memberId: world.ed,
+			role: "contributor",
+		});
+		await held.release();
+		await expect(reset).rejects.toMatchObject({ _tag: "ActionForbidden" });
+		expect((await status(manager, projectId)).membersWatching).toBe(1);
+	});
+
+	it("waits for just the interrupted work to release the computer before upgrading", async () => {
+		const world = await staffed();
+		const projectId = world.project;
+		const manager = await signedIn.member(world.admin);
+		const working = await signedIn.botFor(world.ed, world.pub.id, world.chat);
+		const otherChat = await seedProjectChat(world.workspace, projectId, world.ed);
+		const other = await signedIn.botFor(world.ed, world.pub.id, otherChat);
+		const step = steps.forStep(working, {
+			workspaceId: world.workspace,
+			projectId,
+			turnId: working.turn,
+			chatId: world.chat,
+			botId: working.bot,
+			color: "green",
+			naturalBrowsing: false,
+			acceptsImages: false,
+		});
+		const { release } = await runOnPostgres(
+			Effect.gen(function* () {
+				// Several short steps together outlast a lease, even without another computer call.
+				yield* TestClock.setTime(Date.now() - 100_000);
+				let latest = yield* Effect.scoped(
+					Effect.tap(step, ({ atPlace }) => {
+						if (!atPlace) throw new Error("Expected computer access");
+						return Effect.tryPromise(() => atPlace.open());
+					}),
+				);
+				for (let i = 0; i < 5; i++) {
+					yield* TestClock.adjust("20 seconds");
+					latest = yield* Effect.scoped(step);
+				}
+				return latest;
+			}).pipe(Effect.provide(TestClock.layer())),
+		);
+		const impact = await review(manager, projectId);
+		expect(impact.work).toEqual([{ bot: expect.stringMatching(/^Bot /), chat: "Chat" }]);
+		await expect(run(resetComputer.run(manager, { projectId }, request))).rejects.toMatchObject({
+			_tag: "ComputerInUse",
+		});
+		const interrupted = (id: string) =>
+			onDatabase((db) =>
+				db.select({ endRequested: turn.endRequested }).from(turn).where(eq(turn.id, id)),
+			);
+		const upgrading = force(manager, projectId, "upgrade", impact.upgrade);
+		try {
+			await vi.waitFor(async () =>
+				expect(await interrupted(working.turn)).toEqual([{ endRequested: "interrupted" }]),
+			);
+			expect(await interrupted(other.turn)).toEqual([{ endRequested: null }]);
+			expect((await status(manager, projectId)).turnsUsing).toBe(1);
+		} finally {
+			await runOnPostgres(release);
+			await upgrading;
+		}
+	});
 
 	it("allows Contributors to control the desktop and refuses Viewers before opening the computer", async () => {
 		const world = await staffed();
@@ -347,11 +493,17 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const world = await staffed();
 		const ed = await view(await signedIn.member(world.ed), world.chat, world.pub.id);
 
-		await call(await signedIn.member(world.admin), "projectComputer.setBotAccess", {
-			projectId: world.project,
-			botId: world.pub.id,
-			granted: false,
-		});
+		await run(
+			setBotAccess.run(
+				await signedIn.member(world.admin),
+				{
+					projectId: world.project,
+					botId: world.pub.id,
+					granted: false,
+				},
+				{ kind: "request" },
+			),
+		);
 
 		expect(await ed.ends()).toBe(true);
 	});
@@ -373,29 +525,49 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		});
 	});
 
-	it("closes once its bot leaves the chat's project, and opens no more for it there", async () => {
-		const world = await staffed();
-		const helper = await seedBot(world.workspace, { createdById: world.ed, usesComputer: true });
-		const ed = await signedIn.member(world.ed);
-		const manager = await signedIn.member(world.admin);
-		await call(manager, "projects.addBot", { projectId: world.project, botId: helper.id });
-		await onDatabase((db) =>
-			db.insert(chatParticipant).values({ chatId: world.chat, botId: helper.id }),
-		);
-		await call(manager, "projectComputer.setBotAccess", {
-			projectId: world.project,
-			botId: helper.id,
-			granted: true,
-		});
-		const watching = await view(ed, world.chat, helper.id);
+	it.each(["leaves the project", "starts being deleted"])(
+		"closes and refuses to reopen once a participating bot %s",
+		async (change) => {
+			const world = await staffed();
+			const helper = await seedBot(world.workspace, { createdById: world.ed, usesComputer: true });
+			const ed = await signedIn.member(world.ed);
+			const manager = await signedIn.member(world.admin);
+			await call(manager, "projects.addBot", { projectId: world.project, botId: helper.id });
+			await onDatabase((db) =>
+				db.insert(chatParticipant).values({ chatId: world.chat, botId: helper.id }),
+			);
+			await run(
+				setBotAccess.run(
+					manager,
+					{
+						projectId: world.project,
+						botId: helper.id,
+						granted: true,
+					},
+					{ kind: "request" },
+				),
+			);
+			const watching = await view(ed, world.chat, helper.id);
 
-		await call(manager, "projects.removeBot", { projectId: world.project, botId: helper.id });
+			if (change === "leaves the project") {
+				await call(manager, "projects.removeBot", { projectId: world.project, botId: helper.id });
+			} else {
+				await onDatabase((db) =>
+					db.update(project).set({ deleting: true }).where(eq(project.id, helper.defaultProject)),
+				);
+				// Recheck while deletion is still pending and the bot is still in the project.
+				await call(manager, "projects.addMember", {
+					projectId: world.project,
+					memberId: world.erin,
+				});
+			}
 
-		expect(await watching.ends()).toBe(true);
-		await expect(view(ed, world.chat, helper.id)).rejects.toMatchObject({
-			_tag: "DesktopUnavailable",
-		});
-	});
+			expect(await watching.ends()).toBe(true);
+			await expect(view(ed, world.chat, helper.id)).rejects.toMatchObject({
+				_tag: "DesktopUnavailable",
+			});
+		},
+	);
 
 	it("refuses to open, handing on no desktop, when its first proof after opening is refused", async () => {
 		const world = await staffed();

@@ -260,7 +260,8 @@ describe("a project's computer, over an in-memory provider", () => {
 
 		expect(one.computer.id).toBe(other.computer.id);
 		expect(theOnly(world.provider.computers()).id).toBe(one.computer.id);
-		expect(await world.status()).toMatchObject({ kind: "present", turnsUsing: 2 });
+		const status = await world.status();
+		expect(status.kind === "present" && status.activity.turns.size).toBe(2);
 	});
 
 	it.each([
@@ -452,7 +453,6 @@ describe("a project's computer, over an in-memory provider", () => {
 			expect(now).toMatchObject({
 				kind: "present",
 				state: "running",
-				turnsUsing: 1,
 				image: `debian@${DEBIAN_DIGEST}`,
 				upgradeAvailable: false,
 			});
@@ -567,17 +567,27 @@ describe("a project's computer, over an in-memory provider", () => {
 			expect(replacement.record).not.toBe(first.record);
 		});
 
-		it("won't reset a computer a turn is using, and resets it once the turn lets go", async () => {
-			const world = await startWorld();
-			await world.open();
+		it("protects an open desktop until its abandoned session expires, even if a late renewal arrives", async () => {
+			const world = await startWorld({ workKeptApart: true });
+			const viewer = { kind: "viewer", id: crypto.randomUUID() } as const;
+			const opened = await world.open(viewer);
+			const provider = await world.enabledProvider();
+			const reset = () => runOnPostgres(world.projectComputers.reset(world.project));
+			const upgrade = () => runOnPostgres(world.projectComputers.upgrade(world.project, provider));
 
-			const refused = await runOnPostgres(Effect.flip(world.projectComputers.reset(world.project)));
-			const keptWhileUsed = world.provider.computers();
-			await world.release();
-			await runOnPostgres(world.projectComputers.reset(world.project));
-
-			expect(refused).toBeInstanceOf(ProjectComputers.ComputerInUse);
-			expect(keptWhileUsed).toHaveLength(1);
+			await expect(reset()).rejects.toBeInstanceOf(ProjectComputers.ComputerInUse);
+			await expect(upgrade()).rejects.toBeInstanceOf(ProjectComputers.ComputerInUse);
+			expect(theOnly(world.provider.computers()).id).toBe(opened.computer.id);
+			await onDatabase((db) =>
+				db
+					.update(computerLease)
+					.set({ expiresAt: new Date(0) })
+					.where(eq(computerLease.holderId, viewer.id)),
+			);
+			await runOnPostgres(Effect.scoped(world.projectComputers.renew(viewer)));
+			await upgrade();
+			expect(theOnly(world.provider.computers()).id).not.toBe(opened.computer.id);
+			await reset();
 			expect((await world.status()).kind).toBe("none");
 			expect(world.provider.computers()).toEqual([]);
 		});

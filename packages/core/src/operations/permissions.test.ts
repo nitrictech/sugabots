@@ -974,6 +974,11 @@ const rows: {
 		postProofFailure: "NoComputerProvider",
 		outcomes: managesJ,
 	},
+	"projectComputer.forceChange": {
+		input: ({ a }) => ({ projectId: a.project, action: "upgrade", confirmation: "a".repeat(64) }),
+		postProofFailure: "NoComputerProvider",
+		outcomes: managesJSignedIn,
+	},
 	"chats.renameChat": {
 		input: async (fixture) => ({ ...(await freshChat(fixture)), name: "Launch notes" }),
 		outcomes: managesJ,

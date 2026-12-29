@@ -57,8 +57,8 @@ import {
 
 /**
  * The computer a bot's turn works on: its chat's project's, opened by the
- * step's first call that needs it and kept for the rest of the step, which
- * holds a lease on it. The computers operations use it, each having proved
+ * first call that needs it and held through the turn's following steps.
+ * The computers operations use it, each having proved
  * `CanUseChatComputer` for its call, and find the step's computer by the
  * turn and execution that proof names. A step that may not use it is still
  * told why in its note; its calls are refused by that proof.
@@ -67,8 +67,7 @@ export interface Interface {
 	/**
 	 * The turn's computer for a step, opened on first use and found by the
 	 * computers operations for the rest of the step. While the scope is open
-	 * the turn's lease on it is renewed; it is released when the scope closes,
-	 * which is when the step ends.
+	 * the turn's lease on it is renewed.
 	 */
 	readonly forStep: (
 		principal: BotPrincipal,
@@ -232,7 +231,12 @@ export const make = Effect.gen(function* () {
 					attach,
 					sharing,
 				});
-				return { note: NO_COMPUTER_NOTE, atPlace: undefined, asksForHosts: false };
+				return {
+					note: NO_COMPUTER_NOTE,
+					atPlace: undefined,
+					asksForHosts: false,
+					release: Effect.void,
+				};
 			}
 			const project = { workspaceId, projectId };
 			const at = computers.forAccess(provider.access);
@@ -240,14 +244,22 @@ export const make = Effect.gen(function* () {
 				"forStep",
 				Effect.all([reachOf(project, at), projectComputers.diskOf(project)]),
 			);
-			// Each step holds a lease of its own, so a step's release can't end the
-			// lease of another step of the turn that is still running.
-			const holder: ProjectComputers.Holder = { kind: "turn", id: `${key}/${yield* ids.random}` };
-			yield* Effect.addFinalizer(() => projectComputers.release(holder));
+			// Several short steps can outlast a lease without another computer call.
+			// Renew on entry as well as during a long step.
+			const holder: ProjectComputers.Holder = { kind: "turn", id: key };
+			const renew = projectComputers
+				.renew(holder)
+				.pipe(
+					Effect.catchCause((cause) =>
+						Effect.logWarning("Could not renew a turn's computer lease", cause),
+					),
+				);
+			let needsRelease = (yield* renew) !== false;
+			const release = Effect.suspend(() =>
+				needsRelease ? projectComputers.release(holder) : Effect.void,
+			);
 			yield* Effect.forkScoped(
-				projectComputers
-					.renew(holder)
-					.pipe(Effect.delay(ProjectComputers.LEASE_RENEWAL), Effect.forever),
+				renew.pipe(Effect.delay(ProjectComputers.LEASE_RENEWAL), Effect.forever),
 			);
 			// The browser and other tools work through promises, with the step's services.
 			const run = effectRunner<never>({
@@ -256,8 +268,9 @@ export const make = Effect.gen(function* () {
 			// Opening the computer serves every call in the step, so it stops when
 			// the step ends rather than with the call that started it.
 			const stepEnded = yield* Effect.abortSignal;
-			const opening = openOncePerTurn((checkedProvider) =>
-				run(
+			const opening = openOncePerTurn((checkedProvider) => {
+				needsRelease = true;
+				return run(
 					projectComputers
 						.open(project, checkedProvider, holder)
 						.pipe(
@@ -270,8 +283,8 @@ export const make = Effect.gen(function* () {
 							),
 						),
 					{ signal: stepEnded },
-				),
-			);
+				);
+			});
 			const bindComputer = (checkedProvider: ComputerProviderStore.Configured): TurnComputer => ({
 				run,
 				open: async () => {
@@ -299,12 +312,14 @@ export const make = Effect.gen(function* () {
 			});
 			if (!usable) {
 				return {
+					release,
 					note: NO_COMPUTER_NOTE,
 					atPlace: undefined,
 					asksForHosts: false,
 				};
 			}
 			return {
+				release,
 				note: [placeNote(place), networkNote(reach), diskNote(disk)]
 					.filter((line) => line !== undefined)
 					.join("\n\n"),
@@ -454,6 +469,8 @@ export const layer = layerNoDeps.pipe(
 
 /** What a step is told of its computer, and what other tools working there use. */
 export interface Step {
+	/** Releases this execution's lease when the turn finishes or waits for approval. */
+	readonly release: Effect.Effect<void>;
 	/** What the model is told of the computer with the turn, as it may change between turns. */
 	readonly note: string | undefined;
 	/** The computer and the bot's place in it, when the bot may use it, for other tools that work there. */
@@ -529,7 +546,7 @@ function inComputer<A extends object>(
 }
 
 /**
- * Opens the step's computer, which takes the step's lease on it, and checks it
+ * Opens the step's computer, which takes the turn's lease on it, and checks it
  * is the one `expected` names: a computer reset, made or moved to another
  * machine since the call was approved needs a fresh approval. A refusal the
  * bot can act on becomes a result.

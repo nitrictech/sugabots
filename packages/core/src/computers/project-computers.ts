@@ -16,6 +16,11 @@ import {
 	NoComputer,
 	UpgradeFailed,
 } from "@sugabots/contracts/errors/computers";
+import type {
+	ActionForbidden,
+	BotCannotReach,
+	ResourceHidden,
+} from "@sugabots/contracts/errors/proofs";
 import { userText } from "@sugabots/errors";
 import { and, eq, gt, inArray, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import {
@@ -49,11 +54,17 @@ import {
 	workspace as workspaceTable,
 } from "../database/schema.ts";
 import { Ids } from "../ids/ids.ts";
+import type { Principal } from "../principal.ts";
 import type { DeletionRecorded, ProjectDeletionRecorded } from "../proofs/deletion-started.ts";
 import type { DoesStoredWork } from "../proofs/does-stored-work.ts";
+import { proveCanInterruptComputer, proveCanManageProject } from "../proofs/project-permissions.ts";
+import { named } from "../proofs/proof.ts";
+import { proveReachesProject } from "../proofs/reaches-project.ts";
+import { underWorkspaceLock } from "../proofs/workspace-lock.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { reachOf } from "./allowed-hosts.ts";
+import { type Activity, activityOf, impactFor } from "./computer-activity.ts";
 import { type DiskUsage, measureDisk } from "./computer-disk.ts";
 import { prepareDiskClearing, SET_ASIDE_DIRECTORY } from "./computer-disk-clearing.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
@@ -66,9 +77,9 @@ const LEASE = Duration.seconds(90);
 const INTENT_LIFETIME = Duration.seconds(60);
 const INTENT_RENEWAL = Duration.seconds(15);
 const INTENT_RETRY = Duration.seconds(1);
-/** How often a turn renews its lease, well inside {@link LEASE}. */
+/** How often a turn or desktop viewer renews its lease, well inside {@link LEASE}. */
 export const LEASE_RENEWAL = Duration.seconds(30);
-/** How long a computer sits with no turn using it before it is asleep. */
+/** How long a computer sits unused before it goes to sleep. */
 const IDLE_BEFORE_SLEEP = Duration.minutes(5);
 /** How often the sweeps look for idle computers to put to sleep, and running ones to measure. */
 const SWEEP_INTERVAL = Duration.minutes(1);
@@ -98,8 +109,8 @@ const CLEARED_BELOW_SHARE = 0.7;
 /**
  * The only writer of `computer` and `computer_lease`: each project's one
  * computer, made the first time one of its bots needs it, then opened, and resumed, on
- * every later use. A turn using it holds a lease, and a computer no turn has
- * held for {@link IDLE_BEFORE_SLEEP} is asleep, so it stops costing compute.
+ * every later use. Turns and desktop viewers hold leases. Once nobody has held
+ * one for {@link IDLE_BEFORE_SLEEP}, the computer sleeps to stop costing compute.
  * A turn waiting for a member's approval has ended its run and holds no
  * lease, so nobody pays for a computer while a member is away.
  */
@@ -120,8 +131,11 @@ export interface Interface {
 		providerId: string,
 		opened: Opened,
 	) => Effect.Effect<void, Computers.Unavailable>;
-	/** Extends `holder`'s leases and refreshes changed network rules. */
-	readonly renew: (holder: Holder) => Effect.Effect<void, never, Scope.Scope>;
+	/**
+	 * Extends active leases and refreshes changed network rules. If no lease
+	 * was renewed, a desktop viewer must open a new session.
+	 */
+	readonly renew: (holder: Holder) => Effect.Effect<boolean, never, Scope.Scope>;
 	/** Ends `holder`'s leases, starting the idle time of the computers it held. */
 	readonly release: (holder: Holder) => Effect.Effect<void>;
 	readonly sleepIfIdle: <P, I>(
@@ -184,7 +198,8 @@ export interface Interface {
 	/** Destroys the project's computer and forgets it; its next use makes a new one. */
 	readonly reset: (
 		project: Project,
-	) => Effect.Effect<void, ClaimLost | ComputerInUse | Computers.Unavailable>;
+		request?: Change,
+	) => Effect.Effect<void, ChangeRefusal | ClaimLost | ComputerInUse | Computers.Unavailable>;
 	/**
 	 * Destroys the project's computer at its provider and forgets it, even while a
 	 * turn uses it, for a project about to be deleted, or a bot with its default
@@ -214,9 +229,10 @@ export interface Interface {
 	readonly upgrade: (
 		project: Project,
 		provider: ComputerProviderStore.Configured,
+		request?: Change,
 	) => Effect.Effect<
 		void,
-		ClaimLost | ComputerInUse | NoComputer | UpgradeFailed | Computers.Unavailable
+		ChangeRefusal | ClaimLost | ComputerInUse | NoComputer | UpgradeFailed | Computers.Unavailable
 	>;
 }
 
@@ -504,18 +520,6 @@ export const make = Effect.gen(function* () {
 	const forget = (row: ComputerRow) =>
 		query((db) => db.delete(computerTable).where(sameComputer(row)));
 
-	/**
-	 * Destroys `row`'s computer at its provider. One whose provider's settings
-	 * can't be read fails, keeping its record: forgetting it would leave the
-	 * machine running with nothing to find it.
-	 */
-	const destroyAtProvider = <E, R>(row: ComputerRow, beforeDestroy: Effect.Effect<void, E, R>) =>
-		Effect.gen(function* () {
-			const at = yield* reachableProvider(row);
-			yield* beforeDestroy;
-			yield* at.destroy(row.providerComputerId);
-		});
-
 	/** The provider that made `machine`, failing when its settings can't be read. */
 	const reachableProvider = (machine: { workspaceId: string; computerProviderId: string }) =>
 		Effect.flatMap(
@@ -683,9 +687,17 @@ export const make = Effect.gen(function* () {
 			}
 		});
 
-	const destroyClaimedComputer = (row: ComputerRow, intentId: string) =>
+	const destroyClaimedComputer = <E = never>(
+		row: ComputerRow,
+		intentId: string,
+		beforeDestroy: Effect.Effect<void, E, Database> = Effect.void,
+	) =>
 		Effect.gen(function* () {
-			yield* destroyAtProvider(row, requireIntent(row, intentId));
+			// Missing settings must leave both the record and any live sessions intact.
+			const at = yield* reachableProvider(row);
+			yield* beforeDestroy;
+			yield* requireIntent(row, intentId);
+			yield* at.destroy(row.providerComputerId);
 			const now = yield* DateTime.nowAsDate;
 			const [removed] = yield* query((db) =>
 				db
@@ -695,11 +707,6 @@ export const make = Effect.gen(function* () {
 			);
 			if (!removed) return yield* new ClaimLost();
 		});
-
-	const resetClaimedComputer = (row: ComputerRow, intentId: string) =>
-		Effect.andThen(requireIdle(row.id), destroyClaimedComputer(row, intentId)).pipe(
-			Effect.uninterruptible,
-		);
 
 	const destroyProjectComputer = (project: Project) =>
 		withComputerIntent(inProject(project), () => undefined, destroyClaimedComputer).pipe(
@@ -1205,36 +1212,83 @@ export const make = Effect.gen(function* () {
 				),
 		);
 
-	/** Who holds a live lease on the computer: turns, and members watching a desktop. */
-	const holders = (computerId: string) =>
-		Effect.gen(function* () {
-			const now = yield* DateTime.nowAsDate;
-			const leases = yield* query((db) =>
-				db
-					.select({ holderKind: computerLease.holderKind })
-					.from(computerLease)
-					.innerJoin(computerTable, leaseMatchesComputer())
-					.where(and(eq(computerLease.computerId, computerId), gt(computerLease.expiresAt, now))),
-			);
-			const turns = leases.filter(({ holderKind }) => holderKind === "turn").length;
-			return { turns, watching: leases.length - turns };
-		});
-
-	/** Fails while a turn is using the computer, which a reset or upgrade would pull out from under it. */
-	const requireIdle = (computerId: string) =>
-		Effect.flatMap(holders(computerId), ({ turns }) =>
-			turns > 0 ? Effect.fail(new ComputerInUse()) : Effect.void,
+	/** The intent excludes new leases. Recheck access after waiting for it, before interrupting anyone. */
+	const prepareChange = (
+		row: ComputerRow,
+		intentId: string,
+		request?: Change,
+		upgradeTo?: ComputerProviderStore.Configured,
+	) => {
+		const idle = Effect.flatMap(activityOf(row), ({ leases }) =>
+			leases.length ? Effect.fail(new ComputerInUse()) : Effect.void,
 		);
+		if (!request) return idle;
+		return underWorkspaceLock(request.principal, row.workspaceId, ({ principal }) =>
+			named(row.projectId, (project) =>
+				Effect.gen(function* () {
+					const reach = yield* proveReachesProject(principal, project);
+					if (request.confirmation === undefined) {
+						yield* proveCanManageProject(reach);
+						return yield* idle;
+					}
+					const { member } = yield* proveCanInterruptComputer(reach);
+					const current = upgradeTo && (yield* providers.enabled(row.workspaceId));
+					if (
+						upgradeTo &&
+						(current?.id !== upgradeTo.id ||
+							current.configurationRevision !== upgradeTo.configurationRevision)
+					)
+						return yield* new ClaimLost();
+					const now = yield* DateTime.nowAsDate;
+					if (!(yield* lockComputer(claimedComputer(row, intentId, now))))
+						return yield* new ClaimLost();
+					const activity = yield* activityOf(row);
+					if (!activity.leases.length) return yield* new ClaimLost();
+					const impact = yield* impactFor(activity, member.actor.memberId, current);
+					if (impact?.[upgradeTo ? "upgrade" : "reset"] !== request.confirmation)
+						return yield* new ComputerInUse();
+					yield* query((db) =>
+						db
+							.delete(computerLease)
+							.where(
+								and(
+									eq(computerLease.computerId, row.id),
+									eq(computerLease.providerComputerId, row.providerComputerId),
+									eq(computerLease.holderKind, "viewer"),
+								),
+							),
+					);
+					yield* request.interrupt(activity);
+				}),
+			),
+		);
+	};
+
+	/** A stop request reaches the worker after commit. Never copy files while a step can still write them. */
+	const waitForTurns = (row: ComputerRow, intentId: string) =>
+		Effect.gen(function* () {
+			const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(LEASE);
+			while ((yield* activityOf(row)).turns.size > 0) {
+				if ((yield* Clock.currentTimeMillis) >= deadline) {
+					return yield* new UpgradeFailed({
+						reason: userText`A bot is still stopping. Wait for it to finish, then upgrade again.`,
+					});
+				}
+				yield* Effect.sleep(INTENT_RETRY);
+				yield* requireIntent(row, intentId);
+			}
+		});
 
 	/**
 	 * Moves the work of the project's computer, `row`, to a new one `provider`
 	 * makes, as {@link Interface.upgrade} describes, and destroys the old one.
-	 * The caller holds an intent and has checked nobody is using it.
+	 * Check the source before interrupting anyone for a forced upgrade.
 	 */
-	const movedToNewComputer = (
+	const movedToNewComputer = <E = never>(
 		row: ComputerRow,
 		provider: ComputerProviderStore.Configured,
 		intentId: string,
+		beforeMove: Effect.Effect<void, E, Database> = Effect.void,
 	) =>
 		Effect.gen(function* () {
 			const configured = yield* providers.access(row.workspaceId, row.computerProviderId);
@@ -1253,6 +1307,7 @@ export const make = Effect.gen(function* () {
 				.pipe(Effect.catchTag("ComputerMissing", () => Effect.fail(new NoComputer())));
 			if (workKeptApart && provider.id === row.computerProviderId) {
 				const spec = yield* specFor(row, row.id, to);
+				yield* beforeMove;
 				yield* requireIntent(row, intentId);
 				const { computer: fresh, creation } = yield* madeAndRecorded(
 					row,
@@ -1276,6 +1331,8 @@ export const make = Effect.gen(function* () {
 						),
 				}),
 			);
+			yield* beforeMove;
+			yield* requireIntent(row, intentId);
 			const archivePath = `/tmp/sugabots-work-${yield* ids.random}.tgz`;
 			const packed = yield* old.exec(
 				`cd ${Computers.WORK_DIRECTORY} && tar --exclude-vcs-ignores --exclude=./${posix.basename(SET_ASIDE_DIRECTORY)} -czf ${archivePath} .`,
@@ -1458,7 +1515,14 @@ export const make = Effect.gen(function* () {
 									return true;
 								}).pipe(Effect.uninterruptible),
 						).pipe(Effect.catchTag("ClaimLost", () => Effect.succeed({ value: undefined })));
-						if (ready) return { ...result, record } satisfies Opened;
+						// A reset can revoke this lease while opening. Don't reconnect it to a replacement.
+						if (!ready)
+							return yield* new Computers.Unavailable({
+								provider: provider.access.provider,
+								reason: userText`The computer changed while it was opening. Try again.`,
+								cause: undefined,
+							});
+						return { ...result, record } satisfies Opened;
 					}
 				}),
 			),
@@ -1506,7 +1570,9 @@ export const make = Effect.gen(function* () {
 							const renewable = rows.filter(
 								({ computer, expiresAt }) =>
 									expiresAt > DateTime.toDateUtc(now) ||
-									(computer.sleptAt === null && !hasFreshIntent(computer, now)),
+									(holder.kind === "turn" &&
+										computer.sleptAt === null &&
+										!hasFreshIntent(computer, now)),
 							);
 							if (renewable.length === 0) return [];
 							const renewed = yield* query((db) =>
@@ -1533,6 +1599,7 @@ export const make = Effect.gen(function* () {
 					for (const row of rows) {
 						yield* Effect.forkScoped(refreshNetwork(row));
 					}
+					return rows.length > 0;
 				}),
 			),
 
@@ -1717,14 +1784,13 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* (): Effect.fn.Return<Status, never, Database> {
 					const row = yield* recorded(project);
 					if (!row) return { kind: "none" };
-					const using = yield* holders(row.id);
+					const activity = yield* activityOf(row);
 					const present = {
 						kind: "present" as const,
 						providerId: row.computerProviderId,
 						createdAt: row.createdAt,
 						lastUsedAt: row.lastUsedAt,
-						turnsUsing: using.turns,
-						membersWatching: using.watching,
+						activity,
 						disk: measuredDiskOf(row),
 					};
 					const configured = yield* providers.access(row.workspaceId, row.computerProviderId);
@@ -1760,12 +1826,17 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		reset: (project) =>
+		reset: (project, request) =>
 			operation(
 				"reset",
-				withComputerIntent(inProject(project), () => undefined, resetClaimedComputer).pipe(
-					Effect.asVoid,
-				),
+				withComputerIntent(
+					inProject(project),
+					() => undefined,
+					(row, intentId) =>
+						destroyClaimedComputer(row, intentId, prepareChange(row, intentId, request)).pipe(
+							Effect.uninterruptible,
+						),
+				).pipe(Effect.asVoid),
 			),
 
 		destroy: (recorded) =>
@@ -1795,16 +1866,25 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		upgrade: (project, provider) =>
+		upgrade: (project, provider, request) =>
 			operation(
 				"upgrade",
 				withComputerIntent(
 					inProject(project),
 					() => undefined,
-					(row, intentId) =>
-						Effect.andThen(requireIdle(row.id), movedToNewComputer(row, provider, intentId)).pipe(
-							Effect.uninterruptible,
-						),
+					(row, intentId) => {
+						const prepare = prepareChange(row, intentId, request, provider);
+						const upgrade =
+							request?.confirmation === undefined
+								? Effect.andThen(prepare, movedToNewComputer(row, provider, intentId))
+								: movedToNewComputer(
+										row,
+										provider,
+										intentId,
+										Effect.andThen(prepare, waitForTurns(row, intentId)),
+									);
+						return Effect.uninterruptible(upgrade);
+					},
 				).pipe(Effect.flatMap(({ row }) => (row ? Effect.void : Effect.fail(new NoComputer())))),
 			),
 
@@ -2027,6 +2107,14 @@ export interface Project {
 	readonly projectId: string;
 }
 
+export type ChangeRefusal = ActionForbidden | BotCannotReach | ResourceHidden;
+
+export interface Change {
+	readonly principal: Principal;
+	readonly confirmation?: string;
+	readonly interrupt: (activity: Activity) => Effect.Effect<void, never, Database>;
+}
+
 /** How the project's computer came to be ready, before a lease holds it. */
 type Arrived = Omit<Opened, "record">;
 
@@ -2066,8 +2154,7 @@ type Status =
 			readonly providerId: string;
 			readonly createdAt: Date;
 			readonly lastUsedAt: Date;
-			readonly turnsUsing: number;
-			readonly membersWatching: number;
+			readonly activity: Activity;
 			/** Whether the enabled provider would make it from another image, or is another provider. */
 			readonly upgradeAvailable: boolean;
 			/** Its last measurement, if it has been measured. */

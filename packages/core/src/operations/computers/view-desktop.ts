@@ -41,6 +41,8 @@ export const viewDesktop = defineLongRunningOperation(
 							Effect.map(viewer.show(computer, canUse), (desktop) => ({
 								desktop,
 								computerId: computer.id,
+								holder: computer.holder,
+								leaseEnded: computer.leaseEnded,
 							})),
 						),
 					);
@@ -58,7 +60,7 @@ export const viewDesktop = defineLongRunningOperation(
 								Effect.fail(new ResourceHidden({ resource: "chat" })),
 							),
 						);
-						const computer = yield* viewer.stillShown(reach, bot);
+						const computer = yield* viewer.stillShown(reach, bot, opened.holder);
 						if (computer !== opened.computerId)
 							return yield* new ResourceHidden({ resource: "computer" });
 						yield* named(computer, (computerId) =>
@@ -67,6 +69,9 @@ export const viewDesktop = defineLongRunningOperation(
 					}),
 				),
 			});
-			return { stream: Stream.make(opened.desktop), ended };
+			return {
+				stream: Stream.make(opened.desktop),
+				ended: Effect.raceFirst(ended, opened.leaseEnded),
+			};
 		}),
 );

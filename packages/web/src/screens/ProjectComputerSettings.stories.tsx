@@ -7,7 +7,7 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
-import { expect, screen, within } from "storybook/test";
+import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { chief, storyBots } from "@/shell/story-fixtures.test-support.ts";
 import { SettingsPage } from "@/ui/patterns/settings-page.tsx";
@@ -147,18 +147,35 @@ export const Running = meta.story({
 	},
 });
 
-/** The member controls access to the private computer in their direct chats with Chief. */
+/** An open desktop alone needs confirmation, even in the member's own direct chats. */
 export const DirectChats = meta.story({
 	args: { owner: { bot: { ...chief, defaultProjectId: projectId } }, bots: [chief] },
 	beforeEach({ msw }) {
+		const reset = "a".repeat(64);
 		msw.use(
-			answers({ computer: { kind: "none" }, providerEnabled: true, grantedBotIds: [chief.id] }),
+			answers({
+				...present({
+					membersWatching: 1,
+					impact: { viewers: ["Sam Rivera (@sam)"], work: [], reset, upgrade: "b".repeat(64) },
+				}),
+				grantedBotIds: [chief.id],
+			}),
+			http.post(`${computerUrl}/force-change`, async ({ request }) => {
+				const body = (await request.json()) as { action: string; confirmation: string };
+				if (body.action !== "reset" || body.confirmation !== reset) return HttpResponse.error();
+				return HttpResponse.json({ computer: { kind: "none" }, providerEnabled: true });
+			}),
 		);
 	},
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
 		await expect(
 			await canvas.findByRole("switch", { name: "Allow Chief to use this computer" }),
 		).toBeChecked();
+		await userEvent.click(canvas.getByRole("button", { name: /^Reset/ }));
+		const dialog = await screen.findByRole("dialog");
+		await expect(dialog).toHaveAccessibleDescription(/Sam Rivera .*working files.*Files/);
+		await userEvent.click(within(dialog).getByRole("button", { name: "Reset anyway" }));
+		await expect(await canvas.findByText("No computer yet")).toBeVisible();
 	},
 });
 
@@ -233,13 +250,35 @@ export const AsleepWithUpgrade = meta.story({
 	},
 });
 
-/** In use by a bot and watched: the actions wait until the bot has finished. */
+/** A Manager can review the active desktops and bot work before interrupting them. */
 export const InUse = meta.story({
 	beforeEach({ msw }) {
-		msw.use(answers(present({ turnsUsing: 1, membersWatching: 2 })));
+		msw.use(
+			answers(
+				present({
+					turnsUsing: 1,
+					membersWatching: 2,
+					impact: {
+						viewers: ["Sam Rivera (@sam)", "Jay Yu (@jay)"],
+						work: [{ bot: "Builder", chat: "Review the launch plan" }],
+						reset: "a".repeat(64),
+						upgrade: "b".repeat(64),
+					},
+				}),
+			),
+		);
 	},
-	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("A bot is using it, 2 members watching")).toBeVisible();
+	play: async ({ canvas, userEvent }) => {
+		await expect(await canvas.findByText(/2 members watching.*Wait/)).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: /^Upgrade/ }));
+		const dialog = await screen.findByRole("dialog", { name: "Upgrade the computer?" });
+		await expect(dialog).toHaveAccessibleDescription(
+			/Sam Rivera.*Jay Yu.*Builder in “Review the launch plan”.*unsaved changes.*Files/,
+		);
+		await waitFor(() =>
+			expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus(),
+		);
+		await expect(within(dialog).getByRole("button", { name: "Upgrade anyway" })).toBeEnabled();
 	},
 });
 

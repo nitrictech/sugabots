@@ -13,14 +13,16 @@ import {
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { and, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
+import { Turns } from "../chats/turns/turns.ts";
 import { query, serviceOperations, transaction } from "../database/database.ts";
 import { EventOutbox } from "../database/events/outbox.ts";
 import { projectBot, project as projectTable } from "../database/schema.ts";
-import type { CanManageProject } from "../proofs/project-permissions.ts";
+import { type CanManageProject, proveCanInterruptComputer } from "../proofs/project-permissions.ts";
 import type { ReachSet } from "../proofs/reach-set.ts";
-import type { ReachesProject } from "../proofs/reaches-project.ts";
+import { proveReachesProject, type ReachesProject } from "../proofs/reaches-project.ts";
 import { reachChanged } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { impactFor } from "./computer-activity.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
 import { ProjectComputers } from "./project-computers.ts";
 
@@ -45,11 +47,17 @@ export interface Interface {
 	) => Effect.Effect<ProjectComputer, ResourceHidden>;
 	readonly reset: <P, J>(
 		canManage: CanManageProject<P, J>,
-	) => Effect.Effect<ProjectComputer, ClaimLost | ComputerInUse | ComputerUnavailable>;
-	readonly upgrade: <P, J>(
-		canManage: CanManageProject<P, J>,
+		confirmation?: string,
 	) => Effect.Effect<
 		ProjectComputer,
+		ProjectComputers.ChangeRefusal | ClaimLost | ComputerInUse | ComputerUnavailable
+	>;
+	readonly upgrade: <P, J>(
+		canManage: CanManageProject<P, J>,
+		confirmation?: string,
+	) => Effect.Effect<
+		ProjectComputer,
+		| ProjectComputers.ChangeRefusal
 		| NoComputerProvider
 		| ClaimLost
 		| ComputerInUse
@@ -69,10 +77,12 @@ export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("ProjectComputerSetup");
 	const projectComputers = yield* ProjectComputers.Service;
 	const outbox = yield* EventOutbox.Service;
+	const turns = yield* Turns.Service;
 	const providers = yield* ComputerProviderStore.Service;
 
-	const shown = (project: ProjectComputers.Project) =>
+	const shown = <P, J>(reach: ReachesProject<P, J>) =>
 		Effect.gen(function* () {
+			const project = projectOf(reach);
 			const grants = yield* query((db) =>
 				db
 					.select({ id: projectBot.botId })
@@ -90,6 +100,18 @@ export const make = Effect.gen(function* () {
 			const row = (yield* providers.list(project.workspaceId)).find(
 				(candidate) => candidate.id === status.providerId,
 			);
+			// Provider calls can outlast a change of role. Prove access again before
+			// showing anyone's name or chat title.
+			const impact =
+				status.activity.leases.length === 0
+					? undefined
+					: yield* proveReachesProject(reach.principal, reach.project).pipe(
+							Effect.flatMap(proveCanInterruptComputer),
+							Effect.flatMap(({ member }) =>
+								impactFor(status.activity, member.actor.memberId, current),
+							),
+							Effect.orElseSucceed(() => undefined),
+						);
 			return {
 				computer: {
 					kind: "present",
@@ -98,8 +120,9 @@ export const make = Effect.gen(function* () {
 					providerName: row ? computerBuiltInProvider(row.builtIn).name : "Removed provider",
 					createdAt: status.createdAt.toISOString(),
 					lastUsedAt: status.lastUsedAt.toISOString(),
-					turnsUsing: status.turnsUsing,
-					membersWatching: status.membersWatching,
+					turnsUsing: status.activity.turns.size,
+					membersWatching: status.activity.viewers.length,
+					impact,
 					upgradeAvailable: status.upgradeAvailable,
 					disk: status.disk ? shownDisk(status.disk) : null,
 				},
@@ -114,8 +137,25 @@ export const make = Effect.gen(function* () {
 		projectId: reach.project.value,
 	});
 
+	const change = <P, J>(
+		{ reach }: CanManageProject<P, J>,
+		confirmation?: string,
+	): ProjectComputers.Change => ({
+		principal: reach.principal.value,
+		confirmation,
+		interrupt: (activity) =>
+			Effect.gen(function* () {
+				if (activity.turns.size)
+					yield* turns.stopTurns({ kind: "computerChange", turns: activity.turns });
+				if (activity.viewers.length)
+					yield* outbox.publish([
+						reachChanged(reach.workspace, { kind: "project", projectId: reach.project.value }),
+					]);
+			}),
+	});
+
 	return Service.of({
-		get: (reach) => operation("get", shown(projectOf(reach))),
+		get: (reach) => operation("get", shown(reach)),
 		setBotAccess: (manage, botId, granted) =>
 			operation(
 				"setBotAccess",
@@ -141,7 +181,7 @@ export const make = Effect.gen(function* () {
 							]);
 						}),
 					);
-					return yield* shown(project);
+					return yield* shown(manage.reach);
 				}),
 			),
 
@@ -170,25 +210,25 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		reset: (canManage) =>
+		reset: (canManage, confirmation) =>
 			operation(
 				"reset",
 				Effect.gen(function* () {
 					const project = projectOf(canManage.reach);
-					yield* projectComputers.reset(project);
-					return yield* shown(project);
+					yield* projectComputers.reset(project, change(canManage, confirmation));
+					return yield* shown(canManage.reach);
 				}),
 			),
 
-		upgrade: (canManage) =>
+		upgrade: (canManage, confirmation) =>
 			operation(
 				"upgrade",
 				Effect.gen(function* () {
 					const project = projectOf(canManage.reach);
 					const provider = yield* providers.enabled(project.workspaceId);
 					if (!provider) return yield* new NoComputerProvider();
-					yield* projectComputers.upgrade(project, provider);
-					return yield* shown(project);
+					yield* projectComputers.upgrade(project, provider, change(canManage, confirmation));
+					return yield* shown(canManage.reach);
 				}),
 			),
 	});

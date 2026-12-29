@@ -23,7 +23,7 @@ import {
 	testProvider,
 	updateProvider,
 } from "./manage-provider.ts";
-import { projectComputer } from "./project-computer.ts";
+import { forceComputerChange, projectComputer } from "./project-computer.ts";
 import { projectNetwork } from "./project-network.ts";
 import { removeProjectHost } from "./remove-project-host.ts";
 import { removeWorkspaceHost } from "./remove-workspace-host.ts";
@@ -59,6 +59,7 @@ export const computersOperations = {
 	"computerProviders.blockHost": blockHost,
 	"computerProviders.unblockHost": unblockHost,
 	"projectComputer.get": projectComputer,
+	"projectComputer.forceChange": forceComputerChange,
 	"projectComputer.reset": resetComputer,
 	"projectComputer.setBotAccess": setBotAccess,
 	"projectComputer.upgrade": upgradeComputer,

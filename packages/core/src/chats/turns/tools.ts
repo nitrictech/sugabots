@@ -123,6 +123,7 @@ export { type ApprovalAsked, ToolApprovalRequired };
 
 /** The tools one step offers, and what the loop needs to make their calls. */
 interface StepTools {
+	readonly releaseComputer: Effect.Effect<void>;
 	/** The tools by name, each recording its calls through the recorder as it runs. */
 	readonly tools: ToolSet;
 	/**
@@ -380,6 +381,7 @@ export const make = Effect.gen(function* () {
 				);
 			};
 			return {
+				releaseComputer: computer.release,
 				tools,
 				execute,
 				offered,
