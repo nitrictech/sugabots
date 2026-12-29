@@ -9,6 +9,7 @@ export const cast = {
 	mum: { kind: "member", name: "Mum", initials: "MA" },
 	dad: { kind: "member", name: "Dad", initials: "DA" },
 	sam: { kind: "member", name: "Sam", initials: "SA" },
+	fig: { kind: "bot", name: "Fig", avatar: { color: "green", eyes: "pill" } },
 	gary: { kind: "member", name: "Gary Lum", initials: "GL", photo: "/members/gary-lum.jpg" },
 	lorraine: {
 		kind: "member",

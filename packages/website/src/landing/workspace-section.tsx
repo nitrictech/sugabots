@@ -22,8 +22,8 @@ interface Feature {
 
 const features: readonly [Feature, ...Feature[]] = [
 	{
-		title: "Everyone has the context.",
-		body: "See what was asked, add information, and pick up where someone else left off.",
+		title: "You choose what to share.",
+		body: "Draft a launch plan with Fig in a direct chat. When you’re ready, share the finished plan with Marketing. Your earlier drafts stay private.",
 		Demo: ChatDemo,
 		bar: "bg-landing-logo-green",
 	},
@@ -34,7 +34,7 @@ const features: readonly [Feature, ...Feature[]] = [
 		bar: "bg-landing-logo-blue",
 	},
 	{
-		title: "Every collaboration is visible.",
+		title: "See how project bots work together.",
 		body: "When a bot needs help, it asks another bot on the team. Follow the whole exchange, including what it asked, what came back, and what happens next.",
 		Demo: CollaborationDemo,
 		bar: "bg-landing-logo-red",
@@ -120,7 +120,7 @@ export function WorkspaceSection() {
 				>
 					<SectionHeading
 						title="AI workspace for every team"
-						lede="Most AI chats are you and a bot. Sugabots is your team and your bots, with one history."
+						lede="Share the bot without sharing the work you’ve done with it. Share the work by putting it in a project."
 					/>
 					{/* A steady height while pinned, so opening a longer feature doesn't move the heading. */}
 					<div className="grid grid-cols-1 items-start gap-10 pinned:min-h-96 lg:grid-cols-2 lg:gap-20">
@@ -203,6 +203,31 @@ export function WorkspaceSection() {
 					</div>
 				</div>
 			</div>
+			<dl className="mt-16 grid gap-8 border-t border-landing-rule pt-8 lg:grid-cols-3">
+				<div>
+					<dt className="font-semibold">Who can see each project?</dt>
+					<dd className="mt-2 text-pretty text-landing-muted">
+						You can find a Public project and read its description before you join. Once you join,
+						you can see earlier chats and files. A Private project appears in your project list only
+						after you’re added. Workspace Admins have to join to read what’s inside.
+					</dd>
+				</div>
+				<div>
+					<dt className="font-semibold">Can my teammates see my chats with a Shared bot?</dt>
+					<dd className="mt-2 text-pretty text-landing-muted">
+						Your direct chats stay private, even when your teammates use the same bot. In a project,
+						everyone who joins can see the chats there.
+					</dd>
+				</div>
+				<div>
+					<dt className="font-semibold">Who manages access and spending?</dt>
+					<dd className="mt-2 text-pretty text-landing-muted">
+						The workspace Owner and Admins manage membership and available models. They can review
+						model costs by day, bot and model. Project Managers decide which bots can use each
+						connector and which actions need approval.
+					</dd>
+				</div>
+			</dl>
 		</section>
 	);
 }

@@ -11,6 +11,9 @@ import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { PrivateMark } from "@/ui/primitives/private-mark.tsx";
 
+export const JOIN_PROJECT_DESCRIPTION =
+	"You'll join as a Contributor. You can read earlier chats, open files and post messages. Only new activity will count as unread.";
+
 /**
  * Every project the member could be in: those they are in, then the public
  * ones they could join, each by name and what it's for, with Join or Open.
@@ -50,7 +53,14 @@ export function ProjectsDirectory() {
 			)}
 			{others.length > 0 && (
 				<div id={PROJECTS_TO_JOIN}>
-					<DirectoryGroup heading="To join">
+					<DirectoryGroup
+						heading="To join"
+						description={
+							others.some((project) => project.permissions.join)
+								? JOIN_PROJECT_DESCRIPTION
+								: undefined
+						}
+					>
 						{others.map((project) => (
 							<ProjectRow
 								key={project.id}

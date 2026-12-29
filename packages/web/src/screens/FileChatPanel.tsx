@@ -320,6 +320,7 @@ export function FileChatPanel({
 						<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
 							<ChatComposer
 								label={`Message ${bot.name} about this file`}
+								owner={owner}
 								value={draft}
 								attachments={attachments}
 								onValueChange={onDraftChange}

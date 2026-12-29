@@ -413,10 +413,10 @@ describe("a bot's chat", () => {
 
 			const fixing = await screen.findByRole("link", { name: fix });
 			expect(fixing.getAttribute("href")).toBe(`/suga/bots/${linear.handle}/settings`);
-			// The reason describes the draft, in these words alone: not the model's ID.
+			// The reason ends the draft's description, in these words alone: not the model's ID.
 			const composer = screen.getByRole("textbox", {
 				name: `Message ${linear.name}`,
-				description: `${linear.name}${problem} ${fix}.`,
+				description: (text) => text.endsWith(`${linear.name}${problem} ${fix}.`),
 			});
 			writeDraft(composer, "Send the update");
 			const send = screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement;
@@ -449,7 +449,7 @@ describe("a bot's chat", () => {
 		models.answer(Effect.fail(new NotFound({ message: userText`Models not found` })));
 		fireEvent.click(await screen.findByRole("button", { name: "Retry loading models" }));
 		await screen.findByRole("textbox", {
-			description: `${linear.name}'s model is unavailable. Ask a Bot Manager to choose another.`,
+			description: /'s model is unavailable\. Ask a Bot Manager to choose another\.$/,
 		});
 		expect(start).toHaveProperty("disabled", true);
 
@@ -460,7 +460,7 @@ describe("a bot's chat", () => {
 		await waitFor(() => expect(start).toHaveProperty("disabled", false));
 		const announced = screen.getByText("You can send your message now.");
 		expect(announced.closest("[aria-live=polite]")).not.toBeNull();
-		screen.getByRole("textbox", { description: "" });
+		screen.getByRole("textbox", { description: /use the same bot\.$/ });
 		expect(composer.textContent).toBe("What changed this morning?");
 	});
 
@@ -475,7 +475,8 @@ describe("a bot's chat", () => {
 		mount(chatPage);
 
 		await screen.findByRole("textbox", {
-			description: `${linear.name}'s model only works in direct chats. Enable a model for projects and automations.`,
+			description:
+				/'s model only works in direct chats\. Enable a model for projects and automations\.$/,
 		});
 	});
 

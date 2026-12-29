@@ -92,7 +92,9 @@ function NewChat({
 	const [failedDraft, setFailedDraft] = useState<string>();
 	const signature = JSON.stringify([draft.trim(), attachments.items.map((item) => item.key)]);
 	const name = ownerName(owner);
-	const waiting = useWaitingOnViewer(owner);
+	const existingChats = useProjectChats(resourceProjectId(owner)).data?.chats ?? [];
+	const waiting = existingChats.filter(needsViewer).length;
+	const anotherChat = !heading && existingChats.length > 0;
 	const project = "project" in owner ? owner.project : undefined;
 	const chatBots = useChatBots(owner);
 	const { projectBots } = chatBots;
@@ -176,8 +178,21 @@ function NewChat({
 											{heading}
 										</Heading>
 									) : (
-										<Text as="p" size="xl" weight="semibold" align="center">
-											{greetingFor(waiting)}
+										<Text
+											as="p"
+											size="xl"
+											weight="semibold"
+											align="center"
+											className="max-w-full wrap-anywhere"
+										>
+											{anotherChat && !waiting ? `New chat with ${name}` : greetingFor(waiting)}
+										</Text>
+									)}
+									{anotherChat && (
+										<Text as="p" tone="muted" align="center" className="max-w-xl wrap-anywhere">
+											You'll start with a fresh message history. Your private files, computer,
+											connectors and automations are still available in your chats with {name} in
+											this workspace.
 										</Text>
 									)}
 								</Stack>
@@ -186,6 +201,7 @@ function NewChat({
 					</div>
 					<ChatComposer
 						label={`Message ${name}`}
+						owner={owner}
 						placeholder={
 							project
 								? project.botCount === 0
@@ -256,17 +272,8 @@ function ProjectGreeting({
 			<Text as="p" size="xl" weight="semibold" align="center" className="max-w-full wrap-anywhere">
 				{greetingFor(waiting, name)}
 			</Text>
-			<Text as="p" size="base" tone="muted" align="center" className="max-w-full wrap-anywhere">
-				Everyone in {waiting ? name : "this project"} can read and reply.
-			</Text>
 		</Stack>
 	);
-}
-
-/** How many of the bot's or project's open chats wait on the viewer, which its page greets them with. */
-function useWaitingOnViewer(owner: ResourceOwner): number {
-	const chats = useProjectChats(resourceProjectId(owner)).data?.chats;
-	return (chats ?? []).filter(needsViewer).length;
 }
 
 /** When a chat needs the viewer, give that work priority over starting a new one. */

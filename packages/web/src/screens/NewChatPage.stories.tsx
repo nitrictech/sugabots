@@ -28,6 +28,12 @@ const longNamedBots = [leadResearcher, growthDesk, accountManager].map((bot) => 
 	name: bot.name.replaceAll(" ", "").padEnd(BOT_NAME_MAX_LENGTH, "W"),
 }));
 
+function dropFile(target: HTMLElement, file: File) {
+	const dataTransfer = new DataTransfer();
+	dataTransfer.items.add(file);
+	target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+}
+
 const meta = preview.meta({
 	title: "Views/New Chat Page",
 	parameters: { layout: "fullscreen" },
@@ -125,15 +131,10 @@ export const FirstMessageWithFiles = meta.story({
 		draft.dispatchEvent(
 			new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }),
 		);
-		const dropped = new DataTransfer();
-		dropped.items.add(new File(["Notes"], "notes.txt", { type: "text/plain" }));
-		canvas
-			.getByText("What do you need help with?")
-			.dispatchEvent(
-				new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dropped }),
-			);
+		dropFile(draft, new File(["Notes"], "notes.txt", { type: "text/plain" }));
 		await expect(await canvas.findByRole("button", { name: "Remove sales.csv" })).toBeVisible();
 		await expect(await canvas.findByRole("button", { name: "Remove notes.txt" })).toBeVisible();
+		await expect(draft).toHaveAccessibleDescription(/Only you/);
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Start chat" })).toBeEnabled());
 	},
 });
@@ -184,11 +185,7 @@ export const RestoredDraft = meta.story({
 		const draft = await first.findByRole("textbox", { name: "Message Growth Desk" });
 		await userEvent.click(draft);
 		await userEvent.paste("Review this");
-		const drop = new DataTransfer();
-		drop.items.add(new File(["sales,42"], "totals.csv", { type: "text/csv" }));
-		draft.dispatchEvent(
-			new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: drop }),
-		);
+		dropFile(draft, new File(["sales,42"], "totals.csv", { type: "text/csv" }));
 		await first.findByRole("button", { name: "Remove totals.csv" });
 		await waitFor(() => expect(first.getByRole("button", { name: "Start chat" })).toBeEnabled());
 		await userEvent.click(first.getByRole("button", { name: "Start chat" }));
@@ -241,7 +238,7 @@ export const LongReplyHintOnPhone = meta.story({
 	},
 });
 
-/** The keyboard can pan the page and shrink it while a long draft has focus. */
+/** The audience and Send stay above the keyboard with a file and a long draft. */
 export const AboveTheKeyboard = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	play: async ({ canvas, userEvent }) => {
@@ -251,6 +248,8 @@ export const AboveTheKeyboard = meta.story({
 			tabs.getBoundingClientRect().top,
 		);
 
+		dropFile(draft, new File(["Notes"], "notes.txt", { type: "text/plain" }));
+		await canvas.findByRole("button", { name: "Remove notes.txt" });
 		await userEvent.click(draft);
 		await userEvent.paste(longDraft);
 		const top = 48;
@@ -265,6 +264,9 @@ export const AboveTheKeyboard = meta.story({
 		const back = canvas.getByRole("link", { name: "Back to Growth Desk" });
 		const send = canvas.getByRole("button", { name: "Start chat" });
 		await expect(back.getBoundingClientRect().top).toBeGreaterThanOrEqual(top);
+		await expect(canvas.getByText("Only you").getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			top,
+		);
 		await expect(send.getBoundingClientRect().bottom).toBeLessThan(top + height - 12);
 	},
 });

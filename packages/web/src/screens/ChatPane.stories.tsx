@@ -264,7 +264,9 @@ export const ProjectChat = meta.story({
 		const title = storyProjectChatFor(revenue).title;
 		await expect(await canvas.findByRole("heading", { name: title, level: 1 })).toBeVisible();
 		await expect(await canvas.findByText("Growth Desk (Deleted bot)")).toBeInTheDocument();
-		await expect(canvas.getByRole("textbox", { name: /^Message / })).toBeVisible();
+		const draft = canvas.getByRole("textbox", { name: /^Message / });
+		await expect(draft).toBeVisible();
+		await expect(draft).toHaveAccessibleDescription(/Revenue.*join/);
 	},
 });
 

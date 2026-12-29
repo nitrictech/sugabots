@@ -13,17 +13,17 @@ const parts = {
 	members: {
 		label: "Members",
 		explanation:
-			"Everyone in the project sees its chats and files, and anyone in it but a viewer can invite more members. Anyone can find a public project and join it; a private one is invitation only.",
+			"Everyone who joins can see earlier chats and files. Workspace members can find and join a Public project. A Manager can add members to a Private project.",
 	},
 	bots: {
 		label: "Bots",
 		explanation:
-			"Add Shared bots when you need them. Mention a bot to ask it directly or let the default bot answer.",
+			"Add a Shared bot to work with the project’s chats and files. Your direct chats and private files stay private.",
 	},
 	chats: {
 		label: "Chats",
 		explanation:
-			"The project's chats, listed in its own sidebar, the most recently active first. The project is made of them: each is one chat about one piece of work, with all its members and bots.",
+			"The sidebar lists the project’s chats, most recently active first. Everyone in the project can read them, even when a message is addressed to one member or bot.",
 	},
 	files: {
 		label: "Files",
@@ -71,7 +71,7 @@ export function ProjectMap() {
 				</span>
 				<div className="flex flex-col">
 					<span className="font-semibold">Family</span>
-					<span className="text-xs text-muted-foreground">A private project</span>
+					<span className="text-xs text-muted-foreground">A Private project</span>
 				</div>
 			</div>
 			<div className="grid gap-3 bg-landing-page/60 p-4 sm:grid-cols-2">
