@@ -325,22 +325,25 @@ function reportPresence(workspaceId: string | null, chatId: string | null) {
 const PRESENCE_INTERVAL_MS = PRESENCE_LIFETIME_MS / 3;
 const IDLE_AFTER_MS = 5 * 60_000;
 
-/** Recent activity keeps the member online. Only a focused chat suppresses notifications. */
+/** Recent activity keeps the member online. A focused chat suppresses its notifications, even while they read without typing. */
 export function usePresence(workspaceId: string | undefined, chatId: string | undefined) {
 	useEffect(() => {
 		if (!workspaceId) return;
 		let lastActivity = Date.now();
-		let online = true;
+		let away = false;
+		const isActive = () => Date.now() - lastActivity < IDLE_AFTER_MS;
 		const report = () => {
-			const active = Date.now() - lastActivity < IDLE_AFTER_MS;
-			if (!active && !online) return;
-			online = active;
-			const looking = online && document.visibilityState === "visible" && document.hasFocus();
-			reportPresence(online ? workspaceId : null, looking && chatId ? chatId : null);
+			const looking = document.visibilityState === "visible" && document.hasFocus();
+			const showing = looking && chatId ? chatId : null;
+			const wasAway = away;
+			away = !isActive() && !showing;
+			if (away && wasAway) return;
+			reportPresence(isActive() ? workspaceId : null, showing);
 		};
 		const resume = (event: Event) => {
+			const wasActive = isActive();
 			lastActivity = Date.now();
-			if (!online || event.type === "focus") report();
+			if (!wasActive || event.type === "focus") report();
 		};
 		report();
 		const timer = setInterval(report, PRESENCE_INTERVAL_MS);

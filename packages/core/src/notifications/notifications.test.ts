@@ -465,7 +465,12 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 		// Bob is working in another project while his other tab is idle.
 		const elsewhere = await chatWithBot([members.bob.id]);
 		await as(members.bob.id, async (bob) => {
-			await bob.reportPresence({ clientId: crypto.randomUUID(), chatId: elsewhere, sequence: 1 });
+			await bob.reportPresence({
+				clientId: crypto.randomUUID(),
+				chatId: elsewhere,
+				workspaceId,
+				sequence: 1,
+			});
 			await bob.reportPresence({
 				clientId: crypto.randomUUID(),
 				chatId: null,
@@ -1050,6 +1055,7 @@ describe.skipIf(!process.env.DATABASE_URL)("notifications, against Postgres", ()
 	it("passes what one of a member's tabs is looking at to their other tabs, and nobody else", async () => {
 		const looking = {
 			clientId: crypto.randomUUID(),
+			workspaceId: null,
 			chatId: crypto.randomUUID(),
 			sequence: 1,
 		};

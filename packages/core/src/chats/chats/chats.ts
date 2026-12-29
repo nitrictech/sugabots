@@ -290,6 +290,7 @@ export const make = Effect.gen(function* () {
 				chat,
 				author: yield* authorOf(chat.workspaceId, memberId),
 				content: input.content,
+				typed: input.edit?.instruction,
 				replyTo: input.replyTo,
 				attachments: input.attachments ?? [],
 				writtenFiles: input.writtenFiles,

@@ -145,6 +145,8 @@ export interface Interface {
 		author: MemberIdentity;
 		/** May be empty when the message carries files. */
 		content: string;
+		/** The part the member typed, when `content` also quotes a file. Only this can mention a group. */
+		typed?: string | undefined;
 		/** Ids of the author's uploads to attach. */
 		attachments: readonly string[];
 		/** The files copied into the project with the message, which it shows. */
@@ -629,7 +631,11 @@ export const make = Effect.gen(function* () {
 								retryKey: input.retryKey,
 								chatId,
 								authorMemberId: input.author.id,
-								mentions: yield* groupRecipients(input.chat, input.author.id, input.content),
+								mentions: yield* groupRecipients(
+									input.chat,
+									input.author.id,
+									input.typed ?? input.content,
+								),
 								timeZone: input.timeZone,
 								content: input.content,
 								replyToMessageId: input.replyTo,

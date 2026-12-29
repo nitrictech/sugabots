@@ -431,7 +431,12 @@ const rows: {
 	},
 	"notifications.sendTest": { input: () => ({}), outcomes: ownOnly },
 	"notifications.reportPresence": {
-		input: () => ({ clientId: crypto.randomUUID(), chatId: null, sequence: 1 }),
+		input: () => ({
+			clientId: crypto.randomUUID(),
+			workspaceId: null,
+			chatId: null,
+			sequence: 1,
+		}),
 		outcomes: ownOnly,
 	},
 	"workspaces.guide": {

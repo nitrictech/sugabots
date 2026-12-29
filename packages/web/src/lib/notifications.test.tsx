@@ -159,6 +159,9 @@ it("stays online across chats and on blur, goes idle, then returns on activity",
 	focus.mockReturnValue(true);
 	window.dispatchEvent(new Event("focus"));
 	expect(report.mock.lastCall?.[0].payload).toMatchObject({ workspaceId, chatId: chat });
+	// Reading without typing goes idle but keeps this chat's notifications quiet.
+	vi.advanceTimersByTime(5 * 60_000);
+	expect(report.mock.lastCall?.[0].payload).toMatchObject({ workspaceId: null, chatId: chat });
 });
 
 it("shows a notification about a chat none of the member's tabs is looking at", async () => {
@@ -171,13 +174,18 @@ it("shows a notification about a chat none of the member's tabs is looking at", 
 
 it("holds back a notification about a chat another of their tabs is looking at, until it looks away", async () => {
 	userStream(
-		streamEvent("presence", { clientId: otherTab, chatId: release, sequence: 2 }),
+		streamEvent("presence", {
+			clientId: otherTab,
+			workspaceId: null,
+			chatId: release,
+			sequence: 2,
+		}),
 		streamEvent("notification", about(release, "Held back")),
 		streamEvent("notification", about(crypto.randomUUID(), "Elsewhere")),
 		// Sent before the report above, and arriving after it.
-		streamEvent("presence", { clientId: otherTab, chatId: null, sequence: 1 }),
+		streamEvent("presence", { clientId: otherTab, workspaceId: null, chatId: null, sequence: 1 }),
 		streamEvent("notification", about(release, "Held back too")),
-		streamEvent("presence", { clientId: otherTab, chatId: null, sequence: 3 }),
+		streamEvent("presence", { clientId: otherTab, workspaceId: null, chatId: null, sequence: 3 }),
 		streamEvent("notification", about(release, "After looking away")),
 	);
 

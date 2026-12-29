@@ -98,8 +98,8 @@ export type NotificationPreferences = typeof notificationPreferencesSchema.Type;
  */
 export const presenceSchema = Schema.Struct({
 	clientId: uuidSchema,
-	/** Null when inactive. Older clients report only the chat in view. */
-	workspaceId: Schema.optionalKey(Schema.NullOr(uuidSchema)),
+	/** Null after a few minutes without activity, even with a chat in view. */
+	workspaceId: Schema.NullOr(uuidSchema),
 	chatId: Schema.NullOr(uuidSchema),
 	/** Counts up with each report from the tab, so one that arrives late cannot undo a newer one. */
 	sequence: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),

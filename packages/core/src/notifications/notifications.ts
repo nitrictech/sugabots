@@ -14,7 +14,6 @@ import type { UserText } from "@sugabots/errors";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, or, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Duration, Effect, Layer, Schedule } from "effect";
 import type { ChatEvent } from "../chats/events.ts";
-import { chatWorkspace } from "../chats/store/participants.ts";
 import {
 	afterCommit,
 	Database,
@@ -487,15 +486,11 @@ export const make = Effect.gen(function* () {
 			operation(
 				"reportPresence",
 				Effect.gen(function* () {
-					const { clientId, sequence, chatId } = reported;
-					const workspace =
-						reported.workspaceId === undefined && chatId
-							? chatWorkspace(chatId)
-							: reported.workspaceId;
+					const { clientId, sequence, workspaceId } = reported;
 					const report = {
-						membershipId: workspace
+						membershipId: workspaceId
 							? sql`(select ${membership.id} from ${membership}
-								where ${membership.workspaceId} = ${workspace} and ${membership.userId} = ${signedIn.userId}
+								where ${membership.workspaceId} = ${workspaceId} and ${membership.userId} = ${signedIn.userId}
 								and not ${membership.leaving})`
 							: null,
 						sequence,

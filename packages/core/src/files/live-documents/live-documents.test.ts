@@ -1590,7 +1590,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 			...first,
 			chatId: null,
 			botId: by.botId,
-			message: `Edit the open slide deck.\n\n${first.instruction}`,
+			message: `Edit the deck "Notes for @everyone".\n\n${first.instruction}`,
 			attachments: [upload.id],
 		};
 		await expect(
@@ -1601,6 +1601,10 @@ describe.skipIf(!process.env.DATABASE_URL)("a live document, against Postgres", 
 		).rejects.toMatchObject({ _tag: "UnsentAttachmentsNotFound" });
 		const posted = await registry.call(who, "files.requestEdit", request);
 		const started = { chatId: posted.chatId };
+		const [stored] = await onDatabase((db) =>
+			db.select({ mentions: message.mentions }).from(message).where(eq(message.id, posted.id)),
+		);
+		expect(stored?.mentions).toEqual([]);
 		expect(posted.parts).toContainEqual({ type: "file", ...upload });
 		expect((await registry.call(who, "files.requestEdit", request)).id).toBe(posted.id);
 		await expect(
