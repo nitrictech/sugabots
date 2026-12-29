@@ -32,7 +32,7 @@ export function AuthLayout({
 				)}
 			</header>
 			<div className="grid flex-1 place-items-center px-4 py-10">
-				<Stack gap={3.5} className="w-full min-w-0 max-w-md">
+				<Stack gap={3.5} className="@container w-full min-w-0 max-w-md">
 					<Stack gap={2.5} className="mb-2">
 						<AuthHeading title={title}>{subtitle}</AuthHeading>
 					</Stack>
@@ -60,7 +60,7 @@ export function AuthHeading({ title, children }: { title: string; children?: Rea
 	);
 }
 
-/** One labeled field in a form's card. On a phone the label sits above its input. */
+/** The label sits beside the input at full form width and above it in narrower forms. */
 export function FormRow({
 	id,
 	label,
@@ -71,8 +71,8 @@ export function FormRow({
 	children: ReactNode;
 }) {
 	return (
-		<ListRow variant="field" className="max-sm:grid max-sm:gap-2">
-			<Label htmlFor={id} className="shrink-0 sm:w-24">
+		<ListRow variant="field" className="@max-md:grid @max-md:gap-2">
+			<Label htmlFor={id} className="shrink-0 @md:w-24">
 				<Text tone="muted" weight="normal">
 					{label}
 				</Text>
