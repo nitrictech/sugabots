@@ -1,9 +1,12 @@
-import { BellRing } from "@nitric/suga-icons";
+import { BellRing, X } from "@nitric/suga-icons";
 import { useState } from "react";
 import { readStored, writeStored } from "@/lib/browser-storage.ts";
 import { useBrowserNotifications } from "@/lib/notifications.ts";
-import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
+import { Separator } from "@/ui/primitives/separator.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 const DISMISSED_KEY = "sugabots-notifications-prompt-dismissed";
 
@@ -24,18 +27,27 @@ export function NotificationsPrompt() {
 	}
 
 	return (
-		<section
-			aria-label="Turn on notifications"
-			className="flex shrink-0 items-center gap-3 border-border border-b bg-popover py-1.5 pr-2 pl-4 short-view:hidden"
-		>
-			<BellRing aria-hidden className="shrink-0 text-primary" />
-			<p className="m-0 min-w-0 flex-1 text-xs text-foreground leading-normal">
-				Get notified when you're mentioned, a bot replies to you, or one needs your approval.
-			</p>
-			<Button size="sm" disabled={enable.isPending} onClick={() => enable.mutate()}>
-				Turn on
-			</Button>
-			<CloseButton label="Not now" onClick={dismiss} />
+		<section aria-label="Turn on notifications" className="shrink-0 short-view:hidden">
+			<div className="py-1.5 pr-2 pl-4">
+				<Row gap={3} className="max-sm:gap-2">
+					<BellRing aria-hidden className="shrink-0 text-primary" />
+					<Text as="p" size="xs" tone="foreground" className="min-w-0 flex-1 wrap-anywhere">
+						Get notified about mentions, bot replies, and approval requests.
+					</Text>
+					<Button
+						size="sm"
+						aria-label="Turn on notifications"
+						disabled={enable.isPending}
+						onClick={() => enable.mutate()}
+					>
+						Turn on
+					</Button>
+					<IconButton label="Not now" floatsOnPhone onClick={dismiss}>
+						<X aria-hidden />
+					</IconButton>
+				</Row>
+			</div>
+			<Separator aria-hidden />
 		</section>
 	);
 }

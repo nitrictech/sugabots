@@ -35,7 +35,9 @@ const meta = preview.meta({
 
 export const Asking = meta.story({
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("button", { name: "Turn on" })).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole("button", { name: "Turn on notifications" }),
+		).toHaveTextContent("Turn on");
 		await expect(canvas.getByRole("button", { name: "Not now" })).toBeInTheDocument();
 	},
 });
