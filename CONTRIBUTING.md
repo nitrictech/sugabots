@@ -130,7 +130,8 @@ docker compose stop
 
 ### Update an installation
 
-If you're upgrading from pods or shared bot chats, follow
+If your version predates projects or members could read each other's
+chats with the same bot, follow
 [Upgrading to projects](packages/docs/content/upgrading-to-projects.mdx).
 Resolve pending approvals and let replies and runs finish before shutdown.
 
