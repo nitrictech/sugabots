@@ -3,12 +3,6 @@ import { expect, fn, waitFor } from "storybook/test";
 import preview from "#storybook/preview";
 import { SignIn } from "./SignIn.tsx";
 
-/*
- * Signing in, after the welcome (whose story is Views/WorkspaceSetup › Welcome):
- * the email form, making an account, the page an unverified address gets, and
- * the way into a password reset.
- */
-
 const auth = `${import.meta.env.VITE_API_URL}/auth`;
 
 const meta = preview.meta({
@@ -24,25 +18,33 @@ const meta = preview.meta({
 	),
 });
 
-/** Continue with email opens the form for an account that exists. */
+/** Both ways in are available immediately, even on a small phone. */
 export const SignInStory = meta.story({
-	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "Continue with email" }));
-		await expect(await canvas.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Email")).toBeInTheDocument();
-		await expect(canvas.getByRole("button", { name: "Back" })).toBeInTheDocument();
+	play: async ({ canvas }) => {
+		await expect(canvas.getByRole("heading", { name: "Sign in to Sugabots" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Sign in" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Create an account" })).toBeVisible();
 	},
 });
 
-/** Making an account asks for a name as well. */
+/** Changing forms carries over the email but never a revealed password. */
 export const CreateAccount = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "Continue with email" }));
+		await userEvent.type(await canvas.findByLabelText("Email"), "rowan@example.com");
+		await userEvent.tab();
+		const password = canvas.getByLabelText("Password");
+		await expect(password).toHaveFocus();
+		await userEvent.type(password, "example-password");
+		await userEvent.click(canvas.getByRole("button", { name: "Show password" }));
+		await expect(password).toHaveAttribute("type", "text");
 		await userEvent.click(await canvas.findByRole("button", { name: "Create an account" }));
 		await expect(
 			await canvas.findByRole("heading", { name: "Create an account" }),
 		).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Name")).toBeInTheDocument();
+		await expect(canvas.getByLabelText("Name")).toHaveFocus();
+		await expect(canvas.getByLabelText("Email")).toHaveValue("rowan@example.com");
+		await expect(canvas.getByLabelText("Password")).toHaveValue("");
+		await expect(canvas.getByLabelText("Password")).toHaveAttribute("type", "password");
 	},
 });
 
@@ -63,7 +65,6 @@ export const CheckYourEmail = meta.story({
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "Continue with email" }));
 		await userEvent.click(await canvas.findByRole("button", { name: "Create an account" }));
 		await userEvent.type(await canvas.findByLabelText("Name"), "Rowan Ellis");
 		await userEvent.type(canvas.getByLabelText("Email"), "rowan@example.com");
@@ -121,7 +122,6 @@ export const FromAReferralLink = meta.story({
 /** Forgot password? asks for the address, carrying over what was typed. */
 export const ForgotPassword = meta.story({
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole("button", { name: "Continue with email" }));
 		await userEvent.type(await canvas.findByLabelText("Email"), "rowan@example.com");
 		await userEvent.click(canvas.getByRole("button", { name: "Forgot password?" }));
 		await expect(

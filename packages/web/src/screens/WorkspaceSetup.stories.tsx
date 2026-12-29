@@ -7,7 +7,6 @@ import { expect, fn, type within } from "storybook/test";
 import preview from "#storybook/preview";
 import type { Session } from "@/lib/session.ts";
 import { BOT_PERMISSIONS } from "@/shell/story-fixtures.test-support.ts";
-import { SignIn } from "./SignIn.tsx";
 import { WorkspaceSetup } from "./WorkspaceSetup.tsx";
 
 const WORKSPACE = "0199a3a0-0000-7000-8000-000000000001";
@@ -102,21 +101,6 @@ const meta = preview.meta({
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	args: { session, workspace, onAddress: fn() },
-});
-
-/** The welcome before signing in shows a bot of every color. */
-export const Welcome = meta.story({
-	render: () => (
-		<div className="h-screen">
-			<SignIn onSignedIn={async () => {}} />
-		</div>
-	),
-	play: async ({ canvas }) => {
-		await expect(
-			await canvas.findByRole("heading", { name: "Welcome to Sugabots" }),
-		).toBeInTheDocument();
-		await expect(canvas.getByRole("button", { name: "Continue with email" })).toBeInTheDocument();
-	},
 });
 
 /** Naming the first workspace, which Continue waits on. With none to go back to, there is no Cancel. */

@@ -25,7 +25,6 @@ export async function signedInContext(
 	await context.addInitScript(DETAILS_CLOSED);
 	const page = await context.newPage();
 	await page.goto(`${environment.appUrl}/sign-in`);
-	await page.getByText("Continue with email").click();
 	await page.locator('input[type="email"]').fill(OWNER.email);
 	await page.locator('input[type="password"]').fill(OWNER.password);
 	await page.keyboard.press("Enter");

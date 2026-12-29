@@ -1,40 +1,50 @@
-import { ChevronLeft } from "@nitric/suga-icons";
-import type { ReactNode } from "react";
+import { Eye, EyeOff } from "@nitric/suga-icons";
+import crowd from "@sugabots/avatars/bot-crowd.svg";
+import { type ReactNode, useState } from "react";
 import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Label } from "@/ui/primitives/label.tsx";
+import { Field, FieldDescription, FieldLabel } from "@/ui/primitives/field.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
-import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { PageBackLink } from "@/ui/primitives/page-actions.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
-/** Centers a page outside the shell, such as signing in or accepting an invitation. */
+/** The frame for signing in, resetting a password and accepting an invitation. */
 export function AuthLayout({
 	title,
+	pageTitle,
 	subtitle,
 	onBack,
 	children,
 }: {
 	title: string;
+	pageTitle?: string;
 	subtitle?: ReactNode;
-	/** A way back to the page before, such as the welcome. */
 	onBack?: () => void;
 	children: ReactNode;
 }) {
 	return (
-		<Surface as="main" className="flex h-full flex-col overflow-auto">
-			<header className="shrink-0 px-8 pt-7 max-md:px-4">
-				{onBack && (
-					<Button variant="link" onClick={onBack}>
-						<ChevronLeft aria-hidden data-icon="inline-start" />
-						Back
-					</Button>
-				)}
-			</header>
-			<div className="grid flex-1 place-items-center px-4 py-10">
-				<Stack gap={3.5} className="@container w-full min-w-0 max-w-md">
-					<Stack gap={2.5} className="mb-2">
-						<AuthHeading title={title}>{subtitle}</AuthHeading>
+		<Surface as="main" className="flex h-full flex-col overflow-y-auto">
+			{onBack && (
+				<header className="shrink-0 px-4 pt-safe-or-3 md:px-8 md:pt-7">
+					<PageBackLink label="Back" onClick={onBack} />
+				</header>
+			)}
+			<div className="grid flex-1 grid-cols-1 place-items-center px-5 py-6 md:py-10">
+				<Stack gap={6} className="w-full min-w-0 max-w-sm wrap-anywhere">
+					<img
+						src={crowd}
+						alt=""
+						width={376}
+						height={54}
+						className="mx-auto h-auto w-full max-w-72"
+					/>
+					<Stack gap={2}>
+						<AuthHeading title={title} pageTitle={pageTitle}>
+							{subtitle}
+						</AuthHeading>
 					</Stack>
 					{children}
 				</Stack>
@@ -43,16 +53,24 @@ export function AuthLayout({
 	);
 }
 
-/** The centered title of a page outside the shell, with an optional line under it. */
-export function AuthHeading({ title, children }: { title: string; children?: ReactNode }) {
+/** A centered page title and optional description, also used during workspace setup. */
+export function AuthHeading({
+	title,
+	pageTitle = title,
+	children,
+}: {
+	title: string;
+	pageTitle?: string;
+	children?: ReactNode;
+}) {
 	return (
 		<>
-			<PageTitle title={title} />
-			<Heading level={1} size="3xl" align="center" className="text-balance wrap-anywhere">
+			<PageTitle title={pageTitle} />
+			<Heading level={1} size="3xl" align="center" className="text-balance">
 				{title}
 			</Heading>
 			{children !== undefined && (
-				<Text as="p" size="sm" tone="muted" align="center" className="text-pretty wrap-anywhere">
+				<Text as="p" size="sm" tone="muted" align="center" className="text-pretty">
 					{children}
 				</Text>
 			)}
@@ -60,24 +78,58 @@ export function AuthHeading({ title, children }: { title: string; children?: Rea
 	);
 }
 
-/** The label sits beside the input at full form width and above it in narrower forms. */
-export function FormRow({
-	id,
-	label,
-	children,
+/** Matches the API's sign-up and password reset requirement. */
+const PASSWORD_MIN_LENGTH = 8;
+
+/** A password field with a reveal control and either recovery or the new password rules. */
+export function AccountPassword({
+	recovery,
+	value,
+	onChange,
 }: {
-	id: string;
-	label: string;
-	children: ReactNode;
+	recovery?: { onClick: () => void; disabled: boolean };
+	value: string;
+	onChange: (password: string) => void;
 }) {
+	const [shown, setShown] = useState(false);
 	return (
-		<ListRow variant="field" className="@max-md:grid @max-md:gap-2">
-			<Label htmlFor={id} className="shrink-0 @md:w-24">
-				<Text tone="muted" weight="normal">
-					{label}
-				</Text>
-			</Label>
-			{children}
-		</ListRow>
+		<Field orientation="horizontal" className="grid grid-cols-fit-label">
+			<FieldLabel htmlFor="password">Password</FieldLabel>
+			<InputGroup className="col-span-full">
+				<InputGroupInput
+					id="password"
+					type={shown ? "text" : "password"}
+					value={value}
+					onChange={(event) => onChange(event.target.value)}
+					autoComplete={recovery ? "current-password" : "new-password"}
+					aria-describedby={recovery ? undefined : "password-hint"}
+					minLength={PASSWORD_MIN_LENGTH}
+					required
+				/>
+				<InputGroupAddon align="inline-end">
+					<IconButton
+						label={shown ? "Hide password" : "Show password"}
+						onClick={() => setShown(!shown)}
+					>
+						{shown ? <EyeOff /> : <Eye />}
+					</IconButton>
+				</InputGroupAddon>
+			</InputGroup>
+			{recovery ? (
+				<Button
+					type="button"
+					variant="link"
+					size="sm"
+					className="col-start-2 row-start-1 justify-self-end"
+					{...recovery}
+				>
+					Forgot password?
+				</Button>
+			) : (
+				<FieldDescription id="password-hint" className="col-span-full">
+					{PASSWORD_MIN_LENGTH} characters or more
+				</FieldDescription>
+			)}
+		</Field>
 	);
 }

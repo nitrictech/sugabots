@@ -1507,9 +1507,8 @@ describe("routes", () => {
 		const destination = `${linearPage}?message=0199a3a0-0000-7000-8000-0000000000aa`;
 		const { router } = mount(destination, { member: null });
 
-		await screen.findByRole("heading", { name: "Welcome to Sugabots" });
+		await screen.findByRole("heading", { name: "Sign in to Sugabots" });
 		expect(document.title).toBe("Sign in - Sugabots");
-		fireEvent.click(screen.getByRole("button", { name: "Continue with email" }));
 		await screen.findByRole("button", { name: "Sign in" });
 		await waitFor(() => {
 			expect(router.state.location.pathname).toBe("/sign-in");
@@ -1895,7 +1894,6 @@ describe("routes", () => {
 			),
 		);
 		mount("/", { member: null });
-		fireEvent.click(await screen.findByRole("button", { name: "Continue with email" }));
 
 		await createAccount("Eve", "eve@example.com");
 
@@ -1908,7 +1906,6 @@ describe("routes", () => {
 			failureForStatus(403, UserText.unchecked("Email not verified"), "EMAIL_NOT_VERIFIED"),
 		);
 		mount("/", { member: null });
-		fireEvent.click(await screen.findByRole("button", { name: "Continue with email" }));
 
 		fireEvent.change(await screen.findByLabelText("Email"), {
 			target: { value: "sam@example.com" },
@@ -2028,7 +2025,6 @@ describe("routes", () => {
 		client.auth.signIn.mockResolvedValue(undefined);
 		const refresh = vi.fn().mockRejectedValue(new Error("Offline"));
 		mount("/sign-in", { member: null, refresh });
-		fireEvent.click(await screen.findByRole("button", { name: "Continue with email" }));
 		fireEvent.change(await screen.findByLabelText("Email"), {
 			target: { value: "sam@example.com" },
 		});
