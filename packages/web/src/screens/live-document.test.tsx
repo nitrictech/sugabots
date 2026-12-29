@@ -1291,17 +1291,20 @@ describe("the live document stage", () => {
 		serveBots("new-model");
 		serveModels([{ modelId: "new-model" }]);
 		await vi.advanceTimersByTimeAsync(30_000);
-		await screen.findByRole("textbox", {
+		const sendable = await screen.findByRole("textbox", {
 			name: `What ${accountManager.name} should change`,
 			description: "",
 		});
+		const rewritten = "Move it to Tuesday";
+		fireEvent.change(sendable, { target: { value: "" } });
+		fireEvent.change(sendable, { target: { value: rewritten } });
 		fireEvent.pointerDown(document.body);
-		expect(await openRequest("Friday", accountManager)).toHaveProperty("value", instruction);
+		expect(await openRequest("Friday", accountManager)).toHaveProperty("value", rewritten);
 		fireEvent.click(screen.getByRole("button", { name: "Send" }));
 		await waitFor(() =>
 			expect(send.mock.calls[0]?.[0].payload).toMatchObject({
 				botId: accountManager.id,
-				instruction,
+				instruction: rewritten,
 			}),
 		);
 	});

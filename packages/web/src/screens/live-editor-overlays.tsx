@@ -943,7 +943,7 @@ function AskBox({
 		return () => document.removeEventListener("pointerdown", pressed);
 	}, [onClickAway]);
 	// Once kept, it stays kept until it is sent or the member presses Escape.
-	const keepsUnsent = heldBack || !!notSent || !!draft?.instruction;
+	const keepsUnsent = draft !== undefined || !!notSent || (heldBack && instruction !== "");
 	useEffect(() => {
 		onUnsentChange(keepsUnsent ? { instruction, chosenChat } : undefined);
 	}, [onUnsentChange, keepsUnsent, instruction, chosenChat]);
