@@ -1,19 +1,21 @@
 ---
 title: Upgrading to projects
-description: What changes when a server moves from pods to projects, and what to do before and after.
+description: How to upgrade from pods or an installation with shared bot history, and where to find earlier work.
 ---
 
-The release that brings projects replaces pods, routines, sandboxes and
-artifacts with projects, automations, computers and files. It's the largest
-update so far, so plan for it.
+Follow these steps if you're moving from pods to projects or if members
+could read each other's chats with the same bot before this upgrade.
 
 ## Before you start
 
-1. Stop every copy of Sugabots and plan for downtime. Time the migration and
+1. Plan for downtime. Time the migration and
    startup on a restored copy of your production database to size the window,
    and leave disk room for PostgreSQL's write-ahead log: an upgrade with about
    one million messages wrote about 3 GiB.
-2. Back up the database, keys and any file volume together. See
+2. Resolve pending approvals and let replies and queued or active runs
+   finish. If you already have projects, unfinished work can block the
+   upgrade. Stop every copy of Sugabots, then back up the database, keys
+   and any file volume together. See
    [Backups](/docs/deploy-with-docker#backups).
 3. If your environment sets `THREAD_FILE_MAX_BYTES`, rename it to
    [`CHAT_FILE_MAX_BYTES`](/docs/configuration#file-storage). If it sets
@@ -33,6 +35,23 @@ old version once you've confirmed that. If something fails after the migration
 commits, carry on with the new version or restore the matching database and
 file backup.
 
+## Earlier chats with a bot
+
+Look for the bot's name under **Projects**. If someone renamed the bot,
+the project may still have its earlier name.
+
+Each history stays together in a Private project for its original readers,
+including members who never posted. One of the existing readers becomes
+its Manager. The upgrade stops for review if no one qualifies.
+
+A Shared bot stays the default in its history project. A restricted bot
+keeps its audience and leaves the projects it was in. Where it was the
+default, a Manager can choose a Shared bot under **Settings → Bots**.
+Review paused automations before resuming them.
+
+Under **Bots**, each member starts with separate direct chats and files.
+Your earlier work with a Personal bot stays with you.
+
 ## What changes
 
 - **Editor becomes Member.** Existing memberships and Editor invitations
@@ -40,25 +59,20 @@ file backup.
   invitations close. Review each one before inviting someone as a Member.
   Reload open tabs and update API clients to send and read `member` in place
   of `editor`.
-- **Shared pods become private projects** with the same members. Each bot of
-  a shared pod becomes a private bot whose members are exactly the pod's
-  members, and stays in the project. Open the new project to find the pod's
-  shared chats and computer. To find a bot's own chats, files, connectors
-  and automations, open that bot. A creator who was outside the pod at the time
-  of the upgrade stays outside the bot and can't manage it.
+- **Shared pods become Private projects** with the same members. Open the
+  project to find the pod's shared chats and computer. Each bot from the
+  pod stays restricted to the pod's original members.
 - **Project memberships stay in place.** Existing project members who managed
   the project as workspace owners or admins become Managers. Other members
   become Contributors. Viewers keep their restrictions. New workspace admins
   no longer join existing projects automatically.
-- **Upgraded projects start with a default bot.** The first bot created in a
-  shared pod becomes its project's default. Projects from pods without bots
-  share a new bot per workspace. It has no model. Ask its Manager to choose
-  a model or use **Settings → Bots** to select another default or remove the
-  last bot. You can still chat and share files without a bot.
-- **Pod members can run its bots' automations by hand.** A shared pod's
-  members become members of its bots, and anyone who reaches a bot, but a
-  viewer, may start its automations by hand, paused ones included. Before,
-  only owners and admins could.
+- **Projects can work without a bot.** You can still chat and share files
+  while a Manager chooses a default bot. Projects from pods without bots
+  share a new bot per workspace. Its Manager needs to choose a model
+  before it can reply.
+- **Project automations can run while paused.** Managers and Contributors
+  can choose **Start a run** without resuming routines and triggers.
+  Viewers can still only read runs.
 - **Future automation results are posted only to the automation's feed.**
   The setting that sent results to a chosen shared chat is removed. The
   upgrade keeps results already posted to shared chats. When a result appears
@@ -72,12 +86,14 @@ file backup.
   handle and chats, is pinned to its member's sidebar, and is given the
   [starter bot](/docs/bots#your-starter-bot)'s instructions, which its member
   can now change.
-- **Each bot gets its own connectors.** A pod's connectors are copied to each
-  of its bots. The upgrade turns on the shared pod's bots' own connectors in
-  the project the pod becomes. A shared pod with no bots keeps its connectors
-  in that project. An OAuth connector that ends up in just one project keeps
-  its completed sign-in. If several bots get a copy, sign in again for each
-  bot. Restart any sign-in that was still under way. Connectors that use an
+- **Each project needs its own connectors.** The upgrade disconnects links
+  to another project's connectors and pauses automations in the project
+  that borrowed them. A Manager can connect the service there and choose
+  which bots can use it.
+- **Check connector sign-ins.** If a pod's OAuth connector goes to just
+  one project, it keeps its completed sign-in. If several bots get a copy,
+  sign in again for each copy. Restart any sign-in that was still under way.
+  In the project where they're installed, connectors that use an
   API key or no sign-in keep working.
 - **A shared pod's GitHub app stays with its converted project.** Every bot
   in that project can use its GitHub tools there, and the project's computer
@@ -88,6 +104,10 @@ file backup.
   among the bots other than the Personal Assistant. It picks the oldest bot
   whose automations use the app, or the oldest bot if none do. The Personal
   Assistant gets the app if it's the only bot.
+- **GitHub triggers need an app in the same project.** If the app and
+  automation end up in different projects, the upgrade pauses the automation.
+  Connect a GitHub App in the automation's project and choose a repository
+  for the trigger before resuming it.
 - **Existing webhook secrets keep working.** A trigger with only a stored
   bearer digest can still verify calls. The digest can't reveal the original
   secret. Nobody can retrieve a saved webhook secret. Anyone who manages
@@ -107,10 +127,8 @@ file backup.
   to `/workspace/.sugabots-collaborations/<chat-id>/` instead. If the personal
   pod's computer went to a bot other than the one in that chat, the helper's
   folder stays under `/workspace/threads/` on the original computer.
-- **Work under way is stopped.** Every bot reply that was running or waiting
-  for approval is canceled, and every automation run under way is recorded as
-  failed. Send the message again, or run the automation again, once the
-  upgrade is done.
+- **Converting pods cancels unfinished replies** and records active runs
+  as failed. Check what happened before retrying an action.
 - **A Personal Assistant's automations are paused**, until the member it
   works for resumes them.
 - **Reconnecting clients refetch the app's data.** The event history they
@@ -118,15 +136,6 @@ file backup.
 
 ## What keeps working
 
-- **Working GitHub triggers keep receiving events from their original app.**
-  There's no need to reconnect after the upgrade. When the app and the
-  automation move to different projects, delivery continues while every member
-  who can read the automation can also reach the app. Delivery stops if the
-  bot becomes public or has a member outside the app's project, for example
-  after someone is invited to the bot but not to that project. To keep the
-  trigger running, or to edit a trigger that uses an app in another project,
-  connect a GitHub app in the automation's own project and choose one of its
-  repositories.
 - **Old webhook addresses.** Webhooks sent to the addresses older versions
   gave out, under `/api/hooks/`, still reach their triggers and GitHub apps.
   So do the setup addresses each GitHub app was made with. You don't need to

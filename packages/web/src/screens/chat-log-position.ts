@@ -9,12 +9,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import {
-	keepFootInView,
-	loadOlderKeepingPlace,
-	useFollowContentGrowth,
-	useSettledAtLatest,
-} from "@/lib/follow-latest.ts";
+import { keepFootInView, loadOlderKeepingPlace, useSettledAtLatest } from "@/lib/follow-latest.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { messagesIn } from "./chat-items.ts";
 
@@ -142,11 +137,10 @@ export function useChatLogPosition({
 		setHandingFocusToLatest(false);
 	}, [handingFocusToLatest, messages.isSuccess, messages.hasPreviousPage, target, items]);
 
-	useFollowContentGrowth(viewport, followingLatest);
 	const attachViewport = useCallback((element: HTMLDivElement | null) => {
 		viewport.current = element;
 		if (!element) return;
-		const stopKeepingFoot = keepFootInView(element);
+		const stopKeepingFoot = keepFootInView(element, followingLatest);
 		return () => {
 			stopKeepingFoot();
 			viewport.current = null;

@@ -17,7 +17,7 @@ export function InstructionReview({
 		<Stack gap={3} className="wrap-anywhere">
 			{visibility === "draft" && (
 				<Text as="p" weight="medium" size="sm">
-					Share the bot without sharing the work you've done with it. Share the work by putting it
+					Share the bot without sharing the work you’ve done with it. Share the work by putting it
 					in a project.
 				</Text>
 			)}

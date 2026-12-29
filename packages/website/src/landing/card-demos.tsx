@@ -14,43 +14,40 @@ const demoArea =
 	// A little taller on phones, where the messages wrap onto more lines.
 	"relative flex h-72 flex-col rounded-xl border border-landing-line bg-landing-page sm:h-64";
 
-/** Gary asks, Growth Desk drafts, and Lorraine replies; the visitor can add their own 👍 to the draft. */
+/** Fig helps with a private draft. Teammates can react to the copy Gary shares in Marketing. */
 export function ChatDemo() {
 	const [reacted, setReacted] = useState(false);
 
 	return (
-		// As tall as its three messages, so there's no gap above Gary's.
-		<div className={cn(demoArea, "h-auto gap-3 overflow-hidden p-4 sm:h-auto sm:px-5")}>
-			<MessageRow
-				author={cast.gary}
-				time="6:02"
-				text="Fernhill replied about pricing. Can someone draft the answer?"
-			/>
-			<MessageRow
-				author={cast.growthDesk}
-				time="6:03"
-				text="Drafted. It’s in the chat with their usage numbers."
-			>
-				<button
-					type="button"
-					aria-pressed={reacted}
-					aria-label={reacted ? "Remove your 👍" : "React with 👍"}
-					onClick={() => setReacted((was) => !was)}
-					className={cn(
-						"mt-1 flex h-6 items-center gap-1 self-start rounded-lg border px-2 text-xs font-medium tabular-nums transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-landing-accent",
-						reacted
-							? "border-landing-text bg-landing-button text-landing-text"
-							: "border-transparent bg-landing-chip text-landing-secondary hover:border-landing-control",
-					)}
-				>
-					👍 {reacted ? 3 : 2}
-				</button>
-			</MessageRow>
-			<MessageRow
-				author={cast.lorraine}
-				time="6:04"
-				text="Hold it until I’ve spoken to their team tomorrow."
-			/>
+		<div className={cn(demoArea, "grid h-auto gap-5 p-4 sm:h-auto sm:grid-cols-2 sm:px-5")}>
+			<div className="flex flex-col gap-3">
+				<p className="text-sm font-semibold">Only you</p>
+				<MessageRow
+					author={cast.fig}
+					time="6:02"
+					text="Here’s the third draft of your launch plan. I moved the demo to Friday."
+				/>
+			</div>
+			<div className="flex flex-col gap-3">
+				<p className="text-sm font-semibold">Marketing</p>
+				<MessageRow author={cast.gary} time="6:03" text="Here’s the final launch plan.">
+					<button
+						type="button"
+						aria-pressed={reacted}
+						aria-label={reacted ? "Remove your 👍" : "React with 👍"}
+						onClick={() => setReacted((was) => !was)}
+						className={cn(
+							"mt-1 flex h-6 items-center gap-1 self-start rounded-lg border px-2 text-xs font-medium tabular-nums transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-landing-accent",
+							reacted
+								? "border-landing-text bg-landing-button text-landing-text"
+								: "border-transparent bg-landing-chip text-landing-secondary hover:border-landing-control",
+						)}
+					>
+						👍 {reacted ? 3 : 2}
+					</button>
+				</MessageRow>
+				<MessageRow author={cast.lorraine} time="6:04" text="I’ll run Friday’s demo." />
+			</div>
 		</div>
 	);
 }

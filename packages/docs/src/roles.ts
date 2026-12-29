@@ -19,7 +19,7 @@ const ADMINISTRATORS: readonly WorkspaceRole[] = ["owner", "admin"];
 /** What each role may do, as the provers in packages/core/src/proofs/ allow it. */
 export const roleAbilities: readonly RoleAbility[] = [
 	{
-		label: "Talk to bots and take part in their chats",
+		label: "Start private direct chats with bots",
 		roles: EVERYONE,
 		note: "Published Shared bots, their own drafts and Personal bots, and restricted bots they already have access to",
 	},

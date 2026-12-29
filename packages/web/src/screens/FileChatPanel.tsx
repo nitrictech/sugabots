@@ -322,6 +322,7 @@ export function FileChatPanel({
 								project={"project" in owner ? owner.project : undefined}
 								members={details?.membersReachingProject}
 								label={`Message ${bot.name} about this file`}
+								owner={owner}
 								value={draft}
 								attachments={attachments}
 								onValueChange={onDraftChange}

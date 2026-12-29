@@ -94,6 +94,7 @@ export function ChatFooter({
 			{/* A phone's messages scroll on under the composer, so it needs a background for its words to be read over them. */}
 			<Surface radius="3xl">
 				<ProjectChatComposer
+					owner={chatLocation}
 					project={"project" in chatLocation ? chatLocation.project : undefined}
 					members={details.membersReachingProject}
 					label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}

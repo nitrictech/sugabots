@@ -1,8 +1,8 @@
 # Glossary
 
-> **Share the bot without sharing the work you've done with it. Share the work by putting it in a project.**
+> **Share the bot without sharing the work you’ve done with it. Share the work by putting it in a project.**
 
-This glossary describes the intended design. In the current app, a public or private bot's existing chats and files are shared with everyone who has direct access to that bot. See [current help](packages/docs/content/bots.mdx#who-can-use-a-bot) and [release copy](packages/docs/bot-privacy.md). Links to the team's architecture guides require access to that repository.
+This glossary describes the intended design. See [who can see your work](packages/docs/content/introduction.mdx#who-can-see-my-work-with-a-bot) and [where to find earlier shared chats](packages/docs/content/bots.mdx#where-did-my-earlier-chats-go). Links to the team's architecture guides require access to that repository.
 
 Define a term only when it has a specific meaning in Sugabots or when confusing it with another term could cause a mistake. Use these words in the product, docs, bot prompts, code and commit messages. **Banned synonyms** apply to the meaning in their row. Keep providers' and libraries' own terms for their concepts.
 

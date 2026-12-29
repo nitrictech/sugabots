@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import type { ComposerAttachment } from "@/lib/composer-attachments.ts";
-import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
+import { growthDesk, revenue } from "@/shell/story-fixtures.test-support.ts";
 import {
 	acmeRequest,
 	boardPackFailed,
@@ -64,6 +64,7 @@ const meta = preview.meta({
 	component: ChatComposer,
 	tags: ["ai-generated"],
 	args: {
+		owner: { project: revenue },
 		label: "Message Growth Desk",
 		value: "",
 		onValueChange: fn(),

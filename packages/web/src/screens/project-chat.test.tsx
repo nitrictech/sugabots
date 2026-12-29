@@ -1018,7 +1018,8 @@ describe("a project's new chat", () => {
 			mount(path);
 
 			await screen.findByRole("textbox", {
-				description: `${lead.name}'s model only works in direct chats. ${wayForward}`,
+				description: (text) =>
+					text.endsWith(`${lead.name}'s model only works in direct chats. ${wayForward}`),
 			});
 			expect(screen.queryByRole("link", { name: /Choose/ })).toBeNull();
 			expect(
@@ -1052,11 +1053,14 @@ describe("a project's new chat", () => {
 		);
 
 		await screen.findByRole("textbox", {
-			description: [
-				`Choose models that work in projects for ${lead.name} and ${other.name}.`,
-				`${third.name} and ${fourth.name} need models that work in projects.`,
-				"Ask a Bot Manager to choose one for each.",
-			].join(" "),
+			description: (text) =>
+				text.endsWith(
+					[
+						`Choose models that work in projects for ${lead.name} and ${other.name}.`,
+						`${third.name} and ${fourth.name} need models that work in projects.`,
+						"Ask a Bot Manager to choose one for each.",
+					].join(" "),
+				),
 		});
 		for (const bot of [lead, other]) {
 			const link = screen.getByRole("link", { name: `Choose a model for ${bot.name}` });

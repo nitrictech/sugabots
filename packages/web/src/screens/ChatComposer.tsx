@@ -30,6 +30,7 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
+import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { Tip } from "@/ui/patterns/tip.tsx";
 import {
 	DropdownMenu,
@@ -199,6 +200,7 @@ function InterruptButton({
  * those the draft names, which stay as long as the draft names them.
  */
 export function ChatComposer({
+	owner,
 	label,
 	placeholder,
 	model,
@@ -223,6 +225,8 @@ export function ChatComposer({
 	loading,
 	interrupt,
 }: {
+	/** Where the message and any attachments will be visible, regardless of whom the draft addresses. */
+	owner: ResourceOwner;
 	/** Names the box for assistive technology, and is its placeholder unless `placeholder` says otherwise. */
 	label: string;
 	/** What the empty box says, when that is not its name. */
@@ -291,6 +295,7 @@ export function ChatComposer({
 	// Only this page leaves the draft on success. Accepting another file or edit now would lose it.
 	const starting = newChat && sending;
 	const id = useId();
+	const audienceId = `${id}-audience`;
 	const menuId = `${id}-suggestions`;
 	const heldId = `${id}-held`;
 	const editor = useRef<MentionEditorHandle>(null);
@@ -478,7 +483,8 @@ export function ChatComposer({
 				// and the draft is uncovered above them.
 				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
 			>
-				<div className="-mx-1.5 -mt-1.5 mb-1 flex grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
+				<div className="-mx-1.5 -mt-1.5 mb-1 flex grow basis-full flex-col max-md:-mx-1 max-md:-mt-1 compact-chat:mb-0">
+					<ChatAudience owner={owner} id={audienceId} />
 					{notice}
 					{replyingTo && (
 						<ReplyingToStrip message={replyingTo.message} onCancel={replyingTo.onCancel} />
@@ -535,9 +541,9 @@ export function ChatComposer({
 							event.preventDefault();
 							attachments.attach([...files]);
 						}}
+						aria-describedby={held ? `${audienceId} ${heldId}` : audienceId}
 						aria-controls={menu ? menuId : undefined}
 						aria-activedescendant={menu ? `${menuId}-${selectedSuggestion}` : undefined}
-						aria-describedby={held ? heldId : undefined}
 					/>
 				</div>
 				<AttachButton
@@ -641,6 +647,31 @@ export function ComposerStrip({
 		>
 			{children}
 		</div>
+	);
+}
+
+/** Who can read the chat, even after the current members or bots change. */
+function ChatAudience({ owner, id }: { owner: ResourceOwner; id: string }) {
+	const project = "project" in owner ? owner.project : undefined;
+	const description = !project
+		? "Other members can't see this chat, even if they use the same bot."
+		: project.visibility === "private"
+			? "Current and future project members can read this chat."
+			: "Anyone who can join this project can read its history once they join.";
+	return (
+		<ComposerStrip className="compact-chat:min-h-0 compact-chat:py-0">
+			<Text id={id} className="min-w-0 wrap-anywhere compact-chat:truncate">
+				<Text weight="medium" tone="foreground">
+					{project && (
+						<Text aria-hidden className="hidden compact-chat:inline">
+							{project.visibility === "private" ? "Members of" : "Public project"}{" "}
+						</Text>
+					)}
+					{project?.name ?? "Only you"}
+				</Text>{" "}
+				<Text className="ms-2 compact-chat:sr-only">{description}</Text>
+			</Text>
+		</ComposerStrip>
 	);
 }
 
