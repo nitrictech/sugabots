@@ -1,7 +1,7 @@
 import {
 	type BotParticipant,
 	type CurrentUser,
-	isGroupMentionHandle,
+	isReservedGroupHandle,
 	type MemberParticipant,
 	mentionedHandles,
 } from "@sugabots/contracts";
@@ -120,7 +120,7 @@ function NewChat({
 		(project || floor.kind === "lead") &&
 		mentionedHandles(draft).some(
 			(handle) =>
-				!isGroupMentionHandle(handle) && !projectBots.some((bot) => bot.handle === handle),
+				!isReservedGroupHandle(handle) && !projectBots.some((bot) => bot.handle === handle),
 		);
 	const {
 		repliers,

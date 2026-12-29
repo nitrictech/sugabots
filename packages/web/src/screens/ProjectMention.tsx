@@ -1,6 +1,6 @@
 import {
 	botParticipantOf,
-	isGroupMentionHandle,
+	isReservedGroupHandle,
 	type MemberParticipant,
 	mentionedHandles,
 	type Participant,
@@ -56,7 +56,7 @@ export function ProjectChatComposer({
 	const [handled, setHandled] = useState<
 		{ key: string; handle: string; result?: string | undefined }[]
 	>([]);
-	const handles = mentionedHandles(draft).filter((handle) => !isGroupMentionHandle(handle));
+	const handles = mentionedHandles(draft).filter((handle) => !isReservedGroupHandle(handle));
 	const remaining = handled.filter((item) => handles.includes(item.handle));
 	if (remaining.length !== handled.length) setHandled(remaining);
 
