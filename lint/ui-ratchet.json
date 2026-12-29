@@ -11,9 +11,6 @@
 	"packages/web/src/main.tsx": {
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1
 	},
-	"packages/web/src/screens/AuthLayout.tsx": {
-		"Button": 3
-	},
 	"packages/web/src/screens/ChatComposer.tsx": {
 		"<button>": 3,
 		"<div>": 1,

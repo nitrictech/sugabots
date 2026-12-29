@@ -5,7 +5,7 @@ import { type FormEvent, useState } from "react";
 import { client } from "@/api.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { PASSWORD_MIN_LENGTH, PASSWORD_PLACEHOLDER } from "@/lib/passwords.ts";
-import { AuthLayout, FormRow, QuietLink } from "@/screens/AuthLayout.tsx";
+import { AuthLayout, FormRow } from "@/screens/AuthLayout.tsx";
 import { ForgotPassword } from "@/screens/ResetPassword.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
@@ -197,11 +197,15 @@ export function SignIn({
 				</Button>
 			</form>
 
-			<Row justify="center" gap={6}>
-				{!isNew && <QuietLink onClick={() => setForgotPassword(true)}>Forgot password?</QuietLink>}
-				<QuietLink onClick={() => setIsNew(!isNew)}>
+			<Row justify="center" gap={4} wrap className="gap-y-1">
+				{!isNew && (
+					<Button variant="ghost" onClick={() => setForgotPassword(true)}>
+						Forgot password?
+					</Button>
+				)}
+				<Button variant="ghost" onClick={() => setIsNew(!isNew)}>
 					{isNew ? "I already have an account" : "Create an account"}
-				</QuietLink>
+				</Button>
 			</Row>
 		</AuthLayout>
 	);
