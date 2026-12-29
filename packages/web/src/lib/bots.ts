@@ -243,6 +243,15 @@ export async function refreshAfterBotChange(
 	]);
 }
 
+/** Fetches the bots again, leaving a change made here to one until it settles, as `refreshAfterBotChange` does. */
+export function refreshBots(queries: QueryClient, workspaceId: string | undefined): void {
+	if (queries.isMutating({ mutationKey: botUpdateKey(workspaceId) }) > 0) return;
+	// Several places can ask at once, and share one request.
+	const shared = { cancelRefetch: false };
+	void queries.invalidateQueries({ queryKey: ["bots", workspaceId] }, shared);
+	void queries.invalidateQueries({ queryKey: ["project-bots"] }, shared);
+}
+
 function invalidateBotLists(queries: QueryClient, workspaceId: string | undefined) {
 	return Promise.all([
 		queries.invalidateQueries({ queryKey: ["bots", workspaceId] }),

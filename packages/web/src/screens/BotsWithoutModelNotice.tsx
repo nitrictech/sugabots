@@ -3,11 +3,11 @@ import type { Bot } from "@sugabots/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, type MouseEvent, type ReactNode, useEffect } from "react";
-import { useModels } from "@/lib/bots.ts";
+import { refreshBots, useModels } from "@/lib/bots.ts";
 import { botSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { listNames } from "@/lib/name-list.ts";
 import type { ModelProblem } from "@/lib/owner-pages.ts";
-import { useWorkspacePermissions } from "@/lib/workspace.ts";
+import { useWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
 import { Alert, AlertDescription } from "@/ui/primitives/alert.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
@@ -36,12 +36,11 @@ export function BotsWithoutModelNotice({
 	const { data, dataUpdatedAt } = useModels({ refetchInterval: 30_000 });
 	const models = data?.models;
 	const queries = useQueryClient();
+	const workspaceId = useWorkspace().workspace?.id;
 	// Turning models on or off can also move a bot to another one without an event, so each check fetches the bots too.
 	useEffect(() => {
-		if (dataUpdatedAt === 0) return;
-		void queries.invalidateQueries({ queryKey: ["bots"] });
-		void queries.invalidateQueries({ queryKey: ["project-bots"] });
-	}, [queries, dataUpdatedAt]);
+		if (dataUpdatedAt > 0) refreshBots(queries, workspaceId);
+	}, [queries, workspaceId, dataUpdatedAt]);
 	return (
 		// The composer announces what holds a message back, so this isn't an alert of its own.
 		<Alert variant="destructive" role="note">
