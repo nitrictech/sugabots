@@ -63,6 +63,7 @@ import {
 import { projectsOperations } from "./projects/index.ts";
 import { providersOperations } from "./providers/index.ts";
 import { scheduledWorkOperations } from "./scheduled-work.ts";
+import { serverUsersOperations } from "./server-users.ts";
 import { webOperations } from "./web/index.ts";
 import { workspaceOperations } from "./workspace/index.ts";
 
@@ -109,6 +110,7 @@ export class LongRunning extends Context.Service<LongRunning, LongRunningInterfa
 }
 
 const operationsExceptDecide = {
+	...serverUsersOperations,
 	...workspaceOperations,
 	...projectsOperations,
 	...botsOperations,

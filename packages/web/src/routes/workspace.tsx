@@ -8,6 +8,7 @@ import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { settingsSearchValue, validateSettingsSearch } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
+import { useSession } from "@/lib/session.ts";
 import { comparePinPositions } from "@/lib/sidebar-shortcuts.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
 import { BotPicker } from "@/shell/BotPicker.tsx";
@@ -36,6 +37,7 @@ export const indexRoute = createRoute({
  * address or the switcher, or here when there is no other.
  */
 function LandingRoute() {
+	const operator = useSession().me?.serverRole === "operator";
 	const { workspace: chosen, isPending, failure, refetch } = useWorkspace();
 	const workspaces = useWorkspaces();
 	const standing = useWorkspaceStanding();
@@ -45,7 +47,7 @@ function LandingRoute() {
 		);
 	}
 	if (isPending) return <Splash />;
-	if (!chosen) return <Navigate to="/workspace-setup" replace />;
+	if (!chosen) return <Navigate to={operator ? "/server/admin" : "/workspace-setup"} replace />;
 	if (chosen.setUpAt === null && standing.isPending) {
 		return <Splash />;
 	}

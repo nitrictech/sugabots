@@ -201,6 +201,8 @@ bun run check           # lint, typecheck, and test
 bun run build           # build all packages
 bun run format          # apply Biome formatting fixes
 bun run db:studio       # inspect the database with Drizzle Studio
+bun run operator grant USER_ID   # appoint an existing user as an Operator
+bun run operator revoke USER_ID  # return an Operator to the User role
 bun run build:computer  # build the computer image, as sugabots-computer:dev
 ```
 

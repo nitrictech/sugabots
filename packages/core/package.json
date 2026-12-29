@@ -7,6 +7,7 @@
 	"exports": {
 		"./accounting/model-requests": "./src/accounting/model-requests.ts",
 		"./accounts/accounts": "./src/accounts/accounts.ts",
+		"./accounts/server-roles": "./src/accounts/server-roles.ts",
 		"./authentication/session": "./src/authentication/session.ts",
 		"./authentication/system-work": "./src/authentication/system-work.ts",
 		"./authentication/turn": "./src/authentication/turn.ts",
@@ -126,6 +127,7 @@
 		"@tiptap/y-tiptap": "^3.3.3",
 		"@turbodocx/html-to-docx": "^1.25.0",
 		"ai": "^7.1.20",
+		"better-auth": "catalog:",
 		"cron-parser": "^5.12.0",
 		"culori": "^4.0.2",
 		"des.js": "1.1.0",

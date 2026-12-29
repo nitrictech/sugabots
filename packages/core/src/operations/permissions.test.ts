@@ -410,6 +410,19 @@ const COMPUTER_TOOLS =
 const rows: {
 	readonly [Name in RequestOperationName]: Row<Name> | TestedElsewhere;
 } = {
+	// No workspace role, bot, automation or system task is a server Operator.
+	"serverUsers.find": {
+		input: ({ a }) => ({ emailOrId: a.owner }),
+		outcomes: everyone("ActionForbidden"),
+	},
+	"serverUsers.signOut": {
+		input: ({ a }) => ({ userId: a.owner }),
+		outcomes: everyone("ActionForbidden"),
+	},
+	"serverUsers.setSuspended": {
+		input: ({ a }) => ({ userId: a.owner, suspended: true }),
+		outcomes: everyone("ActionForbidden"),
+	},
 	"workspaces.list": { input: () => ({}), outcomes: ownOnly },
 	"workspaces.create": {
 		input: () => ({ name: "Elsewhere", slug: `elsewhere-${unique()}` }),

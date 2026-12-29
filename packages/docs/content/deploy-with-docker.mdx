@@ -186,6 +186,41 @@ both the web app and the API. It stores everything in PostgreSQL 18.
 
 </Steps>
 
+## Appoint an Operator
+
+Everyone starts with the User role, including the first user to sign up and
+every workspace Owner and Admin. Only the installation owner can grant or
+remove the Operator role. You can run a server without any Operators.
+
+Upgrade every copy of Sugabots before using Server Admin. Older versions
+can still sign in a suspended user.
+
+Have the user sign in, open `/api/me` on your server and give you just
+`member.id`. Confirm their identity and the ID directly with them. From
+the directory containing your Compose file, replace `USER_ID` with that ID
+and run the command for the change you want.
+
+```sh
+docker compose exec sugabots node packages/server/scripts/operator.ts grant USER_ID
+docker compose exec sugabots node packages/server/scripts/operator.ts revoke USER_ID
+```
+
+Changing the role signs the user out on every device. Once they sign in again,
+an Operator can open **Server Admin** from the account menu or at
+`/server/admin`, even without a workspace. They can find a user by exact
+email address or user ID. They can sign another user out everywhere, suspend
+them or reinstate them, including another Operator. They can still use
+**Sign out** for their own session.
+
+Suspension ends all sessions and blocks sign-in until reinstatement. The
+user keeps their server role, workspace memberships and permissions.
+Suspension leaves running turns and automations alone.
+
+Keep access to the command and application logs private. Configure any reverse
+proxy to omit sign-in, password reset, verification, referral and invitation
+links from its access logs. The local console email provider prints these
+emails in full.
+
 ## On a hosting platform
 
 Platforms such as [Suga](https://suga.app), [Railway](https://railway.com) and

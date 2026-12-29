@@ -1,6 +1,7 @@
 import { meSchema } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Accounts } from "@sugabots/core/accounts/accounts";
+import { setServerRole } from "@sugabots/core/accounts/server-roles";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { chatServicesLayerForTests } from "@sugabots/core/chats/testing";
 import { noComputers } from "@sugabots/core/computers/testing";
@@ -9,7 +10,12 @@ import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { EventStore } from "@sugabots/core/database/events/store";
 import { user } from "@sugabots/core/database/schema";
 import { copyTestDatabase } from "@sugabots/core/database/test-setup";
-import { closeDatabase, onDatabase, testInfrastructure } from "@sugabots/core/database/testing";
+import {
+	closeDatabase,
+	onDatabase,
+	runOnPostgres,
+	testInfrastructure,
+} from "@sugabots/core/database/testing";
 import { Email } from "@sugabots/core/email/email";
 import { layer as operationsLayer } from "@sugabots/core/operations/layer";
 import { Operations } from "@sugabots/core/operations/registry";
@@ -164,6 +170,19 @@ function signUpAt(app: App, name: string, email: string, extra: Record<string, u
 	});
 }
 
+function signIn(app: App, email: string) {
+	return post(app, "/auth/sign-in/email", { email, password: "correct-horse-battery" });
+}
+
+/** Send the cached profile and session as well as the signed session token. */
+function cookiesOf(response: Response) {
+	expect(response.status).toBe(200);
+	return response.headers
+		.getSetCookie()
+		.map((line) => line.split(";", 1)[0])
+		.join("; ");
+}
+
 /** A workspace made by the holder of `token`. */
 async function workspaceMadeBy(app: App, token: string, slug: string) {
 	const created = await post(app, "/workspaces", { name: "Nitric", slug }, token);
@@ -219,6 +238,7 @@ it("allows the first sign-up on a closed server and keeps the user after their l
 
 	const ada = await signUp(app, "Ada", "ada@example.com");
 	const firstUser = await profile(ada);
+	expect(firstUser.serverRole).toBe("user");
 	expect(firstUser.workspaces).toEqual([]);
 	const email = "bob@example.com";
 	const refused = await signUpAt(app, "Bob", email);
@@ -265,6 +285,177 @@ describe("accounts", () => {
 	function me(token: string) {
 		return app.request(`${API_BASE_PATH}/me`, { headers: { cookie: token } });
 	}
+
+	async function profile(cookie: string) {
+		return Schema.decodeUnknownSync(meSchema)(await (await me(cookie)).json());
+	}
+
+	async function appointOperator() {
+		const email = `operator-${crypto.randomUUID()}@example.com`;
+		const original = cookiesOf(await signUpAt(app, "Sam", email));
+		const { user } = await profile(original);
+		await runOnPostgres(setServerRole(user.id, "operator"));
+		const cookie = cookiesOf(await signIn(app, email));
+		return { ...user, original, cookie };
+	}
+
+	it("keeps server roles separate from workspace access and ends cached sessions on role changes", async () => {
+		const sam = await appointOperator();
+		expect((await me(sam.original)).status).toBe(401);
+		expect(await profile(sam.cookie)).toMatchObject({ serverRole: "operator", workspaces: [] });
+
+		const email = `owner-${crypto.randomUUID()}@example.com`;
+		const owner = await signUp(app, "Ada", email);
+		const workspace = await workspaceMadeBy(
+			app,
+			owner,
+			`private-${crypto.randomUUID().slice(0, 8)}`,
+		);
+		const ada = await profile(owner);
+		expect(ada.serverRole).toBe("user");
+		const find = (emailOrId: string, cookie = sam.cookie) =>
+			post(app, "/server/users/find", { emailOrId }, cookie);
+		expect((await find(sam.id, owner)).status).toBe(403);
+		expect(await (await find(crypto.randomUUID())).json()).toBeNull();
+		for (const query of [email.toUpperCase(), ada.user.id]) {
+			expect(await (await find(query)).json()).toEqual({
+				id: ada.user.id,
+				name: "Ada",
+				email,
+				serverRole: "user",
+				suspended: false,
+			});
+		}
+		const roster = await app.request(`${API_BASE_PATH}/workspaces/${workspace.id}/memberships`, {
+			headers: { cookie: sam.cookie },
+		});
+		expect(roster.status).toBe(404);
+		expect((await profile(sam.cookie)).workspaces).toEqual([]);
+		await runOnPostgres(setServerRole(sam.id, "user"));
+		expect((await find(email)).status).toBe(401);
+		const demoted = cookiesOf(await signIn(app, sam.email));
+		expect((await find(email, demoted)).status).toBe(403);
+	});
+
+	it("allows personal sign-out but no Server Admin actions against your own account", async () => {
+		const sam = await appointOperator();
+		const other = cookiesOf(await signIn(app, sam.email));
+		const userId = sam.id.toUpperCase();
+		expect((await post(app, "/server/users/sign-out", { userId }, sam.cookie)).status).toBe(403);
+		for (const suspended of [true, false]) {
+			const response = await post(
+				app,
+				"/server/users/suspension",
+				{ userId, suspended },
+				sam.cookie,
+			);
+			expect(response.status).toBe(403);
+		}
+		expect((await post(app, "/auth/sign-out", {}, sam.cookie)).status).toBe(200);
+		expect((await me(sam.cookie)).status).toBe(401);
+		expect((await me(other)).status).toBe(200);
+	});
+
+	it("allows only one of two Operators trying to suspend each other to act", async () => {
+		const sam = await appointOperator();
+		const lee = await appointOperator();
+		const suspend = (cookie: string, userId: string) =>
+			post(app, "/server/users/suspension", { userId, suspended: true }, cookie);
+		const attempts = await Promise.all([suspend(sam.cookie, lee.id), suspend(lee.cookie, sam.id)]);
+		expect(attempts.filter((response) => response.ok)).toHaveLength(1);
+		// The losing request either arrived signed out or lost its session while waiting.
+		expect([401, 403]).toContain(attempts.find((response) => !response.ok)?.status);
+	});
+
+	it.each(["user", "operator"] as const)(
+		"ends every session of another %s, blocks sign-in during suspension and preserves their role",
+		async (serverRole) => {
+			const sam = await appointOperator();
+			const email = `devices-${crypto.randomUUID()}@example.com`;
+			const signup = await signUp(app, "Lee", email);
+			const workspace = await workspaceMadeBy(
+				app,
+				signup,
+				`lee-${crypto.randomUUID().slice(0, 8)}`,
+			);
+			const { user } = await profile(signup);
+			if (serverRole === "operator") await runOnPostgres(setServerRole(user.id, serverRole));
+			const mobile = await signIn(app, email);
+			const { token } = (await mobile.json()) as { token: string };
+			const bearer = () =>
+				app.request(`${API_BASE_PATH}/me`, { headers: { authorization: `Bearer ${token}` } });
+			const desktop = cookiesOf(await signIn(app, email));
+			expect((await bearer()).status).toBe(200);
+			const signOut = await post(app, "/server/users/sign-out", { userId: user.id }, sam.cookie);
+			expect(signOut.status).toBe(204);
+			expect((await me(desktop)).status).toBe(401);
+			expect((await bearer()).status).toBe(401);
+
+			const before = cookiesOf(await signIn(app, email));
+			const suspend = (suspended: boolean) =>
+				post(app, "/server/users/suspension", { userId: user.id, suspended }, sam.cookie);
+			expect((await suspend(true)).status).toBe(204);
+			expect((await me(before)).status).toBe(401);
+			expect((await signIn(app, email)).status).toBe(403);
+			const found = await post(app, "/server/users/find", { emailOrId: email }, sam.cookie);
+			expect(await found.json()).toMatchObject({ suspended: true, serverRole });
+			expect((await suspend(false)).status).toBe(204);
+			expect((await me(before)).status).toBe(401);
+			expect(await profile(cookiesOf(await signIn(app, email)))).toMatchObject({
+				user,
+				serverRole,
+				workspaces: [{ id: workspace.id }],
+			});
+		},
+	);
+
+	it("exposes no Better Auth administration, account editing or session listing, even to Operators", async () => {
+		const sam = await appointOperator();
+		const email = `signup-${crypto.randomUUID()}@example.com`;
+		expect((await signUpAt(app, "Eve", email, { role: "operator" })).status).toBe(400);
+		const signedUp = await signUpAt(app, "Eve", email, { banned: true });
+		const eve = await profile(cookiesOf(signedUp));
+		expect(eve.serverRole).toBe("user");
+		const body = (await signedUp.json()) as { user: Record<string, unknown> };
+		for (const field of [
+			"role",
+			"banned",
+			"banReason",
+			"banExpires",
+			"referredBy",
+			"referralCode",
+		]) {
+			expect(body.user).not.toHaveProperty(field);
+		}
+		for (const path of ["admin/list-users", "admin/get-user", "get-session", "list-sessions"]) {
+			const response = await app.request(`${API_BASE_PATH}/auth/${path}`, {
+				headers: { cookie: sam.cookie },
+			});
+			expect(response.status, path).toBe(404);
+		}
+		for (const path of [
+			"admin/set-role",
+			"admin/update-user",
+			"admin/impersonate-user",
+			"admin/set-user-password",
+			"admin/list-user-sessions",
+			"admin/remove-user",
+			"admin/ban-user",
+			"admin/create-user",
+			"change-email",
+			"change-password",
+			"update-session",
+			"delete-user",
+		]) {
+			const response = await post(
+				app,
+				`/auth/${path}`,
+				{ userId: eve.user.id, role: "operator" },
+				sam.cookie,
+			);
+			expect(response.status, path).toBe(404);
+		}
+	});
 
 	it("uses the bearer for the user and their workspaces even with another user's cookie", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);

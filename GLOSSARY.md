@@ -32,7 +32,7 @@ Each user has one server role, User or Operator. Neither role grants workspace a
 | Term | Meaning | Banned synonyms |
 |---|---|---|
 | **User role** | The default server role. Operators are also users. Say **User role** when the distinction matters. | — |
-| **Operator** | Runs the server. Sugabots staff operate hosted servers. The installation owner selects Operators on a self-hosted server. | sysadmin, host |
+| **Operator** | Uses **Server Admin** to find users, sign other users out of all sessions, suspend them or reinstate them. This includes other Operators. Only the installation owner can grant or remove this role with a server command. | sysadmin, host |
 
 ### Workspace roles
 

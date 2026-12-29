@@ -2635,6 +2635,50 @@
 				"ResourceHidden": 404
 			}
 		},
+		"serverUsers.find": {
+			"route": "POST /server/users/find",
+			"answers": [
+				200
+			],
+			"params": {},
+			"query": {},
+			"body": {
+				"emailOrId": "email | uuid"
+			},
+			"errors": {
+				"ActionForbidden": 403
+			}
+		},
+		"serverUsers.setSuspended": {
+			"route": "POST /server/users/suspension",
+			"answers": [
+				204
+			],
+			"params": {},
+			"query": {},
+			"body": {
+				"userId": "uuid",
+				"suspended": "boolean"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"ResourceHidden": 404
+			}
+		},
+		"serverUsers.signOut": {
+			"route": "POST /server/users/sign-out",
+			"answers": [
+				204
+			],
+			"params": {},
+			"query": {},
+			"body": {
+				"userId": "uuid"
+			},
+			"errors": {
+				"ActionForbidden": 403
+			}
+		},
 		"system.workspaceAccess": {
 			"route": "GET /workspaces/:workspace/me",
 			"answers": [

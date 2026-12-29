@@ -8,7 +8,7 @@ import { runOnPostgres } from "./testing.ts";
 type WorkspaceFields = Partial<typeof workspace.$inferInsert>;
 type UserFields = Partial<typeof user.$inferInsert>;
 type Role = NonNullable<(typeof membership.$inferInsert)["role"]>;
-type WorkspaceMember = UserFields & { role?: Role };
+type WorkspaceMember = Omit<UserFields, "role"> & { role?: Role };
 type BotFields = Partial<Omit<typeof bot.$inferInsert, "workspaceId">>;
 type ProjectFields = Omit<Parameters<typeof seedProject>[1], "workspaceId">;
 

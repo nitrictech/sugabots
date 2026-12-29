@@ -1,7 +1,7 @@
 import { ArrowUpRight, Plus } from "@nitric/suga-icons";
 import { projectLinks } from "@sugabots/contracts/project-links";
 import { Link } from "@tanstack/react-router";
-import { useSignOut } from "@/lib/session.ts";
+import { useSession, useSignOut } from "@/lib/session.ts";
 import { chooseWorkspace, useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { SettingsListGroups } from "@/screens/SettingsLayout.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
@@ -16,6 +16,7 @@ import { Heading } from "@/ui/primitives/typography.tsx";
  */
 export function You() {
 	const signOut = useSignOut();
+	const operator = useSession().me?.serverRole === "operator";
 	const { workspace } = useWorkspace();
 	const { data: workspaces } = useWorkspaces();
 	if (!workspace) return null;
@@ -68,6 +69,9 @@ export function You() {
 					/>
 				</SettingsGroup>
 				<SettingsGroup>
+					{operator && (
+						<SettingsRow label="Server Admin" chevron render={<Link to="/server/admin" />} />
+					)}
 					<SettingsRow
 						label="Help and docs"
 						trailing={<ArrowUpRight aria-hidden className="text-muted-foreground" />}

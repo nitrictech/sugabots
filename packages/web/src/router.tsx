@@ -57,6 +57,7 @@ import {
 	projectsRoute,
 } from "./routes/projects.tsx";
 import { type RouterContext, rootRoute } from "./routes/root.tsx";
+import { serverAdminRoute } from "./routes/server-admin.tsx";
 import { settingsPageRoute, settingsRoute } from "./routes/settings.tsx";
 import {
 	invitationRoute,
@@ -84,6 +85,7 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
  *
  *   /                        opens the workspace last chosen
  *   /sign-in
+ *   /server/admin            server users, for Operators with or without a workspace
  *   /reset-password           where a password reset email's link lands
  *   /join/$code               where a referral link lands
  *   /invitations/$id
@@ -139,6 +141,7 @@ import { workspaceSetupRoute } from "./routes/workspace-setup.tsx";
 
 const routeTree = rootRoute.addChildren([
 	indexRoute,
+	serverAdminRoute,
 	signInRoute,
 	joinRoute,
 	resetPasswordRoute,

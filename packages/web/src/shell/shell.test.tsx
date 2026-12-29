@@ -3171,6 +3171,46 @@ describe("the theme", () => {
 	});
 });
 
+describe("Server Admin", () => {
+	it("opens for an Operator without creating a workspace and leaves when the role is removed", async () => {
+		client.api.workspaces.list.mockReturnValue(Effect.succeed([]));
+		const queries = createQueryClient();
+		const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ["/"] }) });
+		const app = (serverRole: "operator" | "user") => (
+			<TestApp
+				router={router}
+				queries={queries}
+				session={{
+					user: sam,
+					// The user left their last workspace since /me was read.
+					me: { user: sam, serverRole, workspaces: [workspace] },
+					error: undefined,
+					refresh: vi.fn(),
+				}}
+			/>
+		);
+		const { rerender } = render(app("operator"));
+		await screen.findByRole("heading", { name: "Server Admin" });
+		expect(screen.getByRole("link", { name: "New workspace" }).getAttribute("href")).toBe(
+			"/workspace-setup",
+		);
+		expect(router.state.location.pathname).toBe("/server/admin");
+		expect(client.api.workspaces.create).not.toHaveBeenCalled();
+		rerender(app("user"));
+		await waitFor(() => expect(router.state.location.pathname).toBe("/workspace-setup"));
+		expect(screen.queryByRole("heading", { name: "Server Admin" })).toBeNull();
+	});
+
+	it("keeps a workspace admin out even at the direct address", async () => {
+		const { router } = mount("/server/admin");
+		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
+		expect(router.state.location.pathname).toBe("/suga");
+		fireEvent.click(await within(sidebar).findByRole("button", { name: /^Account:/ }));
+		await screen.findByRole("menuitem", { name: "Preferences" });
+		expect(screen.queryByRole("menuitem", { name: "Server Admin" })).toBeNull();
+	});
+});
+
 describe("your account", () => {
 	it("signs out, and re-asks who you are", async () => {
 		client.auth.signOut.mockResolvedValue(undefined);

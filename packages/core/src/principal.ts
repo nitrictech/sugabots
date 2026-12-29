@@ -9,6 +9,7 @@
  * is frozen, and so is every object it holds.
  */
 
+import type { ServerRole } from "@sugabots/contracts";
 import type { ProjectFacts } from "./proofs/facts.ts";
 
 export interface TurnAdmission {
@@ -90,12 +91,15 @@ interface PrivateRunBounds {
 /** A member signed in, through the HTTP API, the event stream or the desktop viewer. */
 class UserSession extends Authenticated<"UserSession"> {
 	readonly userId: string;
+	/** For display in /me. Server user operations check the role again as they run. */
+	readonly serverRole: ServerRole;
 	/** The session they signed in with, which ends a stream when it ends. */
 	readonly session: string;
 
 	constructor(fields: Omit<UserSession, "_tag">) {
 		super("UserSession");
 		this.userId = fields.userId;
+		this.serverRole = fields.serverRole;
 		this.session = fields.session;
 		Object.freeze(this);
 	}

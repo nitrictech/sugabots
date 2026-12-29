@@ -60,8 +60,8 @@ function WorkspaceSetupRoute() {
 
 /**
  * Cancel chooses the workspace setup was opened from, or another when that is
- * the one being set up, and goes back to the page it was opened on. Without
- * one there is nowhere to go back to, and no Cancel.
+ * the one being set up, and goes back to the page it was opened on. An
+ * Operator without another workspace can return to Server Admin.
  *
  * Cancel deletes the workspace being set up while its setup is unfinished, if
  * the caller may delete it, as its owner may. One whose setup is finished stays.
@@ -104,7 +104,7 @@ function ChosenWorkspaceSetup({
 			onAddress={(slug) =>
 				void router.navigate({ to: "/workspace-setup", search: { workspace: slug }, replace: true })
 			}
-			onCancel={returnTo ? () => void cancel() : undefined}
+			onCancel={returnTo || session.me?.serverRole === "operator" ? () => void cancel() : undefined}
 		/>
 	);
 }

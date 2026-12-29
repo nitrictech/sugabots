@@ -1,10 +1,10 @@
 export * as SessionAuthentication from "./session.ts";
 
 import { type DomainError, userText } from "@sugabots/errors";
-import { and, eq, gt, type SQL, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, ErrorReporter, Layer, Schema } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
-import { session } from "../database/schema.ts";
+import { session, user } from "../database/schema.ts";
 import { authenticated, type UserSession } from "../principal.ts";
 import { processLayer, Tier } from "../tiers.ts";
 
@@ -64,12 +64,15 @@ export const make = Effect.gen(function* () {
 		Effect.flatMap(activeSession, (unexpired) =>
 			query((db) =>
 				db
-					.select({ session: session.id, userId: session.userId })
+					.select({ session: session.id, userId: session.userId, serverRole: user.role })
 					.from(session)
+					.innerJoin(user, eq(user.id, session.userId))
 					.where(and(...conditions, unexpired))
 					.limit(1),
 			),
 		).pipe(
+			// Driver failures can include the query parameters, including a bearer token.
+			Effect.catchDefect(() => Effect.die(new Error("Session lookup failed"))),
 			Effect.flatMap(([row]) =>
 				row ? Effect.succeed(authenticated.userSession(row)) : Effect.fail(new SessionInvalid()),
 			),
@@ -104,9 +107,12 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
 export const layer = layerNoDeps;
 
-const activeSession = Effect.map(DateTime.nowAsDate, (now) => gt(session.expiresAt, now));
+const activeSession = Effect.map(DateTime.nowAsDate, (now) =>
+	and(gt(session.expiresAt, now), eq(user.banned, false), isNull(session.impersonatedBy)),
+);
 
-const matchesActiveSession = (principal: UserSession) =>
+/** Requires the user joined to the session. */
+export const matchesActiveSession = (principal: UserSession) =>
 	Effect.map(activeSession, (unexpired) =>
 		and(eq(session.id, principal.session), eq(session.userId, principal.userId), unexpired),
 	);
@@ -115,14 +121,20 @@ const matchesActiveSession = (principal: UserSession) =>
 export const activeSessionExists = (principal: UserSession) =>
 	Effect.map(
 		matchesActiveSession(principal),
-		(where) => sql`exists (select 1 from ${session} where ${where})`,
+		(where) =>
+			sql`exists (select 1 from ${session} join ${user} on ${user.id} = ${session.userId} where ${where})`,
 	);
 
 /** The session's current expiry, or nothing if it expired or was revoked. */
 export const expiryOf = (principal: UserSession) =>
 	Effect.flatMap(matchesActiveSession(principal), (where) =>
 		query((db) =>
-			db.select({ expiresAt: session.expiresAt }).from(session).where(where).limit(1),
+			db
+				.select({ expiresAt: session.expiresAt })
+				.from(session)
+				.innerJoin(user, eq(user.id, session.userId))
+				.where(where)
+				.limit(1),
 		).pipe(Effect.map(([row]) => row?.expiresAt)),
 	);
 
