@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ChevronUp, Play } from "@nitric/suga-icons";
+import { ChevronDown, ChevronRight, ChevronUp, Play, Sliders } from "@nitric/suga-icons";
 import type { Automation, ChatDetails } from "@sugabots/contracts";
 import { cn } from "cn";
 import { useId, useRef, useState } from "react";
@@ -49,7 +49,7 @@ import {
 	TriggersGroup,
 } from "./AutomationTriggers.tsx";
 import { useGeneratedSecrets, WebhookGroups } from "./AutomationWebhook.tsx";
-import { ProjectAccessButton } from "./DirectChatAccess.tsx";
+import { ProjectAccessDialog } from "./DirectChatAccess.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 
 /** What the panel reads of how the automation stands. */
@@ -320,7 +320,12 @@ export function AutomationPanel({
 								</Dialog>
 							)}
 							{"bot" in owner && mayManage && (
-								<ProjectAccessButton bot={owner.bot} automation={automation} />
+								<ProjectAccessDialog bot={owner.bot} automation={automation}>
+									<DialogTrigger render={<Button size="sm" variant="outline" />}>
+										<Sliders aria-hidden />
+										Access to your projects
+									</DialogTrigger>
+								</ProjectAccessDialog>
 							)}
 							{(["routines", "triggers"] as const).map((section) => (
 								<TriggersGroup

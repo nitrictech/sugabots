@@ -16,7 +16,7 @@ export class DirectChatAccessChanged
 		return "The bot or its project access changed while the member was choosing settings";
 	}
 	get userMessage() {
-		return userText`The bot or your settings changed. Reopen Project access to review your choices.`;
+		return userText`The bot or your settings changed. Reopen these settings to review your choices.`;
 	}
 }
 

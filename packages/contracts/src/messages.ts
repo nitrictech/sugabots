@@ -344,6 +344,8 @@ export const toolCallPartSchema = Schema.Struct({
 				Schema.Struct({
 					projects: Schema.String,
 					botChanged: Schema.Boolean,
+					/** Whether the member's settings for their direct chats with the bot decide if it asks. */
+					followsDirectChatSettings: Schema.Boolean,
 				}),
 			),
 			briefDestination: Schema.optional(

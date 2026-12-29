@@ -1,9 +1,10 @@
-import { Check, ChevronDown, ChevronUp, X } from "@nitric/suga-icons";
+import { Check, ChevronDown, ChevronUp, Sliders, X } from "@nitric/suga-icons";
 import type { BotParticipant, BotVisibility, ToolCallPart } from "@sugabots/contracts";
 import { cn } from "cn";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
 import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
+import { useBot } from "@/lib/bots.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { type MarkedConnector, useApprovalConnector } from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
@@ -30,6 +31,7 @@ import {
 	TableRow,
 } from "@/ui/primitives/table.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
+import { ProjectAccessDialog } from "./DirectChatAccess.tsx";
 import { InstructionReview } from "./InstructionReview.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
@@ -59,6 +61,7 @@ export function ToolApprovalCard({
 }) {
 	const review = useReviewToolCall(chatId, call.approval?.id);
 	const [reviewing, setReviewing] = useState(false);
+	const [accessSaved, setAccessSaved] = useState(false);
 	const panel = useRef<HTMLDivElement>(null);
 	const answerable = awaitsApproval(call) && canApprove;
 	const boundConnector = useApprovalConnector(call, projectId, answerable);
@@ -85,7 +88,11 @@ export function ToolApprovalCard({
 			call={call}
 			connectorUrl={boundConnector?.url}
 			connectorChanged={boundConnector?.changed}
+			accessSaved={accessSaved}
 		/>
+	);
+	const projectAccess = answerable && call.approval?.projectAccess?.followsDirectChatSettings && (
+		<RequestProjectAccess botId={bot.id} onSaved={() => setAccessSaved(true)} />
 	);
 	// The answer stays given from when it is sent until the chat's events say
 	// the call is decided, a moment after the decision is accepted.
@@ -157,7 +164,11 @@ export function ToolApprovalCard({
 					{!instructionVisibility && (
 						<CardContent>
 							{destination}
-							<FoldedRequest input={call.input} reviewInDialogOnPhone />
+							<FoldedRequest
+								input={call.input}
+								reviewInDialogOnPhone
+								projectAccess={projectAccess}
+							/>
 						</CardContent>
 					)}
 					<CardFooter
@@ -212,6 +223,7 @@ export function ToolApprovalCard({
 							{status}
 							{destination}
 							<ReviewRequest call={call} />
+							{projectAccess}
 						</Stack>
 					</section>
 				</ScrollArea>
@@ -248,14 +260,44 @@ function Outcome({
 	);
 }
 
+/**
+ * Opens the settings that made the bot ask, from a request the reader can
+ * answer. Show it only when the request follows their direct chat settings.
+ */
+export function RequestProjectAccess({
+	botId,
+	onSaved,
+}: {
+	botId: string | undefined;
+	onSaved: () => void;
+}) {
+	const bot = useBot(botId);
+	if (!bot) return null;
+	return (
+		<ProjectAccessDialog
+			bot={bot}
+			stricterWarning="If the bot already used this access, saving may interrupt this reply and remove it from the chat."
+			onSaved={onSaved}
+		>
+			<DialogTrigger render={<Button size="sm" variant="ghost" className="self-start" />}>
+				<Sliders aria-hidden />
+				Access to your projects
+			</DialogTrigger>
+		</ProjectAccessDialog>
+	);
+}
+
 /** Show a few lines in the chat. The full input is always available, even for short requests. */
 export function FoldedRequest({
 	input,
 	reviewInDialogOnPhone = false,
+	projectAccess,
 }: {
 	input: ToolCallPart["input"];
 	/** Only the chat card has a separate Review button on phones. */
 	reviewInDialogOnPhone?: boolean;
+	/** Opens the bot's access to the reader's projects, at the end of the row under the request. */
+	projectAccess?: ReactNode;
 }) {
 	const bodyId = useId();
 	const [open, setOpen] = useState(false);
@@ -285,17 +327,19 @@ export function FoldedRequest({
 					</Text>
 				)}
 			</section>
-			<Button
-				variant="ghost"
-				size="sm"
-				aria-expanded={open}
-				aria-controls={bodyId}
-				onClick={() => setOpen(!open)}
-				className={cn("self-start", reviewInDialogOnPhone && "max-md:hidden")}
-			>
-				{open ? "Show less" : "Show more"}
-				{open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
-			</Button>
+			<Row wrap gap={2} justify="between" className={cn(reviewInDialogOnPhone && "max-md:hidden")}>
+				<Button
+					variant="ghost"
+					size="sm"
+					aria-expanded={open}
+					aria-controls={bodyId}
+					onClick={() => setOpen(!open)}
+				>
+					{open ? "Show less" : "Show more"}
+					{open ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
+				</Button>
+				{projectAccess}
+			</Row>
 		</Stack>
 	);
 }
@@ -306,11 +350,14 @@ export function ApprovalDestination({
 	call,
 	connectorUrl,
 	connectorChanged,
+	accessSaved = false,
 }: {
 	botName: string;
 	call: ToolCallPart;
 	connectorUrl?: string | null | undefined;
 	connectorChanged?: boolean | undefined;
+	/** Whether the reader saved the bot's access to their projects from this request. */
+	accessSaved?: boolean;
 }) {
 	const { browserUrl, gitHub, projectAccess, briefDestination, routineTimeZone } =
 		call.approval ?? {};
@@ -353,6 +400,12 @@ export function ApprovalDestination({
 						<p>In {projectAccess.projects}.</p>
 					)}
 					{waiting && <p>Allow applies only to this request.</p>}
+					{/* Here before the message, as a live region added along with its words may not be read out. */}
+					{waiting && projectAccess.followsDirectChatSettings && (
+						<Text as="p" role="status" tone="foreground" weight="medium">
+							{accessSaved && "Settings saved. This request still needs your answer."}
+						</Text>
+					)}
 				</>
 			)}
 			{briefDestination && (

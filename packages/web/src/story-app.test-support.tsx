@@ -407,6 +407,12 @@ export function appHandlers(data: StoryAppData = {}): RequestHandler[] {
 			HttpResponse.json([{ ...storyMember, memberId: storyMember.id }]),
 		),
 		http.get(api("/projects/:projectId/automations"), () => HttpResponse.json([])),
+		http.get(api("/projects/:projectId/direct-chat-access"), () =>
+			HttpResponse.json({
+				botChanged: false,
+				settings: { botRevision: 0, version: 0, default: "ask", projects: {} },
+			}),
+		),
 		// No computers set up, unless a story says otherwise.
 		http.get(api("/workspaces/:workspace/computer-providers/access"), () =>
 			HttpResponse.json({ enabled: false }),

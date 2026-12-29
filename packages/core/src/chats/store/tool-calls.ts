@@ -48,6 +48,7 @@ export function toToolCallPart(
 		browserUrl,
 		directProjectNames,
 		directBotChanged,
+		followsDirectChatSettings,
 		briefBotName,
 		briefProjectName,
 		gitHubRepositoryId,
@@ -81,6 +82,7 @@ export function toToolCallPart(
 							projectAccess: {
 								projects: directProjectNames,
 								botChanged: directBotChanged === "true",
+								followsDirectChatSettings: followsDirectChatSettings === "true",
 							},
 						}),
 						...(briefBotName && {

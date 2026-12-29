@@ -365,18 +365,20 @@ export const ProjectAccess = meta.story({
 	},
 	play: async ({ canvas }) => {
 		const page = await openPanel(canvas);
-		await userEvent.click(await page.findByRole("button", { name: "Project access" }));
-		const dialog = within(await screen.findByRole("dialog", { name: "Project access" }));
+		await userEvent.click(await page.findByRole("button", { name: "Access to your projects" }));
+		const dialog = within(await screen.findByRole("dialog", { name: "Access to your projects" }));
 		const read = await dialog.findByRole("combobox", { name: "Read in Revenue" });
 		await expect(read).toHaveTextContent("Deny");
 		await userEvent.click(read);
 		await userEvent.click(await screen.findByRole("option", { name: "Allow" }));
 		await userEvent.click(dialog.getByRole("button", { name: "Save" }));
 		await waitFor(() =>
-			expect(screen.queryByRole("dialog", { name: "Project access" })).not.toBeInTheDocument(),
+			expect(
+				screen.queryByRole("dialog", { name: "Access to your projects" }),
+			).not.toBeInTheDocument(),
 		);
-		await userEvent.click(await page.findByRole("button", { name: "Project access" }));
-		const saved = within(await screen.findByRole("dialog", { name: "Project access" }));
+		await userEvent.click(await page.findByRole("button", { name: "Access to your projects" }));
+		const saved = within(await screen.findByRole("dialog", { name: "Access to your projects" }));
 		await expect(await saved.findByRole("combobox", { name: "Read in Revenue" })).toHaveTextContent(
 			"Allow",
 		);

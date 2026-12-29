@@ -724,6 +724,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				);
 				const [request] = await callsOf(ran.turnId);
 				if (request?.approvalStatus !== "pending") throw new Error("Missing search request");
+				expect((await member.approvals(workspaceId)).waiting).toMatchObject([
+					{ call: { approval: { projectAccess: { followsDirectChatSettings: true } } } },
+				]);
 				await loop.call(await member.principal(), "bots.update", {
 					botId,
 					changes: { instructions: "Use a different source." },
@@ -750,6 +753,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				const [parked] = await callsOf(ran.turnId);
 				if (!parked) throw new Error("Missing request");
 				expect(parked.approvalStatus).toBe("pending");
+				// Allow in the member's settings wouldn't stop this request.
+				expect((await chatsAs(adminId).approvals(workspaceId)).waiting).toMatchObject([
+					{ call: { approval: { projectAccess: { followsDirectChatSettings: false } } } },
+				]);
 				// Joining a project doesn't add it to the pending request or invalidate that request.
 				const later = await seedProject(workspaceId, { leadBotId: other.id, members: [adminId] });
 				const another = await seedAutomation(workspaceId, later);

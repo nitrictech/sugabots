@@ -202,7 +202,6 @@ export function ChatComposer({
 	label,
 	placeholder,
 	model,
-	projectAccess,
 	newChat = false,
 	value,
 	onValueChange,
@@ -228,8 +227,6 @@ export function ChatComposer({
 	placeholder?: string;
 	/** The model of the bot the message goes to, shown by Send while nothing holds the message back. */
 	model?: ReactNode;
-	/** The member's own permission settings, in direct chats only. */
-	projectAccess?: ReactNode;
 	/** The new chat page gives the draft more room and opens the chat as soon as Send succeeds. */
 	newChat?: boolean;
 	value: string;
@@ -568,8 +565,7 @@ export function ChatComposer({
 					wasHeld && !loading && <span className="sr-only">You can send your message now.</span>
 				)}
 			</div>
-			<div className="flex items-center gap-3 px-1 pt-1.5 text-muted-foreground text-xs empty:hidden">
-				{projectAccess}
+			<div className="flex items-start gap-3 px-1 pt-1.5 text-muted-foreground text-xs empty:hidden">
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error ?? attachments.storageError}
 				</div>

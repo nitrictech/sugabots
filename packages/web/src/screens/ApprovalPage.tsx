@@ -5,6 +5,7 @@ import type {
 	Project,
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
+import { useState } from "react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
@@ -20,7 +21,12 @@ import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
-import { Answer, ApprovalDestination, ReviewRequest } from "./ToolApprovalCard.tsx";
+import {
+	Answer,
+	ApprovalDestination,
+	RequestProjectAccess,
+	ReviewRequest,
+} from "./ToolApprovalCard.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 /** A request as the member's approvals list it: waiting on their decision, or answered. */
@@ -61,10 +67,12 @@ function findRequest(
 function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const { request } = found;
 	const { call, bot } = request;
+	const answerable = found.kind === "waiting" && awaitsApproval(call);
 	const { connector, toolSourceName, action, hostRequest } = useApprovalToolSource(
 		request,
-		found.kind === "waiting" && awaitsApproval(call),
+		answerable,
 	);
+	const [accessSaved, setAccessSaved] = useState(false);
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	const answer = found.kind === "answered" ? found.request.answer : undefined;
 	const { project, askedIn } = useAskedIn(request);
@@ -102,8 +110,12 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 							call={call}
 							connectorUrl={connector?.url}
 							connectorChanged={connector?.changed}
+							accessSaved={accessSaved}
 						/>
 						<ReviewRequest call={call} />
+						{answerable && call.approval?.projectAccess?.followsDirectChatSettings && (
+							<RequestProjectAccess botId={bot.id} onSaved={() => setAccessSaved(true)} />
+						)}
 						<Row wrap justify="between" gap={3} className="max-md:flex-col max-md:items-stretch">
 							{answer && answer.status !== "closed" ? (
 								// Announced when the member has just answered it here.
