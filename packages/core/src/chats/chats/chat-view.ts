@@ -859,7 +859,7 @@ function caughtUpAt(db: Executor, memberId: string, chatId: SQLWrapper): SQL<Dat
 	return sql<Date | null>`greatest((${joined}) - interval '1 microsecond', (${readThrough}), (${lastWritten}))`;
 }
 
-/** A direct mention follows the handle assignment. A group keeps its audience from posting. */
+/** A direct mention follows the handle assignment. A group mention counts for the members recorded when it was posted. */
 const mentionsOf = Effect.fn("ChatView.mentionsOf")(function* (
 	workspaceId: string,
 	memberId: string,
