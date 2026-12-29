@@ -1212,6 +1212,16 @@ export const make = Effect.gen(function* () {
 				),
 		);
 
+	/** The workspace can switch providers, or change this one's settings, during an upgrade. */
+	const requireEnabled = (workspaceId: string, provider: ComputerProviderStore.Configured) =>
+		Effect.filterOrFail(
+			providers.enabled(workspaceId),
+			(current) =>
+				current?.id === provider.id &&
+				current.configurationRevision === provider.configurationRevision,
+			() => new ClaimLost(),
+		);
+
 	/**
 	 * The intent excludes new leases. Recheck access after waiting for it, before interrupting
 	 * anyone, and refuse when somebody the member hasn't reviewed is using the computer.
@@ -1235,14 +1245,7 @@ export const make = Effect.gen(function* () {
 				Effect.gen(function* () {
 					const reach = yield* proveReachesProject(principal, project);
 					yield* reviewed.length ? proveCanInterruptComputer(reach) : proveCanManageProject(reach);
-					if (upgradeTo) {
-						const current = yield* providers.enabled(row.workspaceId);
-						if (
-							current?.id !== upgradeTo.id ||
-							current.configurationRevision !== upgradeTo.configurationRevision
-						)
-							return yield* new ClaimLost();
-					}
+					if (upgradeTo) yield* requireEnabled(row.workspaceId, upgradeTo);
 					const now = yield* DateTime.nowAsDate;
 					if (!(yield* lockComputer(claimedComputer(row, intentId, now))))
 						return yield* new ClaimLost();
@@ -1329,6 +1332,7 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						yield* beforeMove;
 						if (old) yield* copyWork(old, computer);
+						yield* requireEnabled(row.workspaceId, provider);
 						yield* moveRecord(row, intentId, provider.id, computer.id, image, creation);
 					}),
 			);
