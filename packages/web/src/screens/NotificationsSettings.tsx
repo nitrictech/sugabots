@@ -37,7 +37,7 @@ import {
 import { Input } from "@/ui/primitives/input.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
-import { NotificationLevelPicker } from "./NotificationLevelMenu.tsx";
+import { NotificationLevelRow } from "./NotificationLevelMenu.tsx";
 
 /** What Sugabots notifies the member about, where, and when not. */
 export function NotificationsSettings() {
@@ -287,16 +287,11 @@ function ProjectLevels({ settings }: { settings: NotificationSettings }) {
 			note="A project or bot set to Default follows what you chose above. Right-click a project or a bot in the sidebar to change it there."
 		>
 			{projects.map((project) => (
-				<SettingsRow
+				<NotificationLevelRow
 					key={project.id}
-					label={project.name}
-					trailing={
-						<NotificationLevelPicker
-							settings={settings}
-							place={{ kind: "project", id: project.id }}
-							name={project.name}
-						/>
-					}
+					settings={settings}
+					place={{ kind: "project", id: project.id }}
+					name={project.name}
 				/>
 			))}
 		</SettingsGroup>

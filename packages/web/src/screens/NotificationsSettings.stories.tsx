@@ -62,7 +62,7 @@ export const NothingChosen = meta.story({
 		await expect(canvas.getByText(/replies in chats you're part of/)).toBeInTheDocument();
 		if (firstProject) {
 			await expect(
-				canvas.getByRole("button", { name: `Notifications for ${firstProject.name}` }),
+				canvas.getByRole("button", { name: `Notifications for ${firstProject.name}, Default` }),
 			).toHaveTextContent("Default");
 		}
 	},
@@ -95,7 +95,7 @@ export const Chosen = meta.story({
 		await expect(canvas.getByLabelText("To")).toHaveValue("07:30");
 		if (secondProject) {
 			await expect(
-				canvas.getByRole("button", { name: `Notifications for ${secondProject.name}` }),
+				canvas.getByRole("button", { name: `Notifications for ${secondProject.name}, Nothing` }),
 			).toHaveTextContent("Nothing");
 		}
 	},
