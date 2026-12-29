@@ -144,6 +144,9 @@ describe("modelPrompt", () => {
 		expect(modelPrompt(context(), environment()).messages.at(-1)?.content).toContain(
 			"You are in one of your chats",
 		);
+		expect(modelPrompt(context(), environment()).messages.at(-1)?.content).toContain(
+			`call search_workspace with projectId ${context().projectId}`,
+		);
 		const inProject = context();
 		inProject.chat.kind = "project_chat";
 		inProject.chat.botId = null;
@@ -153,6 +156,7 @@ describe("modelPrompt", () => {
 		expect(instruction).toContain(inProject.project.name);
 		expect(instruction).toContain(START_CHAT_TOOL);
 		expect(instruction).not.toContain("You are in one of your chats");
+		expect(instruction).not.toContain("your earlier chats");
 	});
 
 	it("explains who can read instructions and who can change them", () => {

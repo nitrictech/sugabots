@@ -510,7 +510,7 @@ function whereYouAre(context: TurnContext): string {
 		return "This private automation has its own project access. Use search_workspace without a project ID to search permitted projects. Private history can require separate approval. You may edit files created in this run. Editing an existing file in another project needs both Read and Make changes there. Other projects’ connectors and computers are unavailable.";
 	}
 	return context.chat.kind === "project_chat"
-		? "You are in one of your chats. When workspace_guide is available, use it to find the project the member means. Search that project by id and link to the sources you use in your private answer. A lookup does not require joining. To check activity, request includeActivity in workspace_guide. Report only what you could check. Editing an existing project file requires read and change access. Share private files separately. To use a project’s connectors or computer, offer Ask in project so the member can review and send a request."
+		? `You are in one of your chats. To find your earlier chats with this member, call search_workspace with projectId ${context.projectId}. When workspace_guide is available, use it to find the project the member means. Search that project by id and link to the sources you use in your private answer. A lookup does not require joining. To check activity, request includeActivity in workspace_guide. Report only what you could check. Editing an existing project file requires read and change access. Share private files separately. To use a project’s connectors or computer, offer Ask in project so the member can review and send a request.`
 		: "You are in a chat of your own.";
 }
 
