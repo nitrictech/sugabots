@@ -337,10 +337,10 @@ and sends the computer a copy without the GitHub credential.
 
 ## Updating
 
-If your version signed whole computers in to GitHub, stop the old servers
-and pause those computers at the provider. Allow an hour for their GitHub
-tokens to expire before resuming them. This keeps background commands from
-using the old sign-in before Sugabots clears it on the next use.
+If your version signed whole computers in to GitHub, pause those computers
+at the provider when you stop the old servers. Wait one hour before starting
+the new servers or resuming the computers. This lets the old GitHub tokens
+expire so background commands can't use them.
 
 If you're upgrading to projects or applying the migration that renames
 `member` to `user`, stop every copy of Sugabots before you [back up](#backups).
