@@ -1,41 +1,53 @@
-import { Bot as BotIcon, Pin, PinOff } from "@nitric/suga-icons";
+import { Bot as BotIcon } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
-import { botLabel } from "@sugabots/contracts";
+import { botLabel, handleFromName } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
-import { isOwnAssistant, ownAssistants, useBots, usePinBot } from "@/lib/bots.ts";
+import { isOwnAssistant, ownAssistants, useBots } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { botLink } from "@/lib/links.ts";
+import { noMatchesLabel, useSearchFilter } from "@/lib/search-filter.ts";
+import { type SidebarShortcuts, useSidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
-import { DirectoryGroup, DirectoryPage, DirectoryRow } from "@/shell/Page.tsx";
-import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { DirectoryGroup, DirectoryPage, DirectoryPin, DirectoryRow } from "@/shell/Page.tsx";
+import { FilterField } from "@/ui/patterns/filter-field.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
-/**
- * Every bot the member reaches: their Personal Assistants, oldest first, if
- * they have any, then the public bots, the
- * private ones they are a member of and their own personal ones, each opening
- * the bot, with a pin that puts it in the sidebar or takes it out. A + makes
- * another bot.
- */
+/** A member’s Personal bots and drafts first, then the Shared bots they can reach. */
 export function BotsDirectory() {
 	const { bots: reachable, isPending, error } = useBots();
-	const pin = usePinBot();
+	const shortcuts = useSidebarShortcuts();
 	const newBot = useNewBot();
 	const bots = reachable ?? [];
 	const empty = !isPending && !error && bots.length === 0;
-	const assistants = ownAssistants(bots);
-	const rest = bots.filter((bot) => !isOwnAssistant(bot));
+	const search = useSearchFilter(bots, (bot) => [bot.name, `@${bot.handle}`, bot.description]);
+	const active = search.matches.filter((bot) => !bot.deleted);
+	const yours = [
+		...ownAssistants(active),
+		...active.filter(
+			(bot) =>
+				!isOwnAssistant(bot) && (bot.visibility === "personal" || bot.visibility === "draft"),
+		),
+	];
+	const shared = active.filter(
+		(bot) => !isOwnAssistant(bot) && (bot.visibility === "public" || bot.visibility === "private"),
+	);
+	const past = search.matches.filter((bot) => bot.deleted);
+	const names = Map.groupBy(bots, (bot) => bot.name);
 
 	function row(bot: Bot) {
 		return (
 			<BotRow
 				key={bot.id}
 				bot={bot}
-				onPin={(pinned) => pin.mutate({ botId: bot.id, pinned })}
-				pinning={pin.isPending && pin.variables?.botId === bot.id}
+				showHandle={
+					search.searching ||
+					(names.get(bot.name)?.length ?? 0) > 1 ||
+					bot.handle !== handleFromName(bot.name)
+				}
+				shortcuts={shortcuts}
 			/>
 		);
 	}
@@ -48,25 +60,35 @@ export function BotsDirectory() {
 				empty && {
 					title: "No bots yet",
 					icon: <BotIcon />,
-					description: newBot.start ? "Create a bot to start chatting." : undefined,
+					description: newBot.start
+						? "Create a bot to start chatting."
+						: "Ask a workspace member to share a bot with you.",
 				}
+			}
+			toolbar={
+				bots.length > 0 && (
+					<FilterField
+						label="Filter bots"
+						placeholder="Filter by name, task or @bot"
+						value={search.query}
+						onChange={search.setQuery}
+					/>
+				)
 			}
 			add={newBot.start && { label: "New bot", onClick: newBot.start }}
 		>
 			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
-			{pin.error ? <Alert variant="destructive">{failureMessage(pin.error)}</Alert> : null}
-			{!isPending && !error && assistants.length > 0 && (
-				<DirectoryGroup heading="Yours">{assistants.map(row)}</DirectoryGroup>
+			{shortcuts.error && <Alert variant="destructive">{shortcuts.error}</Alert>}
+			{search.searching && search.matches.length === 0 && !error && (
+				<Text as="p" role="status" size="sm" tone="muted" className="wrap-anywhere">
+					{noMatchesLabel("bots", search.query)}
+				</Text>
 			)}
-			{!isPending && !error && assistants.length > 0 && rest.length === 0 ? (
-				<EmptyState title="No other bots yet">
-					{newBot.start && "Use New bot to make one."}
-				</EmptyState>
-			) : (
-				rest.length > 0 && (
-					<DirectoryGroup heading="In this workspace">{rest.map(row)}</DirectoryGroup>
-				)
+			{yours.length > 0 && <DirectoryGroup heading="Yours">{yours.map(row)}</DirectoryGroup>}
+			{shared.length > 0 && (
+				<DirectoryGroup heading="In this workspace">{shared.map(row)}</DirectoryGroup>
 			)}
+			{past.length > 0 && <DirectoryGroup heading="Past chats">{past.map(row)}</DirectoryGroup>}
 			{newBot.dialog}
 		</DirectoryPage>
 	);
@@ -74,46 +96,46 @@ export function BotsDirectory() {
 
 function BotRow({
 	bot,
-	onPin,
-	pinning = false,
+	showHandle,
+	shortcuts,
 }: {
 	bot: Bot;
-	onPin: (pinned: boolean) => void;
-	pinning?: boolean;
+	showHandle: boolean;
+	shortcuts: SidebarShortcuts;
 }) {
 	return (
 		<DirectoryRow
-			icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />}
-			render={<Link {...botLink(bot)} />}
-			name={botLabel(bot)}
-			details={
-				bot.assistant
-					? "Your Personal Assistant"
-					: (bot.visibility !== "public" || bot.description) && (
-							<SpacedText
-								parts={[
-									bot.visibility === "personal"
-										? "Personal"
-										: bot.visibility === "draft"
-											? "Unpublished"
-											: bot.visibility === "private" && "Restricted",
-									bot.description,
-								]}
-							/>
-						)
+			icon={<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={28} />}
+			render={bot.permissions.resources.readHistory ? <Link {...botLink(bot)} /> : undefined}
+			name={
+				<SpacedText
+					parts={[
+						botLabel(bot),
+						showHandle && !bot.deleted && (
+							<Text tone="muted" size="xs" weight="normal" className="inline-block max-w-full">
+								@{bot.handle}
+							</Text>
+						),
+					]}
+				/>
 			}
+			details={botDetails(bot)}
 			actions={
-				bot.deleted || !bot.permissions.talk ? null : (
-					<IconButton
-						label={bot.pinned ? `Unpin ${bot.name}` : `Pin ${bot.name}`}
-						size="icon-sm"
-						disabled={pinning}
-						onClick={() => onPin(!bot.pinned)}
-					>
-						{bot.pinned ? <PinOff /> : <Pin />}
-					</IconButton>
-				)
+				!bot.deleted &&
+				bot.permissions.talk && <DirectoryPin owner={{ bot }} shortcuts={shortcuts} />
 			}
 		/>
 	);
+}
+
+function botDetails(bot: Bot) {
+	if (bot.deleted) return "Open your previous chats and files.";
+	if (isOwnAssistant(bot)) return "Your Personal Assistant";
+	const access = {
+		personal: "Personal",
+		draft: "Unpublished",
+		private: "Restricted",
+		public: undefined,
+	}[bot.visibility];
+	return access || bot.description ? <SpacedText parts={[access, bot.description]} /> : undefined;
 }
