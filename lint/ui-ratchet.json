@@ -119,9 +119,6 @@
 		"<button>": 1,
 		"import Tip from @/ui/patterns/tip.tsx": 1
 	},
-	"packages/web/src/screens/NotificationLevelMenu.tsx": {
-		"DropdownMenuTrigger": 6
-	},
 	"packages/web/src/screens/ParticipantAvatar.tsx": {
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1
 	},

@@ -3,7 +3,6 @@ import {
 	Bell,
 	BellOff,
 	BellRing,
-	ChevronDown,
 	Clock,
 	Ellipsis,
 	type IconComponent,
@@ -39,8 +38,9 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuSub,
 	DropdownMenuSubTrigger,
-	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { RowMenuTrigger, RowTitle } from "@/ui/primitives/list-row.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Right-clicking `children`, a project's or a bot's row in the sidebar, offers
@@ -99,9 +99,9 @@ function MoreOptions({
 						<Bell />
 						<span className="flex flex-col">
 							Unmute
-							<span className="text-xs text-muted-foreground">
+							<Text size="xs" tone="muted">
 								Muted until {formatUntil(mutedUntil)}
-							</span>
+							</Text>
 						</span>
 					</DropdownMenuItem>
 				) : (
@@ -147,8 +147,8 @@ export function MutedMark({
 	);
 }
 
-/** The level chosen for a place, in a settings row, and the menu that changes it. */
-export function NotificationLevelPicker({
+/** A settings row that shows the level chosen for a place and opens the menu that changes it. */
+export function NotificationLevelRow({
 	settings,
 	place,
 	name,
@@ -158,16 +158,18 @@ export function NotificationLevelPicker({
 	name: string;
 }) {
 	const chosen = levelChosenFor(settings, place);
+	const value = chosen ? NOTIFICATION_LEVEL_LABELS[chosen] : "Default";
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger
-				aria-label={`Notifications for ${name}`}
-				className="focus-ring flex shrink-0 items-center gap-1 rounded-md text-sm text-muted-foreground transition-colors hover:text-foreground"
-			>
-				{chosen ? NOTIFICATION_LEVEL_LABELS[chosen] : "Default"}
-				<ChevronDown aria-hidden />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="min-w-56">
+			<RowMenuTrigger label={`Notifications for ${name}, ${value}`}>
+				<span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3.5 gap-y-0.5">
+					<RowTitle className="wrap-anywhere">{name}</RowTitle>
+					<Text size="sm" tone="muted">
+						{value}
+					</Text>
+				</span>
+			</RowMenuTrigger>
+			<DropdownMenuContent align="end" className="w-auto min-w-56">
 				<LevelChoices settings={settings} place={place} />
 			</DropdownMenuContent>
 		</DropdownMenu>
