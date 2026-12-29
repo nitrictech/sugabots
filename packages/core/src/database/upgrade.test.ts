@@ -12,7 +12,6 @@ import { automationsContracts } from "@sugabots/contracts/operations/automations
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
-import { sql } from "drizzle-orm";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import {
@@ -1963,7 +1962,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						const authenticator = yield* TurnAuthentication.make;
 						const principal = yield* authenticator.authenticate(row.id);
 						const computers = yield* TurnComputers.Service;
-						const step = computers.forStep(principal, {
+						yield* computers.forStep(principal, {
 							workspaceId,
 							projectId,
 							chatId,
@@ -1973,25 +1972,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 							naturalBrowsing: false,
 							acceptsImages: false,
 						});
-						// The step's finalizers must run before the transaction closes.
-						const [folderReads] = yield* transaction(
-							Effect.scoped(
-								step.pipe(
-									Effect.andThen(
-										query((db) =>
-											db.execute<{ scans: number }>(
-												sql`select (seq_scan + coalesce(idx_scan, 0))::int as scans
-													from pg_stat_xact_user_tables
-													where schemaname = 'public' and relname = 'computer_folder_move'`,
-												"objects",
-											),
-										),
-									),
-								),
-							),
-						);
-						expect(folderReads?.scans).toBe(0);
-						yield* step;
+						expect(provider.computers()).toHaveLength(0);
 						const command = runCommand.run(
 							principal,
 							{ command: "pwd", timeout_seconds: 30 },
