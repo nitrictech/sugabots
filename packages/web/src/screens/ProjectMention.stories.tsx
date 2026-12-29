@@ -9,6 +9,7 @@ import { appHandlers, StoryApp, storyMember, storyWorkspace } from "@/story-app.
 
 const api = import.meta.env.VITE_API_URL;
 const meta = preview.meta({
+	title: "Views/Project Mention",
 	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/new`} />,
