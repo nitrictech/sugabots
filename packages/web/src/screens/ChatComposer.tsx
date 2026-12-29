@@ -574,7 +574,7 @@ export function ChatComposer({
 					wasHeld && !loading && <span className="sr-only">You can send your message now.</span>
 				)}
 			</div>
-			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden compact-chat:pt-1">
+			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden">
 				{projectAccess}
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error ?? attachments.storageError}
