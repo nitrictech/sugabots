@@ -99,12 +99,7 @@ export const botNewChatRoute = createRoute({
 /** Starting a chat with `bot` from its first message. */
 function BotNewChat({ bot }: { bot: Bot }) {
 	if (bot.deleted)
-		return (
-			<EmptyState title={botLabel(bot)}>
-				{deletedBotNotice(bot.name)} {bot.name} can no longer reply or run automations. No other bot
-				gets access to your work.
-			</EmptyState>
-		);
+		return <EmptyState title={botLabel(bot)}>{deletedBotNotice(bot.name)}</EmptyState>;
 	return <NewChatPage key={bot.id} owner={{ bot }} />;
 }
 

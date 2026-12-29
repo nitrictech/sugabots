@@ -103,6 +103,7 @@ export function MentionEditor({
 	onFocus: (event: FocusEvent<HTMLDivElement>) => void;
 	onBlur: (event: FocusEvent<HTMLDivElement>) => void;
 	"aria-controls"?: string;
+	"aria-describedby"?: string;
 	"aria-activedescendant"?: string;
 }) {
 	const box = useRef<HTMLDivElement>(null);

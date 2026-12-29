@@ -5,15 +5,16 @@
 	container-type: size;
 }
 
-/* A tall composer and a four-line reply hint need 13rem above a phone keyboard. */
-@custom-variant compact-chat (@container (height < 13rem));
+/* A wrapped draft, its audience and a row of files need 21rem above a phone keyboard. */
+@custom-variant compact-chat (@container (height < 21rem));
 
 @utility mb-chat {
 	margin-bottom: var(--tab-bar-space, 0.75rem);
 }
 
 @utility max-h-chat-draft {
-	max-height: min(10rem, 33cqh);
+	/* Leave room for the audience, attachments and controls. The draft keeps at least one line. */
+	max-height: min(10rem, 33cqh, 100cqh - 11rem);
 }
 
 /* Three image tiles, each as wide as one of two in a 320px row. */

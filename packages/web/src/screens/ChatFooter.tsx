@@ -92,6 +92,7 @@ export function ChatFooter({
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
 			<ChatComposer
 				label={composerLabel({ audience, chatKind: details.chat.kind, chatName })}
+				owner={chatLocation}
 				model={model}
 				projectAccess={
 					"bot" in chatLocation &&

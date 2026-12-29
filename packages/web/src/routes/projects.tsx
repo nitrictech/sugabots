@@ -8,9 +8,11 @@ import { FilesPage } from "@/screens/Files.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
 import { EmptyPage } from "@/shell/Page.tsx";
-import { ProjectsDirectory } from "@/shell/ProjectsDirectory.tsx";
+import { JOIN_PROJECT_DESCRIPTION, ProjectsDirectory } from "@/shell/ProjectsDirectory.tsx";
 import { Panes } from "@/shell/Shell.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import {
 	ChatPage,
 	ChatScreen,
@@ -88,7 +90,10 @@ function JoinProject({ project }: { project: Project }) {
 				</>
 			}
 		>
-			{project.description ?? "You're not in this project yet."}
+			<Stack gap={2}>
+				<Text as="p">{project.description ?? "You're not in this project yet."}</Text>
+				{project.permissions.join && <Text as="p">{JOIN_PROJECT_DESCRIPTION}</Text>}
+			</Stack>
 		</EmptyPage>
 	);
 }

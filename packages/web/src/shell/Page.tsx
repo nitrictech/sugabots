@@ -238,7 +238,15 @@ export function DirectoryBody({ children }: { children: ReactNode }) {
 }
 
 /** A named group of destinations, or an ungrouped list when the page already names it. */
-export function DirectoryGroup({ heading, children }: { heading?: string; children: ReactNode }) {
+export function DirectoryGroup({
+	heading,
+	description,
+	children,
+}: {
+	heading?: string;
+	description?: string;
+	children: ReactNode;
+}) {
 	const headingId = useId();
 	return (
 		<Stack gap={1.5}>
@@ -249,6 +257,11 @@ export function DirectoryGroup({ heading, children }: { heading?: string; childr
 					</Heading>
 					<Separator aria-hidden className="min-w-0 flex-1" />
 				</Row>
+			)}
+			{description && (
+				<Text as="p" size="sm" tone="muted">
+					{description}
+				</Text>
 			)}
 			<ul aria-labelledby={heading && headingId} className="flex flex-col gap-1">
 				{children}
