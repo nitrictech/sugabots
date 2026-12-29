@@ -1,12 +1,13 @@
 import { testMember } from "@sugabots/contracts/testing";
 import { seedMember } from "@sugabots/core/authentication/seed.test-support";
+import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { closeDatabase, runOnPostgres } from "@sugabots/core/database/testing";
 import { Files } from "@sugabots/core/files/files";
 import { Operations } from "@sugabots/core/operations/registry";
 import { operationsForTests } from "@sugabots/core/operations/testing";
-import { buildWorld } from "@sugabots/core/proofs/world.test-support";
+import { buildWorld, signedIn } from "@sugabots/core/proofs/world.test-support";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 import {
 	BASE_URL,
@@ -131,6 +132,15 @@ describe.skipIf(!process.env.DATABASE_URL)("opening a forwarded page address", (
 				identifiedBy(async (headers) => {
 					const id = sessionTokenIn(headers);
 					return id ? testMember({ id, name: "Viewer" }) : null;
+				}),
+				// Leaving a project checks that the session is still there.
+				Layer.succeed(SessionAuthentication.Service, {
+					authenticate: (headers) => {
+						const id = sessionTokenIn(headers);
+						return id
+							? Effect.promise(() => signedIn(id))
+							: Effect.fail(new SessionAuthentication.SessionInvalid());
+					},
 				}),
 			),
 		);

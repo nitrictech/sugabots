@@ -9,6 +9,7 @@ import { ErrorReporter, Schema } from "effect";
 
 /** What a refusal can be about. */
 const Resource = Schema.Literals([
+	"user",
 	"workspace",
 	"membership",
 	"invitation",

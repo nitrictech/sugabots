@@ -1,4 +1,4 @@
-import { CurrentUserOfRequest } from "@sugabots/contracts/http";
+import { AuthenticatedRequest, CurrentUserOfRequest } from "@sugabots/contracts/http";
 import { COMMIT, VERSION } from "@sugabots/core/version";
 import { Effect } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -26,6 +26,7 @@ export const sessionRoutes = HttpApiBuilder.group(ServerApi, "session", (handler
 				Effect.all(
 					{
 						user: Effect.service(CurrentUserOfRequest),
+						serverRole: Effect.map(AuthenticatedRequest, ({ principal }) => principal.serverRole),
 						workspaces: callOperation("workspaces.list", {}).pipe(signedInOnly),
 					},
 					{ concurrency: "unbounded" },

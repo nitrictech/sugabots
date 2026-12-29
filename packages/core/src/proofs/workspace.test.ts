@@ -10,7 +10,7 @@ import {
 	seedWorkspace,
 } from "../authentication/seed.test-support.ts";
 import { query } from "../database/database.ts";
-import { bot, placedChat, project, user } from "../database/schema.ts";
+import { bot, placedChat, project, session, user } from "../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts";
 import type { Principal } from "../principal.ts";
 import { workspaceOfInvitation } from "../workspaces/workspace-reference.ts";
@@ -207,6 +207,16 @@ describe("the workspace and who is in it", () => {
 			expect(
 				await changes(await as.member(a.admin), staff.workspaceId, staff.editor, removal),
 			).toBe("ResourceHidden");
+		});
+
+		it("refuses a change whose member was signed out while it waited", async () => {
+			const staff = await staffed();
+			const owner = await as.member(staff.owner);
+			await onDatabase((db) => db.delete(session).where(eq(session.userId, staff.owner)));
+
+			expect(await changes(owner, staff.workspaceId, staff.editor, { kind: "removal" })).toBe(
+				"ResourceHidden",
+			);
 		});
 
 		it("carries the member's current role and the change, for the write to take", async () => {

@@ -26,6 +26,12 @@ function postgresError(failure: unknown): PostgresError | undefined {
 	return undefined;
 }
 
+/** `failure` without its query's parameters, which can hold a token or an email address. */
+export function withoutParameters(message: string, failure: unknown) {
+	const code = postgresError(failure)?.code;
+	return Object.assign(new Error(code ? `${message} (${code})` : message), { code });
+}
+
 /** Surface a migration's RAISE EXCEPTION (P0001) with its actual values. Drizzle only shows the SQL. */
 export function migrationError(failure: unknown) {
 	const error = postgresError(failure);

@@ -125,6 +125,18 @@ describe("SessionAuthentication", () => {
 		);
 	});
 
+	it("rejects a session that finished signing in after suspension ended the other sessions", async () => {
+		const { id: userId } = await createTestUser({ banned: true });
+		const late = await seedSession(userId);
+		cookie = { session: late.id, userId };
+
+		for (const headers of [new Headers(), bearer(late.token)]) {
+			await expect(runOnPostgres(auth.authenticate(headers))).rejects.toBeInstanceOf(
+				SessionAuthentication.SessionInvalid,
+			);
+		}
+	});
+
 	it("refuses a request with neither a good cookie nor a bearer token", async () => {
 		cookie = undefined;
 

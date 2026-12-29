@@ -1,6 +1,7 @@
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Option } from "effect";
+import { expiryOf } from "../authentication/session.ts";
 import { type Database, query, Transaction, transaction } from "../database/database.ts";
 import { workspace as workspaceTable } from "../database/schema.ts";
 import { isUuid } from "../ids/ids.ts";
@@ -68,6 +69,9 @@ export const underWorkspaceLock = <A, E, R>(
 					if (locked?.deleting && !allowDeleting)
 						return yield* new ResourceHidden({ resource: "workspace" });
 				}
+				// The session can end, as when an Operator suspends the user, while this waits.
+				if (principal._tag === "UserSession" && !(yield* expiryOf(principal)))
+					return yield* new ResourceHidden({ resource: "workspace" });
 				return yield* named(principal, workspaceId, (principal, workspace) =>
 					body(lockOf(principal, workspace)),
 				);

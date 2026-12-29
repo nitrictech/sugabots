@@ -7,6 +7,7 @@ import type {
 	DirectChatAccess,
 	ProjectColor,
 	ProjectRole,
+	ServerRole,
 	SystemBotKey,
 	WorkspaceRole,
 } from "@sugabots/contracts";
@@ -14,6 +15,7 @@ import {
 	ASSIGNABLE_WORKSPACE_ROLES,
 	DEFAULT_TIME_ZONE,
 	PROJECT_ROLES,
+	SERVER_ROLES,
 	WORKSPACE_ROLES,
 } from "@sugabots/contracts";
 import { inArray, sql } from "drizzle-orm";
@@ -47,6 +49,11 @@ export const user = pgTable(
 		email: text("email").notNull(),
 		emailVerified: boolean("email_verified").notNull().default(false),
 		image: text("image"),
+		/** Better Auth Admin fields. Server roles are independent of memberships. */
+		role: text("role").$type<ServerRole>().notNull().default("user"),
+		banned: boolean("banned").notNull().default(false),
+		banReason: text("ban_reason"),
+		banExpires: timestamp("ban_expires", { withTimezone: true }),
 		/** Who sent the referral link this user signed up with. */
 		referredBy: uuid("referred_by").references((): AnyPgColumn => user.id, {
 			onDelete: "set null",
@@ -58,6 +65,7 @@ export const user = pgTable(
 	},
 	(table) => [
 		uniqueIndex("user_email_idx").on(table.email),
+		check("user_role_check", inArray(table.role, SERVER_ROLES).inlineParams()),
 		uniqueIndex("user_referral_code_idx").on(table.referralCode),
 		index("user_referred_by_idx").on(table.referredBy),
 	],
@@ -78,6 +86,8 @@ export const session = pgTable(
 		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 		ipAddress: text("ip_address"),
 		userAgent: text("user_agent"),
+		/** Part of Better Auth Admin's session schema. Sugabots never impersonates a user. */
+		impersonatedBy: text("impersonated_by"),
 		createdAt: stamp("created_at"),
 		updatedAt: updatedStamp("updated_at"),
 	},

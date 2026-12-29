@@ -11,7 +11,7 @@ vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
 
 class Unreachable extends Data.TaggedError("Unreachable") {}
 
-const meAsSam = { user: sam, workspaces: [] };
+const meAsSam = { user: sam, serverRole: "user", workspaces: [] };
 
 beforeEach(() => {
 	client.api.me.mockReturnValue(Effect.succeed(meAsSam));

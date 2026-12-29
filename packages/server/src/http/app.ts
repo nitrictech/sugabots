@@ -2,6 +2,7 @@ import { API_BASE_PATH, InternalServerError, NotFound } from "@sugabots/contract
 import type { SessionAuthentication } from "@sugabots/core/authentication/session";
 import type { WebhookAuthentication } from "@sugabots/core/authentication/webhook";
 import type { Database } from "@sugabots/core/database/database";
+import { withoutParameters } from "@sugabots/core/database/errors";
 import type { EventBus } from "@sugabots/core/database/events/bus";
 import { Ids } from "@sugabots/core/ids/ids";
 import type { Egress } from "@sugabots/core/providers/network/egress";
@@ -35,9 +36,10 @@ import { liveDocumentRoutes } from "./live-documents.ts";
 import { operationRoutes } from "./operation-routes.ts";
 import { serveRenamedPaths } from "./renamed-paths.ts";
 import type { HttpServices } from "./services.ts";
+import { carriesPrivateLink } from "./tracing.ts";
 import { limitJsonBody, validateRequestLayer } from "./validation.ts";
 
-/** Sign-up, sign-in, workspaces and invitations, answered by better-auth. */
+/** Sign-up, sign-in, email verification and password resets. */
 const betterAuthRoutes = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const router = yield* HttpRouter.HttpRouter;
@@ -144,7 +146,7 @@ function toWebRequest(request: HttpServerRequest.HttpServerRequest): Effect.Effe
 	return Effect.gen(function* () {
 		const url = HttpServerRequest.toURL(request);
 		if (url._tag === "None") {
-			return yield* Effect.die(new Error(`Unparseable request URL ${request.url}`));
+			return yield* Effect.die(new Error("Unparseable request URL"));
 		}
 		const body = HttpMethod.hasBody(request.method) ? yield* request.text : undefined;
 		return new Request(url.value, { method: request.method, headers: request.headers, body });
@@ -164,14 +166,18 @@ function everyRequest(
 	});
 	const cookieOrigin = requireCookieOrigin(origins);
 	const contentHostOnlyPages = onlyPagesOnContentHost(contentOrigin);
-	return (effect: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>) =>
-		contentHostOnlyPages(
+	return (effect: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>) => {
+		const serve = contentHostOnlyPages(
 			cors(
 				serverTiming(
 					defectsAsInternal(ids, unknownRouteAsNotFound(serveRenamedPaths(cookieOrigin(effect)))),
 				),
 			),
 		);
+		return Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+			carriesPrivateLink(request) ? HttpMiddleware.withLoggerDisabled(serve) : serve,
+		);
+	};
 }
 
 /**
@@ -182,11 +188,19 @@ function everyRequest(
 function defectsAsInternal<E, R>(
 	ids: Ids.Interface,
 	effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
-): Effect.Effect<HttpServerResponse.HttpServerResponse, E, R> {
+): Effect.Effect<
+	HttpServerResponse.HttpServerResponse,
+	E,
+	R | HttpServerRequest.HttpServerRequest
+> {
 	return Effect.catchDefect(effect, (defect) =>
 		Effect.gen(function* () {
 			const reference = yield* ids.random;
-			yield* Effect.logError("Request failed", defect).pipe(Effect.annotateLogs({ reference }));
+			const request = yield* HttpServerRequest.HttpServerRequest;
+			const detail = carriesPrivateLink(request)
+				? withoutParameters("Private link request failed", defect)
+				: defect;
+			yield* Effect.logError("Request failed", detail).pipe(Effect.annotateLogs({ reference }));
 			return failureResponse(
 				InternalServerError,
 				new InternalServerError({

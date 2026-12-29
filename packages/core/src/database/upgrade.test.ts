@@ -348,6 +348,9 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 		}, UPGRADE_TIMEOUT_MS);
 
 		it("keeps the password account and existing session on the same server user", async () => {
+			expect(await upgraded.rows('select distinct role, banned from "user"')).toEqual([
+				{ role: "user", banned: false },
+			]);
 			const { userId } = await upgraded.signIn(legacy.members.sam);
 			expect(userId).toBe(legacy.members.sam);
 			expect(

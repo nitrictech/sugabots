@@ -4,6 +4,7 @@ import {
 	CircleHelp,
 	LogOut,
 	Plus,
+	Server,
 	Sliders,
 	User,
 	UserPlus,
@@ -14,6 +15,7 @@ import { useMemo, useState } from "react";
 import { describeEnvironment, useRunningBuild } from "@/lib/help.ts";
 import { settingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { gravatarUrl, memberInitials } from "@/lib/member-avatar.ts";
+import { useSession } from "@/lib/session.ts";
 import { chooseWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
 import { AboutDialog, HelpItems } from "@/shell/HelpMenu.tsx";
 import { Avatar, AvatarFallback, AvatarImage } from "@/ui/primitives/avatar.tsx";
@@ -66,6 +68,7 @@ export function AccountMenu({
 	onSignOut: () => void;
 }) {
 	const { isMobile } = useSidebar();
+	const operator = useSession().me?.serverRole === "operator";
 	const may = useWorkspacePermissions();
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [aboutOpen, setAboutOpen] = useState(false);
@@ -145,6 +148,12 @@ export function AccountMenu({
 									<User />
 									Preferences
 								</DropdownMenuItem>
+								{operator && (
+									<DropdownMenuItem render={<Link to="/server/admin" />}>
+										<Server />
+										Server Admin
+									</DropdownMenuItem>
+								)}
 								<DropdownMenuSub>
 									<DropdownMenuSubTrigger>
 										<CircleHelp />

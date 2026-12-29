@@ -8,8 +8,10 @@ import {
 } from "@sugabots/contracts";
 import { API_BASE_PATH } from "@sugabots/contracts/http";
 import { Accounts } from "@sugabots/core/accounts/accounts";
+import { serverRoles } from "@sugabots/core/accounts/server-roles";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { type Database, effectRunner } from "@sugabots/core/database/database";
+import { withoutParameters } from "@sugabots/core/database/errors";
 import type { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { Email } from "@sugabots/core/email/email";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
@@ -19,8 +21,19 @@ import { type DomainError, userText } from "@sugabots/errors";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
+import { admin } from "better-auth/plugins/admin";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Config, Context, Effect, ErrorReporter, Layer, Option, Redacted, Schema } from "effect";
+import {
+	Config,
+	Context,
+	Effect,
+	ErrorReporter,
+	Layer,
+	Option,
+	Record,
+	Redacted,
+	Schema,
+} from "effect";
 import { Cookies } from "effect/http";
 import { Pool } from "pg";
 
@@ -77,6 +90,47 @@ const SIGN_UP_WINDOW_SECONDS = 60 * 60;
 /** How long a password reset link works. The email promises an hour. */
 const RESET_PASSWORD_LINK_SECONDS = 60 * 60;
 
+const authPath = `${API_BASE_PATH}/auth`;
+
+// Only the sign-in flows the app uses. In particular, /list-sessions can
+// turn a cached session into the tokens of the user's other sessions.
+const publicAuthPaths = new Set([
+	"/sign-up/email",
+	"/sign-in/email",
+	"/sign-out",
+	"/verify-email",
+	"/request-password-reset",
+	"/reset-password",
+]);
+
+function publicAuthRoute(request: Request) {
+	const { pathname } = new URL(request.url);
+	if (!pathname.startsWith(`${authPath}/`)) return false;
+	const path = pathname.slice(authPath.length);
+	return publicAuthPaths.has(path) || /^\/reset-password\/[^/]+$/.test(path);
+}
+
+// Use Admin's sign-up and suspension checks. Only core's operations may act
+// on another user, and only /me needs to report the signed-in user's role.
+const plugin = admin({
+	defaultRole: "user",
+	adminRoles: ["operator"],
+	roles: serverRoles,
+	bannedUserMessage: "Your access to this server is suspended. Contact an Operator.",
+});
+const serverAdmin = {
+	...plugin,
+	endpoints: {},
+	schema: {
+		user: {
+			fields: Record.map(plugin.schema.user.fields, (field) => ({ ...field, returned: false })),
+		},
+		session: {
+			fields: Record.map(plugin.schema.session.fields, (field) => ({ ...field, returned: false })),
+		},
+	},
+};
+
 /** better-auth's drizzle adapter speaks only node-postgres, so it gets a pool of its own. */
 export const make = Effect.gen(function* () {
 	const serverSettings = yield* ServerSettings.Service;
@@ -93,14 +147,27 @@ export const make = Effect.gen(function* () {
 		(pool) => Effect.promise(() => pool.end()),
 	);
 	const run = effectRunner({ runPromiseExit: Effect.runPromiseExitWith(database) });
-	const send = (message: Email.Message) => Effect.runPromiseWith(database)(email.send(message));
+	const send = (message: Email.Message) =>
+		Effect.runPromiseWith(database)(
+			email.send(message).pipe(
+				// Better Auth catches delivery failures. The provider's error can include the email.
+				Effect.tapError(({ provider }) =>
+					Effect.logError("Authentication email delivery failed", { provider }),
+				),
+			),
+		);
 
 	const auth = betterAuth({
 		appName: "Sugabots",
 		secret: Redacted.value(secret),
 		baseURL: serverSettings.publicUrl,
-		basePath: `${API_BASE_PATH}/auth`,
+		basePath: authPath,
 		trustedOrigins: [...serverSettings.trustedOrigins],
+		plugins: [serverAdmin],
+		// Neither Better Auth nor its router should print errors with raw
+		// request data or query parameters. Console email has its own sender.
+		logger: { disabled: true },
+		onAPIError: { throw: true },
 
 		database: drizzleAdapter(drizzle({ client: pool }), {
 			provider: "pg",
@@ -114,12 +181,9 @@ export const make = Effect.gen(function* () {
 		user: {
 			additionalFields: {
 				// Set from the referral link the account signed up with, never by the caller.
-				referredBy: { type: "string", required: false, input: false },
+				referredBy: { type: "string", required: false, input: false, returned: false },
 			},
 		},
-
-		// A user's name, which others see, changes through an operation that tells them.
-		disabledPaths: ["/update-user"],
 
 		// better-auth stores whatever name it is sent, at sign-up and after.
 		databaseHooks: {
@@ -221,12 +285,24 @@ export const make = Effect.gen(function* () {
 							refreshedCookies: Cookies.fromSetCookie(responseHeaders.getSetCookie()),
 						}
 					: undefined,
-		).pipe(Effect.withSpan("Authentication.identify"));
+		).pipe(
+			Effect.catchDefect((defect) =>
+				Effect.die(withoutParameters("Session lookup failed", defect)),
+			),
+			Effect.withSpan("Authentication.identify"),
+		);
 	};
 
 	return Service.of({
 		handler: (request) =>
-			Effect.promise(() => auth.handler(request)).pipe(Effect.withSpan("Authentication.handler")),
+			publicAuthRoute(request)
+				? Effect.promise(() => auth.handler(request)).pipe(
+						Effect.catchDefect((defect) =>
+							Effect.die(withoutParameters("Authentication request failed", defect)),
+						),
+						Effect.withSpan("Authentication.handler"),
+					)
+				: Effect.succeed(new Response(null, { status: 404 })),
 		identify,
 		refreshedCookies: (headers) =>
 			Effect.map(identify(headers, true), (holder) => holder?.refreshedCookies ?? Cookies.empty),
@@ -235,7 +311,10 @@ export const make = Effect.gen(function* () {
 				const context = await auth.$context;
 				const found = await context.internalAdapter.findUserById(userId);
 				return found ? currentUserOf(found) : undefined;
-			}).pipe(Effect.withSpan("Authentication.user")),
+			}).pipe(
+				Effect.catchDefect((defect) => Effect.die(withoutParameters("User lookup failed", defect))),
+				Effect.withSpan("Authentication.user"),
+			),
 	});
 });
 

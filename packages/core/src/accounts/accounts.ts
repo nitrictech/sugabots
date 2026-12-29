@@ -2,18 +2,23 @@ export { ReferralsOff } from "@sugabots/contracts/errors/workspace";
 export * as Accounts from "./accounts.ts";
 
 import { randomBytes } from "node:crypto";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { ReferralsOff } from "@sugabots/contracts/errors/workspace";
+import type { ServerUser } from "@sugabots/contracts/operations/server-users";
 import { type DomainError, userText } from "@sugabots/errors";
 import { and, eq, gt } from "drizzle-orm";
 import { Config, Context, DateTime, Effect, ErrorReporter, Layer, Schema } from "effect";
-import { Database, query } from "../database/database.ts";
+import { Database, query, Transaction } from "../database/database.ts";
 import { invitation, user } from "../database/schema.ts";
+import { isUuid } from "../ids/ids.ts";
+import type { Operator } from "../proofs/operator.ts";
 import type { SignedInUser } from "../proofs/signed-in-user.ts";
 import { ServerSettings } from "../server-settings/server-settings.ts";
 import { referralPath } from "../server-settings/web-app-paths.ts";
 import { processLayer, Tier } from "../tiers.ts";
+import { signOutEverywhere } from "./server-roles.ts";
 
-/** Who may sign up on this server. */
+/** Sign-up and access to this server. */
 export interface Interface {
 	/**
 	 * Fails unless `applicant` may sign up, whichever sign-up method
@@ -28,6 +33,16 @@ export interface Interface {
 	readonly referralLink: <P>(signedIn: SignedInUser<P>) => Effect.Effect<string | undefined>;
 	/** Stops the user's referral link working, and returns the one that replaces it. */
 	readonly resetReferralLink: <P>(signedIn: SignedInUser<P>) => Effect.Effect<string, ReferralsOff>;
+	/** Only an exact match. No credentials, session data or workspace information. */
+	readonly findUser: <P, T>(
+		operator: Operator<P, T, "find">,
+	) => Effect.Effect<ServerUser | null, never, Transaction>;
+	readonly signOutUser: <P, T>(
+		operator: Operator<P, T, "signOut">,
+	) => Effect.Effect<void, never, Transaction>;
+	readonly setSuspended: <P, T>(
+		operator: Operator<P, T, "suspend" | "reinstate">,
+	) => Effect.Effect<void, ResourceHidden, Transaction>;
 }
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/Accounts") {
@@ -40,6 +55,12 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
  */
 export const make = Effect.gen(function* () {
 	const database = yield* Database;
+	const onDatabase = Effect.provideService(Database, database);
+	// Read the proof inside the transaction so it cannot outlive the operation that locked the role.
+	const withOperator = <P, T, A, E>(
+		operator: Operator<P, T>,
+		work: (target: string) => Effect.Effect<A, E, Database>,
+	) => Effect.flatMap(Transaction, () => onDatabase(work(operator.target.value)));
 	const serverSettings = yield* ServerSettings.Service;
 	const mode = yield* Config.Literals(SIGNUP_MODES, "SIGNUP_MODE").pipe(
 		Config.withDefault("closed"),
@@ -58,20 +79,52 @@ export const make = Effect.gen(function* () {
 					return { referredBy: yield* referrals.referrerOf(referralCode) };
 				}
 				return yield* new SignUpClosed();
-			}).pipe(Effect.provideService(Database, database)),
+			}).pipe(onDatabase),
 		requireEmailVerification,
 		referralLink: (signedIn) =>
-			referrals
-				? referrals.linkFor(signedIn.userId).pipe(Effect.provideService(Database, database))
-				: Effect.undefined,
+			referrals ? onDatabase(referrals.linkFor(signedIn.userId)) : Effect.undefined,
 		resetReferralLink: (signedIn) =>
-			referrals
-				? referrals.reset(signedIn.userId).pipe(Effect.provideService(Database, database))
-				: Effect.fail(new ReferralsOff()),
+			referrals ? onDatabase(referrals.reset(signedIn.userId)) : Effect.fail(new ReferralsOff()),
+		findUser: (operator) => withOperator(operator, findUser),
+		signOutUser: (operator) => withOperator(operator, signOutEverywhere),
+		setSuspended: (operator) =>
+			withOperator(operator, (target) => setSuspended(target, operator.action === "suspend")),
 	});
 });
 
 export const layer = processLayer(Layer.effect(Service, make));
+
+const findUser = (emailOrId: string) =>
+	query((db) =>
+		db
+			.select({
+				id: user.id,
+				name: user.name,
+				email: user.email,
+				serverRole: user.role,
+				suspended: user.banned,
+			})
+			.from(user)
+			.where(isUuid(emailOrId) ? eq(user.id, emailOrId) : eq(user.email, emailOrId.toLowerCase())),
+	).pipe(Effect.map(([found]) => found ?? null));
+
+const setSuspended = (userId: string, suspended: boolean) =>
+	Effect.gen(function* () {
+		const [target] = yield* query((db) =>
+			db.select({ banned: user.banned }).from(user).where(eq(user.id, userId)).for("update"),
+		);
+		if (!target) return yield* new ResourceHidden({ resource: "user" });
+		if (target.banned === suspended) return;
+		yield* query((db) =>
+			db
+				.update(user)
+				.set({ banned: suspended, banReason: null, banExpires: null })
+				.where(eq(user.id, userId)),
+		);
+		// A sign-in past Admin's session hook can finish during suspension.
+		// Reinstatement must require fresh credentials too.
+		yield* signOutEverywhere(userId);
+	});
 
 /**
  * `closed`: nobody signs themselves up. Users sign up by invitation to a workspace, except
@@ -189,7 +242,10 @@ function referralLinks(webAppUrl: string) {
 			code.length > REFERRAL_CODE_LENGTH
 				? Effect.fail(new ReferralLinkInvalid())
 				: query((db) =>
-						db.select({ id: user.id }).from(user).where(eq(user.referralCode, code.toLowerCase())),
+						db
+							.select({ id: user.id })
+							.from(user)
+							.where(and(eq(user.referralCode, code.toLowerCase()), eq(user.banned, false))),
 					).pipe(
 						Effect.flatMap(([referrer]) =>
 							referrer ? Effect.succeed(referrer.id) : Effect.fail(new ReferralLinkInvalid()),
