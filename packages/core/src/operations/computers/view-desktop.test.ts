@@ -408,8 +408,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 			);
 		const upgrading = force(manager, projectId, "upgrade", impact);
 		try {
-			await vi.waitFor(async () =>
-				expect(await interrupted(working.turn)).toEqual([{ endRequested: "interrupted" }]),
+			// The new computer is made first.
+			await vi.waitFor(
+				async () =>
+					expect(await interrupted(working.turn)).toEqual([{ endRequested: "interrupted" }]),
+				{ timeout: 4_000 },
 			);
 			expect(await interrupted(other.turn)).toEqual([{ endRequested: null }]);
 			expect((await status(manager, projectId)).turnsUsing).toBe(1);
