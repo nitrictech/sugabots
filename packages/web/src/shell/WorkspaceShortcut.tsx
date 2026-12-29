@@ -1,4 +1,4 @@
-import { CircleAlert, Dot, Ellipsis } from "@nitric/suga-icons";
+import { CircleAlert, Dot, Ellipsis, Pin, PinOff } from "@nitric/suga-icons";
 import type { LivelyFace } from "@sugabots/avatars";
 import type { AttentionMark, NotificationSettings } from "@sugabots/contracts";
 import { Link } from "@tanstack/react-router";
@@ -27,9 +27,31 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { SidebarMenuAction, SidebarMenuButton, SidebarMenuItem } from "@/ui/primitives/sidebar.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
+
+/** Pin a project or bot from its directory without leaving the list. */
+export function DirectoryPin({
+	owner,
+	shortcuts,
+}: {
+	owner: ResourceOwner;
+	shortcuts: SidebarShortcuts;
+}) {
+	const pinned = shortcuts.isPinned(owner);
+	return (
+		<IconButton
+			label={`${pinned ? "Unpin" : "Pin"} ${ownerName(owner)}`}
+			size="icon-lg"
+			disabled={shortcuts.saving}
+			onClick={() => shortcuts.togglePin(owner)}
+		>
+			{pinned ? <PinOff /> : <Pin />}
+		</IconButton>
+	);
+}
 
 function ShortcutMenu({
 	owner,
