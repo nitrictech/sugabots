@@ -71,7 +71,7 @@ describe.skipIf(!process.env.DATABASE_URL)("mentions outside a project", () => {
 		});
 	});
 
-	it("refuses a bot request without adding it and drops a later request when its sender leaves", async () => {
+	it("refuses a bot request and keeps other members’ requests when one sender leaves", async () => {
 		const { a } = await buildWorld();
 		const manager = await signedIn(a.admin);
 		const sender = await signedIn(a.vi);
@@ -91,8 +91,11 @@ describe.skipIf(!process.env.DATABASE_URL)("mentions outside a project", () => {
 			(await call(manager, "projects.listBots", { projectId })).map((bot) => bot.id),
 		).not.toContain(target.id);
 		await ask();
+		await call(await signedIn(a.ed), "projects.requestAccess", { projectId, target });
 		await call(sender, "projects.leave", { projectId });
-		expect(await requests(manager, a)).toEqual([]);
+		const remaining = await requests(manager, a);
+		expect(remaining).toHaveLength(1);
+		expect(remaining[0]?.requestedBy).not.toBe(request.requestedBy);
 	});
 
 	it("rejects hidden, ineligible and cross-workspace targets, including a bot the sender uses elsewhere", async () => {

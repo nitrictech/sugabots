@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "9",
   "dialect": "postgres",
-  "id": "06a50d11-33b1-4237-a49d-f7289565a318",
+  "id": "2dcb57c1-9d4f-4844-93c2-f025ce38bdc3",
   "prevIds": [
     "a5b788cc-2a91-4ced-91af-89f9a3eb0f71",
     "dafaad05-d026-4a95-ae5d-e602093282bf"
@@ -45,7 +45,8 @@
         "n|tbl|public.project_access_request",
         "n|sch|public",
         "n|col|public.project_access_request.project_id",
-        "n|col|public.project_access_request.member_id"
+        "n|col|public.project_access_request.member_id",
+        "n|col|public.project_access_request.requested_by_id"
       ]
     },
     {
@@ -66,7 +67,8 @@
         "n|tbl|public.project_access_request",
         "n|sch|public",
         "n|col|public.project_access_request.project_id",
-        "n|col|public.project_access_request.bot_id"
+        "n|col|public.project_access_request.bot_id",
+        "n|col|public.project_access_request.requested_by_id"
       ]
     },
     {
@@ -297,6 +299,13 @@
             "asc": true,
             "nullsFirst": false,
             "opclass": null
+          },
+          {
+            "value": "requested_by_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
           }
         ],
         "isUnique": true,
@@ -324,6 +333,13 @@
           },
           {
             "value": "bot_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "requested_by_id",
             "isExpression": false,
             "asc": true,
             "nullsFirst": false,

@@ -242,6 +242,7 @@ export const projectAccessRequestSchema = Schema.Struct({
 	id: uuidSchema,
 	projectId: uuidSchema,
 	projectName: Schema.String,
+	projectSlug: slugSchema,
 	requestedBy: Schema.String,
 	kind: Schema.Literals(["member", "bot"]),
 	name: Schema.String,

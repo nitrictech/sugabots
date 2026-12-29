@@ -1,5 +1,10 @@
 import { Check, ChevronDown, ChevronUp, X } from "@nitric/suga-icons";
-import type { BotParticipant, BotVisibility, ToolCallPart } from "@sugabots/contracts";
+import {
+	type BotParticipant,
+	type BotVisibility,
+	botParticipantOf,
+	type ToolCallPart,
+} from "@sugabots/contracts";
 import { cn } from "cn";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
@@ -401,7 +406,7 @@ export function ReviewRequest({ call }: { call: ToolCallPart }) {
 				<Stack gap={1}>
 					{typeof input.title === "string" && <Text weight="medium">{input.title}</Text>}
 					<Text size="xs" tone="muted">
-						First message{typeof input.with === "string" && ` to ${input.with}`}
+						First message
 					</Text>
 					<Text as="p" size="sm" className="whitespace-pre-wrap">
 						{input.brief}
@@ -535,11 +540,21 @@ function ProjectBrief({
 	const bot = workspace.bots?.find(
 		(one) => one.id === botId && one.visibility === "public" && one.permissions.talk,
 	);
+	const failed = [members, projects, workspace].find((query) => query.error);
 	return (
 		<div className={pinned ? "p-4" : undefined}>
 			<Stack gap={2} align="start">
 				{project && bot && members.data ? (
-					<ProjectMention project={project} target={{ kind: "bot", id: bot.id, name: bot.name }} />
+					<ProjectMention project={project} target={botParticipantOf(bot)} />
+				) : failed ? (
+					<Alert variant="destructive">
+						<Row wrap gap={2}>
+							<Text>Couldn’t check project membership.</Text>
+							<Button size="sm" variant="secondary" onClick={() => void failed.refetch()}>
+								Try again
+							</Button>
+						</Row>
+					</Alert>
 				) : (
 					<Text size="sm" role="status">
 						{projects.isPending || members.isPending || workspace.isPending

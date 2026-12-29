@@ -593,7 +593,7 @@ export const projectBot = pgTable(
 	],
 );
 
-/** One pending request per project and target. Leaving ends requests made by or for that member. */
+/** Each member can ask once per target. Leaving ends requests made by or for that member. */
 export const projectAccessRequest = pgTable(
 	"project_access_request",
 	{
@@ -629,8 +629,16 @@ export const projectAccessRequest = pgTable(
 			foreignColumns: [bot.id, bot.workspaceId],
 			name: "project_access_request_bot_fkey",
 		}).onDelete("cascade"),
-		uniqueIndex("project_access_request_member_idx").on(table.projectId, table.memberId),
-		uniqueIndex("project_access_request_bot_idx").on(table.projectId, table.botId),
+		uniqueIndex("project_access_request_member_idx").on(
+			table.projectId,
+			table.memberId,
+			table.requestedById,
+		),
+		uniqueIndex("project_access_request_bot_idx").on(
+			table.projectId,
+			table.botId,
+			table.requestedById,
+		),
 	],
 );
 

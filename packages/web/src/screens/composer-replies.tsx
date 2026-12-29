@@ -37,7 +37,10 @@ export function composerReplies(
 	};
 }
 
-function waitForList(list: "project bots" | "project members", { pending, retry }: LoadingList) {
+export function waitForList(
+	list: "project bots" | "project members" | "mentions",
+	{ pending, retry }: LoadingList,
+) {
 	return {
 		repliers: [],
 		model: undefined,

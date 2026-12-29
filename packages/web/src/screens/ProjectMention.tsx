@@ -7,7 +7,7 @@ import {
 	type Project,
 } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useMemo, useState } from "react";
 import { botsQuery } from "@/lib/bots.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import {
@@ -24,6 +24,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer, ComposerStrip } from "./ChatComposer.tsx";
+import { waitForList } from "./composer-replies.tsx";
 import { mentionTargetKey } from "./mentions.tsx";
 
 /**
@@ -47,7 +48,9 @@ export function ProjectChatComposer({
 	const looking = project && draft.includes("@") ? project : undefined;
 	const workspaceMembers = useMemberships(looking?.workspaceId);
 	const workspaceBots = useQuery(botsQuery(looking?.workspaceId));
-	const projectMembers = useMembersReachingProject(members ? undefined : looking?.id);
+	// The new-chat page owns its roster's loading and retry states. A new file chat has no roster yet.
+	const needsRoster = !members && !composer.newChat;
+	const projectMembers = useMembersReachingProject(needsRoster ? looking?.id : undefined);
 	const projectBots = useProjectBots(looking?.id);
 	const roster = members ?? projectMembers.data;
 	const [handled, setHandled] = useState<
@@ -57,43 +60,47 @@ export function ProjectChatComposer({
 	const remaining = handled.filter((item) => handles.includes(item.handle));
 	if (remaining.length !== handled.length) setHandled(remaining);
 
-	const outside = new Map<string, Participant>();
-	if (looking && roster && projectBots.data) {
+	const outside = useMemo(() => {
+		const choices = new Map<string, Participant>();
+		if (!looking || !roster || !projectBots.data) return choices;
 		const present = new Set([...roster, ...projectBots.data].map((one) => one.id));
 		for (const { member, handle } of workspaceMembers.data ?? []) {
-			if (!present.has(member.id)) outside.set(handle, { kind: "member", ...member, handle });
+			if (!present.has(member.id)) choices.set(handle, { kind: "member", ...member, handle });
 		}
 		for (const bot of workspaceBots.data ?? []) {
 			if (bot.visibility === "public" && bot.permissions.talk && !present.has(bot.id))
-				outside.set(bot.handle, botParticipantOf(bot));
+				choices.set(bot.handle, botParticipantOf(bot));
 		}
-	}
-	const target = handles
-		.map((handle) => outside.get(handle))
-		.find((one) => one && !remaining.some(({ key }) => key === mentionTargetKey(one)));
-	const checking =
+		return choices;
+	}, [looking, roster, projectBots.data, workspaceMembers.data, workspaceBots.data]);
+	// The editor builds a chip for each target. Keep the full workspace directory in the menu.
+	const named = handles.flatMap((handle) => outside.get(handle) ?? []);
+	const local = outside.size ? mentionable.filter((one) => !outside.has(one.handle)) : mentionable;
+	const target = named.find((one) => !remaining.some(({ key }) => key === mentionTargetKey(one)));
+	const missing =
 		looking &&
 		handles.some(
 			(handle) =>
+				!outside.has(handle) &&
 				!roster?.some((member) => member.handle === handle) &&
 				!projectBots.data?.some((bot) => bot.handle === handle),
 		) &&
-		(workspaceMembers.isPending ||
-			workspaceBots.isPending ||
-			projectBots.isPending ||
-			(!members && projectMembers.isPending));
+		[workspaceMembers, workspaceBots, projectBots, ...(needsRoster ? [projectMembers] : [])].find(
+			(list) => !list.data,
+		);
 	const result = remaining.at(-1)?.result;
 	return (
 		<ChatComposer
 			{...composer}
-			mentionable={
-				outside.size
-					? [...mentionable.filter((one) => !outside.has(one.handle)), ...outside.values()]
-					: mentionable
-			}
+			mentionable={named.length ? [...local, ...named] : local}
+			suggestions={outside.size ? [...local, ...outside.values()] : local}
 			held={
 				held ||
-				(checking && "Checking project membership…") ||
+				(missing &&
+					waitForList("mentions", {
+						pending: missing.isPending,
+						retry: () => void missing.refetch(),
+					}).held) ||
 				(target && "Review the mention before sending.")
 			}
 			notice={
@@ -106,8 +113,8 @@ export function ProjectChatComposer({
 								project={project}
 								target={target}
 								onDone={(result) =>
-									setHandled([
-										...remaining,
+									setHandled((previous) => [
+										...previous,
 										{
 											key: mentionTargetKey(target),
 											handle: target.handle,
@@ -137,7 +144,7 @@ export function ProjectMention({
 	onDone,
 }: {
 	project: Project;
-	target: Pick<Participant, "id" | "kind" | "name">;
+	target: Participant;
 	/** Omitted when reviewing a new chat, which has its own Deny action. */
 	onDone?: (result?: string) => void;
 }) {
@@ -149,16 +156,23 @@ export function ProjectMention({
 	const pending = member.isPending || bot.isPending || request.isPending || listing.isPending;
 	const error = member.error ?? bot.error ?? request.error ?? listing.error;
 	const canNotify = kind === "member" && project.visibility === "public";
-	function add() {
-		const onSuccess = () => onDone?.(`Added ${name} to ${project.name}.`);
-		if (kind === "member") member.mutate({ memberId: id, member: true }, { onSuccess });
-		else bot.mutate({ botId: id, added: true }, { onSuccess });
+	async function add() {
+		// A refreshed roster can unmount the prompt before the mutation finishes.
+		try {
+			if (kind === "member") await member.mutateAsync({ memberId: id, member: true });
+			else await bot.mutateAsync({ botId: id, added: true });
+			onDone?.(`Added ${name} to ${project.name}.`);
+		} catch {
+			// The mutation's error appears alongside the actions.
+		}
 	}
 	const requested = `Asked a Manager to add ${name}.`;
 	return (
 		<Stack gap={2} className="min-w-0 wrap-anywhere">
 			<Text as="p" size="sm" tone="foreground" role="status">
-				{name} isn’t in {project.name}. Adding {name} gives them access to earlier chats and files.
+				{name} (@{target.handle}) isn’t in {project.name}. If added, they can read earlier chats and
+				files.
+				{kind === "bot" && project.botCount === 0 && " The first bot added becomes the default."}
 			</Text>
 			{canNotify && <Text>“Let them know” emails only the project listing link.</Text>}
 			{error && <Alert variant="destructive">{failureMessage(error)}</Alert>}

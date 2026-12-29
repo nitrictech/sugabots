@@ -1,6 +1,7 @@
 import {
 	type BotParticipant,
 	type CurrentUser,
+	isGroupMentionHandle,
 	type MemberParticipant,
 	mentionedHandles,
 } from "@sugabots/contracts";
@@ -113,9 +114,14 @@ function NewChat({
 		chosen: [],
 		replyingTo: undefined,
 	});
-	// A handle we can't resolve might be a member. Bot and group mentions already decide the floor.
+	// A second handle can need an access decision even when a named bot already has the floor.
 	const needsMembers =
-		!membersQuery.data && floor.kind === "lead" && mentionedHandles(draft).length > 0;
+		!membersQuery.data &&
+		(project || floor.kind === "lead") &&
+		mentionedHandles(draft).some(
+			(handle) =>
+				!isGroupMentionHandle(handle) && !projectBots.some((bot) => bot.handle === handle),
+		);
 	const {
 		repliers,
 		held: replyHeld,
@@ -184,7 +190,7 @@ function NewChat({
 						</div>
 					</div>
 					<ProjectChatComposer
-						project={membersQuery.data && project}
+						project={project}
 						members={membersQuery.data}
 						label={`Message ${name}`}
 						placeholder={

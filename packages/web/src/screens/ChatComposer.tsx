@@ -186,7 +186,7 @@ function InterruptButton({
  * pasting them does, or starts a mention; files sit above the text as they
  * upload. Send waits for uploads in progress, and for `sending` or `held` to
  * clear. Typing `@`, or choosing a mention
- * from the +, offers everyone in `mentionable` whose name or handle matches
+ * from the +, offers everyone in `suggestions` whose name or handle matches
  * what follows it; choosing one writes their handle into the draft, where it
  * shows as a chip of their face and name. Typing `:` and two letters of a
  * shortcode, as in `:th`, offers the emoji it names, and a shortcode closed
@@ -213,6 +213,7 @@ export function ChatComposer({
 	error,
 	status,
 	mentionable,
+	suggestions = mentionable,
 	replyingTo,
 	addressed,
 	attachments,
@@ -242,8 +243,10 @@ export function ChatComposer({
 	error?: ReactNode;
 	/** Said under the draft, level with the model at the other end: who is typing, or who will reply. An error takes its place. */
 	status?: ReactNode;
-	/** Who the draft can mention, offered in this order. */
+	/** Whose handles the editor draws as chips. */
 	mentionable: readonly MentionTarget[];
+	/** The menu can also offer workspace members and Shared bots outside the project. */
+	suggestions?: readonly MentionTarget[];
 	/** The message the draft answers, quoted when it is sent. */
 	replyingTo?: { message: MessageReplyTo; onCancel: () => void };
 	/** The bots the message goes to, whether the draft names them or the last message did. */
@@ -305,7 +308,7 @@ export function ChatComposer({
 					: mentionTyped && {
 							kind: "mention",
 							typed: mentionTyped,
-							matches: mentionable.filter((candidate) =>
+							matches: suggestions.filter((candidate) =>
 								matchesQuery(candidate, mentionTyped.query),
 							),
 						},
@@ -359,7 +362,7 @@ export function ChatComposer({
 			if (suggestion) {
 				replaceTyped(open.typed, `@${suggestion.handle}`);
 				// A first-name handle and the inserted space can still match the full name.
-				setDismissedMenuAt(open.typed.start);
+				if (suggestion.kind !== "group") setDismissedMenuAt(open.typed.start);
 			}
 			return;
 		}

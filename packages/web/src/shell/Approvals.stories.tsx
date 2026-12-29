@@ -5,7 +5,7 @@ import type {
 	WorkspaceApprovals,
 } from "@sugabots/contracts";
 import { delay, HttpResponse, http } from "msw";
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { storyApproval } from "@/shell/approval-story.test-support.ts";
 import { engineering, linearHandler, revenue } from "@/shell/story-fixtures.test-support.ts";
@@ -119,28 +119,48 @@ export const ProjectAccess = meta.story({
 			id: "0199a3a0-0000-7000-8000-000000000712",
 			projectId: revenue.id,
 			projectName: revenue.name,
+			projectSlug: revenue.slug,
 			requestedBy: "Sam Rose",
 			kind: "member",
 			name: "Rae Park",
 			handle: "rae",
 		} as const;
+		const bot = {
+			...access,
+			id: "0199a3a0-0000-7000-8000-000000000713",
+			kind: "bot",
+			name: linearHandler.name,
+			handle: linearHandler.handle,
+		} as const;
+		let pending = true;
 		msw.use(
-			attention,
+			http.get(`${API}/workspaces/:workspace/chats/attention`, () =>
+				HttpResponse.json({ waitingApprovals: pending ? 2 : 1, unreadForYou: 0 }),
+			),
 			http.get(approvalsUrl, () =>
 				HttpResponse.json({
 					waiting: [],
 					answered: [],
-					accessRequests: [access],
+					accessRequests: pending ? [bot, access] : [access],
 				} satisfies WorkspaceApprovals),
 			),
+			http.post(`${API}/projects/${revenue.id}/access-requests/${bot.id}`, async ({ request }) => {
+				await expect(request.json()).resolves.toEqual({ decision: "deny" });
+				pending = false;
+				return new HttpResponse(null, { status: 204 });
+			}),
 		);
 	},
-	play: async ({ canvas }) => {
-		await expect(
-			await canvas.findByRole("heading", { name: "Add Rae Park to Revenue?" }),
-		).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "Approve" })).toBeEnabled();
-		await expect(canvas.getByRole("button", { name: "Deny" })).toBeEnabled();
+	play: async ({ canvas, userEvent }) => {
+		const bot = await canvas.findByRole("article", { name: "Add Linear Handler to Revenue?" });
+		await userEvent.click(within(bot).getByRole("button", { name: "Deny" }));
+		await waitFor(() => expect(bot).not.toBeInTheDocument());
+		const member = within(canvas.getByRole("article", { name: "Add Rae Park to Revenue?" }));
+		await expect(member.getByRole("link")).toHaveAttribute(
+			"href",
+			`/${storyWorkspace.slug}/projects/${revenue.slug}`,
+		);
+		await expect(member.getByRole("button", { name: "Approve" })).toBeEnabled();
 	},
 });
 

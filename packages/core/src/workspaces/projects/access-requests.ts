@@ -163,6 +163,7 @@ function pendingRequests(db: Executor, workspaceId: string, managerId: string) {
 			id: request.id,
 			projectId: project.id,
 			projectName: project.name,
+			projectSlug: project.slug,
 			requestedBy: sender.name,
 			botId: request.botId,
 			name: sql<string>`coalesce(${bot.name}, ${user.name})`,

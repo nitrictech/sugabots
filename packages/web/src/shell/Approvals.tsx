@@ -7,9 +7,9 @@ import { closedApprovalMessage } from "@/lib/approvals.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
 import { useWorkspaceApprovals } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
-import { approvalLink } from "@/lib/links.ts";
+import { approvalLink, projectLink } from "@/lib/links.ts";
 import { formatListTime } from "@/lib/list-time.ts";
-import { useDecideProjectAccess } from "@/lib/projects.ts";
+import { useDecideProjectAccess, useProjects } from "@/lib/projects.ts";
 import { PendingApprovalAnswer, RequestChatLink } from "@/screens/ApprovalPage.tsx";
 import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { ApprovalDestination, FoldedRequest } from "@/screens/ToolApprovalCard.tsx";
@@ -127,17 +127,34 @@ export function Approvals() {
 
 /** A Manager reviews the proposed addition without receiving the sender's draft. */
 function AccessRequest({ request }: { request: ProjectAccessRequest }) {
-	const { projectId, projectName, requestedBy, kind, name, handle } = request;
+	const { projectId, projectName, projectSlug, requestedBy, kind, name, handle } = request;
+	const title = useId();
 	const answer = useDecideProjectAccess(projectId, request.id);
+	const project = useProjects().data?.find((one) => one.id === projectId);
 	return (
-		<Surface as="article" variant="card" padding={4} className="wrap-anywhere">
+		<Surface
+			as="article"
+			aria-labelledby={title}
+			variant="card"
+			padding={4}
+			className="wrap-anywhere"
+		>
 			<Stack gap={3}>
-				<Heading level={3} size="base">
-					Add {name} to {projectName}?
-				</Heading>
+				<Row wrap justify="between" gap={1}>
+					<Heading level={3} size="base" id={title}>
+						Add {name} to {projectName}?
+					</Heading>
+					<Link
+						{...projectLink({ slug: projectSlug })}
+						className={buttonVariants({ variant: "link", size: "sm", className: "max-w-full" })}
+					>
+						<Text className="truncate">/projects/{projectSlug}</Text>
+					</Link>
+				</Row>
 				<Text as="p" size="sm">
-					{requestedBy} asked to add {kind === "bot" ? "the Shared bot" : "the member"} @{handle}.{" "}
-					Adding {name} gives them access to earlier chats and files.
+					{requestedBy} asked to add {kind === "bot" && "the Shared bot "}@{handle}. If approved,{" "}
+					{name} can read earlier chats and files.
+					{kind === "bot" && project?.botCount === 0 && " The first bot added becomes the default."}
 				</Text>
 				{answer.error && <Alert variant="destructive">{failureMessage(answer.error)}</Alert>}
 				<Row wrap gap={2}>
