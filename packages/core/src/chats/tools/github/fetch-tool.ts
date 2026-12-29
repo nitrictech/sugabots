@@ -124,6 +124,8 @@ function fetchToComputer(
 			'  exec 9<"$(git rev-parse --git-common-dir)"',
 			`  flock -n 9 || exit ${CHECKOUT_CHANGED}`,
 			`  git for-each-ref refs/remotes/origin | cmp -s - ${snapshot} || exit ${CHECKOUT_CHANGED}`,
+			// Fetching a bundle alone skips an annotated tag when no branch moved.
+			`  git bundle unbundle ${bundle} >/dev/null || exit`,
 			// Git's background maintenance must not inherit the lock.
 			`  git fetch --quiet --no-recurse-submodules --prune --no-prune-tags ${bundle} '+refs/heads/*:refs/remotes/origin/*' 9<&-`,
 			"else",

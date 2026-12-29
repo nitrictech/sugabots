@@ -84,6 +84,10 @@ describe.skipIf(!process.env.DATABASE_URL)("private GitHub fetches on a shared c
 		const before = uploaded();
 		expect(await scout.fetch()).toMatchObject({ status: "fetched" });
 		expect(uploaded() - before).toBeLessThan(BINARY_BYTES / 100);
+		// A release is often tagged after its commit was fetched.
+		git(source, "tag", "-am", "Release", "release");
+		expect(await scout.fetch()).toMatchObject({ status: "fetched" });
+		expect(git(checkout, "rev-parse", "release")).toBe(git(source, "rev-parse", "release"));
 		expect((await readdir(root)).filter((name) => name.startsWith("sugabots-"))).toEqual([]);
 		expect(await readFile(join(checkout, "content"), "utf8")).toBe("local change");
 
