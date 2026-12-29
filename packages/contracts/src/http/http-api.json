@@ -2087,7 +2087,7 @@
 			"query": {},
 			"body": {
 				"action": "\"reset\" | \"upgrade\"",
-				"confirmation": "string"
+				"sessions": "Array<string>"
 			},
 			"errors": {
 				"ActionForbidden": 403,

@@ -151,18 +151,19 @@ export const Running = meta.story({
 export const DirectChats = meta.story({
 	args: { owner: { bot: { ...chief, defaultProjectId: projectId } }, bots: [chief] },
 	beforeEach({ msw }) {
-		const reset = "a".repeat(64);
+		const sessions = ["sam/desktop"];
 		msw.use(
 			answers({
 				...present({
 					membersWatching: 1,
-					impact: { viewers: ["Sam Rivera (@sam)"], work: [], reset, upgrade: "b".repeat(64) },
+					impact: { viewers: ["Sam Rivera (@sam)"], work: [], sessions },
 				}),
 				grantedBotIds: [chief.id],
 			}),
 			http.post(`${computerUrl}/force-change`, async ({ request }) => {
-				const body = (await request.json()) as { action: string; confirmation: string };
-				if (body.action !== "reset" || body.confirmation !== reset) return HttpResponse.error();
+				const body = (await request.json()) as { action: string; sessions: string[] };
+				if (body.action !== "reset" || body.sessions[0] !== sessions[0])
+					return HttpResponse.error();
 				return HttpResponse.json({ computer: { kind: "none" }, providerEnabled: true });
 			}),
 		);
@@ -261,15 +262,14 @@ export const InUse = meta.story({
 					impact: {
 						viewers: ["Sam Rivera (@sam)", "Jay Yu (@jay)"],
 						work: [{ bot: "Builder", chat: "Review the launch plan" }],
-						reset: "a".repeat(64),
-						upgrade: "b".repeat(64),
+						sessions: ["sam/desktop", "jay/desktop", "turn/1"],
 					},
 				}),
 			),
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		await expect(await canvas.findByText(/2 members watching.*Wait/)).toBeVisible();
+		await expect(await canvas.findByText("A bot is using it, 2 members watching.")).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: /^Upgrade/ }));
 		const dialog = await screen.findByRole("dialog", { name: "Upgrade the computer?" });
 		await expect(dialog).toHaveAccessibleDescription(

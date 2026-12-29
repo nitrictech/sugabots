@@ -36,15 +36,15 @@ export function useProjectComputerActions(projectId: string) {
 		change: useMutation({
 			mutationFn: ({
 				action,
-				confirmation,
+				sessions,
 			}: {
 				action: "reset" | "upgrade";
-				confirmation?: string;
+				sessions?: readonly string[] | undefined;
 			}) => {
 				const params = { projectId };
 				return Effect.runPromise(
-					confirmation
-						? client.api.projectComputer.forceChange({ params, payload: { action, confirmation } })
+					sessions
+						? client.api.projectComputer.forceChange({ params, payload: { action, sessions } })
 						: client.api.projectComputer[action]({ params }),
 				);
 			},

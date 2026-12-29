@@ -276,17 +276,15 @@ export function formatDiskSize(bytes: number) {
 	return `${shown} ${BYTE_UNITS[exponent]}`;
 }
 
-export const computerConfirmationSchema = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
-
 /** The session ended intentionally. A background tab must not reopen the computer on its own. */
 export const DESKTOP_SESSION_ENDED_CLOSE_CODE = 4409;
 
-/** Only the member who can interrupt this work sees the details and can confirm either action. */
+/** Only the member who can interrupt this work sees the details and can confirm a change. */
 const computerImpactSchema = Schema.Struct({
 	viewers: Schema.Array(Schema.String),
 	work: Schema.Array(Schema.Struct({ bot: Schema.String, chat: Schema.String })),
-	reset: computerConfirmationSchema,
-	upgrade: computerConfirmationSchema,
+	/** What the member confirms. A change is refused if anyone else is using the computer by then. */
+	sessions: Schema.Array(Schema.String),
 });
 
 export type ComputerImpact = typeof computerImpactSchema.Type;

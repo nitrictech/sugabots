@@ -64,7 +64,7 @@ import { underWorkspaceLock } from "../proofs/workspace-lock.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { reachOf } from "./allowed-hosts.ts";
-import { type Activity, activityOf, impactFor } from "./computer-activity.ts";
+import { type Activity, activityOf } from "./computer-activity.ts";
 import { type DiskUsage, measureDisk } from "./computer-disk.ts";
 import { prepareDiskClearing, SET_ASIDE_DIRECTORY } from "./computer-disk-clearing.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
@@ -1212,41 +1212,41 @@ export const make = Effect.gen(function* () {
 				),
 		);
 
-	/** The intent excludes new leases. Recheck access after waiting for it, before interrupting anyone. */
+	/**
+	 * The intent excludes new leases. Recheck access after waiting for it, before interrupting
+	 * anyone, and refuse when somebody the member hasn't reviewed is using the computer.
+	 */
 	const prepareChange = (
 		row: ComputerRow,
 		intentId: string,
 		request?: Change,
 		upgradeTo?: ComputerProviderStore.Configured,
 	) => {
-		const idle = Effect.flatMap(activityOf(row), ({ leases }) =>
-			leases.length ? Effect.fail(new ComputerInUse()) : Effect.void,
-		);
-		if (!request) return idle;
+		const requireReviewed = (reviewed: readonly string[]) =>
+			Effect.filterOrFail(
+				activityOf(row),
+				({ leases }) => leases.every(({ id }) => reviewed.includes(id)),
+				() => new ComputerInUse(),
+			);
+		if (!request) return Effect.asVoid(requireReviewed([]));
+		const { reviewed, interrupt } = request;
 		return underWorkspaceLock(request.principal, row.workspaceId, ({ principal }) =>
 			named(row.projectId, (project) =>
 				Effect.gen(function* () {
 					const reach = yield* proveReachesProject(principal, project);
-					if (request.confirmation === undefined) {
-						yield* proveCanManageProject(reach);
-						return yield* idle;
+					yield* reviewed.length ? proveCanInterruptComputer(reach) : proveCanManageProject(reach);
+					if (upgradeTo) {
+						const current = yield* providers.enabled(row.workspaceId);
+						if (
+							current?.id !== upgradeTo.id ||
+							current.configurationRevision !== upgradeTo.configurationRevision
+						)
+							return yield* new ClaimLost();
 					}
-					const { member } = yield* proveCanInterruptComputer(reach);
-					const current = upgradeTo && (yield* providers.enabled(row.workspaceId));
-					if (
-						upgradeTo &&
-						(current?.id !== upgradeTo.id ||
-							current.configurationRevision !== upgradeTo.configurationRevision)
-					)
-						return yield* new ClaimLost();
 					const now = yield* DateTime.nowAsDate;
 					if (!(yield* lockComputer(claimedComputer(row, intentId, now))))
 						return yield* new ClaimLost();
-					const activity = yield* activityOf(row);
-					if (!activity.leases.length) return yield* new ClaimLost();
-					const impact = yield* impactFor(activity, member.actor.memberId, current);
-					if (impact?.[upgradeTo ? "upgrade" : "reset"] !== request.confirmation)
-						return yield* new ComputerInUse();
+					const activity = yield* requireReviewed(reviewed);
 					yield* query((db) =>
 						db
 							.delete(computerLease)
@@ -1258,7 +1258,7 @@ export const make = Effect.gen(function* () {
 								),
 							),
 					);
-					yield* request.interrupt(activity);
+					yield* interrupt(activity);
 				}),
 			),
 		);
@@ -1282,7 +1282,8 @@ export const make = Effect.gen(function* () {
 	/**
 	 * Moves the work of the project's computer, `row`, to a new one `provider`
 	 * makes, as {@link Interface.upgrade} describes, and destroys the old one.
-	 * Check the source before interrupting anyone for a forced upgrade.
+	 * `beforeMove` runs once the new computer is ready, so a provider that can't
+	 * make one interrupts nobody.
 	 */
 	const movedToNewComputer = <E = never>(
 		row: ComputerRow,
@@ -1299,40 +1300,44 @@ export const make = Effect.gen(function* () {
 			}
 			const from = computers.forAccess(configured.access);
 			const to = computers.forAccess(provider.access);
-			const destroyOld = (creation: Creation) =>
-				destroyedNow(from, row.providerComputerId, creation.id);
 			yield* requireIntent(row, intentId);
 			const { workKeptApart } = yield* from
 				.info(row.providerComputerId)
 				.pipe(Effect.catchTag("ComputerMissing", () => Effect.fail(new NoComputer())));
-			if (workKeptApart && provider.id === row.computerProviderId) {
-				const spec = yield* specFor(row, row.id, to);
-				yield* beforeMove;
-				yield* requireIntent(row, intentId);
-				const { computer: fresh, creation } = yield* madeAndRecorded(
-					row,
-					provider,
-					spec,
-					(computer, image, creation) =>
-						moveRecord(row, intentId, provider.id, computer.id, image, creation),
-				);
-				yield* destroyOld(creation);
-				return fresh;
-			}
-			const old = yield* openedAndRecorded(from, row, intentId).pipe(
-				Effect.map(({ computer }) => computer),
-				Effect.catchTags({
-					ComputerMissing: () => Effect.fail(new NoComputer()),
-					ComputerStopped: () =>
-						Effect.fail(
-							new UpgradeFailed({
-								reason: userText`The computer has stopped, so its work can't be copied to another provider. Have a bot use it once to start it again, then upgrade.`,
+			const old =
+				workKeptApart && provider.id === row.computerProviderId
+					? undefined
+					: yield* openedAndRecorded(from, row, intentId).pipe(
+							Effect.map(({ computer }) => computer),
+							Effect.catchTags({
+								ComputerMissing: () => Effect.fail(new NoComputer()),
+								ComputerStopped: () =>
+									Effect.fail(
+										new UpgradeFailed({
+											reason: userText`The computer has stopped, so its work can't be copied to another provider. Have a bot use it once to start it again, then upgrade.`,
+										}),
+									),
 							}),
-						),
-				}),
-			);
-			yield* beforeMove;
+						);
+			const spec = yield* specFor(row, row.id, to);
 			yield* requireIntent(row, intentId);
+			const { computer: fresh, creation } = yield* madeAndRecorded(
+				row,
+				provider,
+				spec,
+				(computer, image, creation) =>
+					Effect.gen(function* () {
+						yield* beforeMove;
+						if (old) yield* copyWork(old, computer);
+						yield* moveRecord(row, intentId, provider.id, computer.id, image, creation);
+					}),
+			);
+			yield* destroyedNow(from, row.providerComputerId, creation.id);
+			return fresh;
+		});
+
+	const copyWork = (old: Computers.Computer, fresh: Computers.Computer) =>
+		Effect.gen(function* () {
 			const archivePath = `/tmp/sugabots-work-${yield* ids.random}.tgz`;
 			const packed = yield* old.exec(
 				`cd ${Computers.WORK_DIRECTORY} && tar --exclude-vcs-ignores --exclude=./${posix.basename(SET_ASIDE_DIRECTORY)} -czf ${archivePath} .`,
@@ -1352,36 +1357,21 @@ export const make = Effect.gen(function* () {
 					),
 				),
 			);
-			const spec = yield* specFor(row, row.id, to);
-			yield* requireIntent(row, intentId);
-			const { computer: fresh, creation } = yield* madeAndRecorded(
-				row,
-				provider,
-				spec,
-				(computer, image, creation) =>
-					computer.uploadFile(archivePath, archive).pipe(
-						Effect.andThen(
-							computer.exec(
-								`tar -xzf ${archivePath} -C ${Computers.WORK_DIRECTORY} && rm ${archivePath}`,
-								COPY_STEP,
-							),
-						),
-						Effect.map((execution) => execution.exitCode === 0),
-						Effect.catchTag("ComputerFileFailed", () => Effect.succeed(false)),
-						Effect.flatMap((unpacked) =>
-							Effect.gen(function* () {
-								if (!unpacked) {
-									return yield* new UpgradeFailed({
-										reason: userText`The work couldn't be unpacked in the new computer. The old one is untouched.`,
-									});
-								}
-								yield* moveRecord(row, intentId, provider.id, computer.id, image, creation);
-							}),
-						),
+			const unpacked = yield* fresh.uploadFile(archivePath, archive).pipe(
+				Effect.andThen(
+					fresh.exec(
+						`tar -xzf ${archivePath} -C ${Computers.WORK_DIRECTORY} && rm ${archivePath}`,
+						COPY_STEP,
 					),
+				),
+				Effect.map((execution) => execution.exitCode === 0),
+				Effect.catchTag("ComputerFileFailed", () => Effect.succeed(false)),
 			);
-			yield* destroyOld(creation);
-			return fresh;
+			if (!unpacked) {
+				return yield* new UpgradeFailed({
+					reason: userText`The work couldn't be unpacked in the new computer. The old one is untouched.`,
+				});
+			}
 		});
 
 	/**
@@ -1874,15 +1864,14 @@ export const make = Effect.gen(function* () {
 					() => undefined,
 					(row, intentId) => {
 						const prepare = prepareChange(row, intentId, request, provider);
-						const upgrade =
-							request?.confirmation === undefined
-								? Effect.andThen(prepare, movedToNewComputer(row, provider, intentId))
-								: movedToNewComputer(
-										row,
-										provider,
-										intentId,
-										Effect.andThen(prepare, waitForTurns(row, intentId)),
-									);
+						const upgrade = request?.reviewed.length
+							? movedToNewComputer(
+									row,
+									provider,
+									intentId,
+									Effect.andThen(prepare, waitForTurns(row, intentId)),
+								)
+							: Effect.andThen(prepare, movedToNewComputer(row, provider, intentId));
 						return Effect.uninterruptible(upgrade);
 					},
 				).pipe(Effect.flatMap(({ row }) => (row ? Effect.void : Effect.fail(new NoComputer())))),
@@ -2111,7 +2100,8 @@ export type ChangeRefusal = ActionForbidden | BotCannotReach | ResourceHidden;
 
 export interface Change {
 	readonly principal: Principal;
-	readonly confirmation?: string;
+	/** The sessions the member agreed to interrupt, from the computer's impact. */
+	readonly reviewed: readonly string[];
 	readonly interrupt: (activity: Activity) => Effect.Effect<void, never, Database>;
 }
 

@@ -47,14 +47,14 @@ export interface Interface {
 	) => Effect.Effect<ProjectComputer, ResourceHidden>;
 	readonly reset: <P, J>(
 		canManage: CanManageProject<P, J>,
-		confirmation?: string,
+		reviewed?: readonly string[],
 	) => Effect.Effect<
 		ProjectComputer,
 		ProjectComputers.ChangeRefusal | ClaimLost | ComputerInUse | ComputerUnavailable
 	>;
 	readonly upgrade: <P, J>(
 		canManage: CanManageProject<P, J>,
-		confirmation?: string,
+		reviewed?: readonly string[],
 	) => Effect.Effect<
 		ProjectComputer,
 		| ProjectComputers.ChangeRefusal
@@ -107,9 +107,7 @@ export const make = Effect.gen(function* () {
 					? undefined
 					: yield* proveReachesProject(reach.principal, reach.project).pipe(
 							Effect.flatMap(proveCanInterruptComputer),
-							Effect.flatMap(({ member }) =>
-								impactFor(status.activity, member.actor.memberId, current),
-							),
+							Effect.andThen(impactFor(status.activity)),
 							Effect.orElseSucceed(() => undefined),
 						);
 			return {
@@ -139,10 +137,10 @@ export const make = Effect.gen(function* () {
 
 	const change = <P, J>(
 		{ reach }: CanManageProject<P, J>,
-		confirmation?: string,
+		reviewed: readonly string[] = [],
 	): ProjectComputers.Change => ({
 		principal: reach.principal.value,
-		confirmation,
+		reviewed,
 		interrupt: (activity) =>
 			Effect.gen(function* () {
 				if (activity.turns.size)
@@ -210,24 +208,24 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 
-		reset: (canManage, confirmation) =>
+		reset: (canManage, reviewed) =>
 			operation(
 				"reset",
 				Effect.gen(function* () {
 					const project = projectOf(canManage.reach);
-					yield* projectComputers.reset(project, change(canManage, confirmation));
+					yield* projectComputers.reset(project, change(canManage, reviewed));
 					return yield* shown(canManage.reach);
 				}),
 			),
 
-		upgrade: (canManage, confirmation) =>
+		upgrade: (canManage, reviewed) =>
 			operation(
 				"upgrade",
 				Effect.gen(function* () {
 					const project = projectOf(canManage.reach);
 					const provider = yield* providers.enabled(project.workspaceId);
 					if (!provider) return yield* new NoComputerProvider();
-					yield* projectComputers.upgrade(project, provider, change(canManage, confirmation));
+					yield* projectComputers.upgrade(project, provider, change(canManage, reviewed));
 					return yield* shown(canManage.reach);
 				}),
 			),

@@ -26,7 +26,7 @@ export const forceComputerChange = defineOperation(
 				Effect.gen(function* () {
 					const reach = yield* proveReachesProject(principal, project);
 					const manager = yield* proveCanInterruptComputer(reach);
-					return yield* setup[input.action](manager, input.confirmation);
+					return yield* setup[input.action](manager, input.sessions);
 				}),
 			);
 		}),

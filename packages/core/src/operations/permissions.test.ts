@@ -975,7 +975,7 @@ const rows: {
 		outcomes: managesJ,
 	},
 	"projectComputer.forceChange": {
-		input: ({ a }) => ({ projectId: a.project, action: "upgrade", confirmation: "a".repeat(64) }),
+		input: ({ a }) => ({ projectId: a.project, action: "upgrade", sessions: [] }),
 		postProofFailure: "NoComputerProvider",
 		outcomes: managesJSignedIn,
 	},

@@ -8,7 +8,6 @@ import { Effect, Schema } from "effect";
 import { attachmentNameSchema, MAX_ATTACHMENTS_PER_MESSAGE } from "../attachments.ts";
 import {
 	computerAccessSchema,
-	computerConfirmationSchema,
 	computerHostSchema,
 	computerNetworkSettingsSchema,
 	computerProviderSchema,
@@ -462,7 +461,7 @@ export const computersContracts = {
 		input: Schema.Struct({
 			projectId: uuidSchema,
 			action: Schema.Literals(["reset", "upgrade"]),
-			confirmation: computerConfirmationSchema,
+			sessions: Schema.Array(Schema.String),
 		}),
 		output: projectComputerSchema,
 		errors: upgradeRefusals,

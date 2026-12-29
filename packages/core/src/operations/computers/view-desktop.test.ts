@@ -250,10 +250,10 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		principal: UserSession,
 		projectId: string,
 		action: "reset" | "upgrade",
-		confirmation: string,
-	) => run(forceComputerChange.run(principal, { projectId, action, confirmation }, request));
+		{ sessions }: { sessions: readonly string[] },
+	) => run(forceComputerChange.run(principal, { projectId, action, sessions }, request));
 
-	it("shows only Managers who will disconnect and requires confirmation for the same action and sessions", async () => {
+	it("shows only Managers who will disconnect and requires confirmation for the same sessions", async () => {
 		const world = await staffed();
 		const projectId = world.project;
 		const ed = await signedIn.member(world.ed);
@@ -262,18 +262,17 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		expect((await status(ed, projectId)).impact).toBeUndefined();
 		const impact = await review(manager, projectId);
 		expect(impact.viewers).toEqual([expect.stringMatching(/^Member .* \(@.+\)$/)]);
-		const upgrade = (principal: UserSession, confirmation: string) =>
-			force(principal, projectId, "upgrade", confirmation);
-		await expect(upgrade(ed, impact.upgrade)).rejects.toMatchObject({ _tag: "ActionForbidden" });
-		await expect(upgrade(manager, impact.reset)).rejects.toMatchObject({ _tag: "ComputerInUse" });
+		const upgrade = (principal: UserSession, reviewed: typeof impact) =>
+			force(principal, projectId, "upgrade", reviewed);
+		await expect(upgrade(ed, impact)).rejects.toMatchObject({ _tag: "ActionForbidden" });
 
 		const second = await view(ed, world.chat, world.pub.id);
-		await expect(upgrade(manager, impact.upgrade)).rejects.toMatchObject({
+		await expect(upgrade(manager, impact)).rejects.toMatchObject({
 			_tag: "ComputerInUse",
 		});
 		const current = await review(manager, projectId);
 		expect(current.viewers).toEqual(impact.viewers);
-		await upgrade(manager, current.upgrade);
+		await upgrade(manager, current);
 		expect(await Promise.all([first.ends(), second.ends()])).toEqual([true, true]);
 	});
 
@@ -287,7 +286,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const chat = await seedProjectChat(world.workspace, projectId, world.ed);
 		const viewer = await view(ed, chat, botId);
 		const impact = await review(ed, projectId);
-		const reset = (principal: UserSession) => force(principal, projectId, "reset", impact.reset);
+		const reset = (principal: UserSession) => force(principal, projectId, "reset", impact);
 		await expect(status(manager, projectId)).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		await expect(reset(manager)).rejects.toMatchObject({ _tag: "ResourceHidden" });
 		await reset(ed);
@@ -302,9 +301,11 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		const computer = await status(owner, pub.defaultProject);
 		expect(computer.membersWatching).toBe(1);
 		expect(computer.impact).toBeUndefined();
-		await expect(force(owner, pub.defaultProject, "reset", "a".repeat(64))).rejects.toMatchObject({
-			_tag: "ActionForbidden",
-		});
+		await expect(force(owner, pub.defaultProject, "reset", { sessions: [] })).rejects.toMatchObject(
+			{
+				_tag: "ActionForbidden",
+			},
+		);
 	});
 
 	it("keeps the desktop session when the upgrade cannot find its source", async () => {
@@ -317,10 +318,24 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 		);
 		if (!machine) throw new Error("Expected an open computer");
 		computers.lose(machine.providerComputerId);
-		await expect(force(manager, project, "upgrade", impact.upgrade)).rejects.toMatchObject({
+		await expect(force(manager, project, "upgrade", impact)).rejects.toMatchObject({
 			_tag: "NoComputer",
 		});
 		expect((await status(manager, project)).membersWatching).toBe(1);
+	});
+
+	it("interrupts nobody until the new computer is ready, or if its provider changed meanwhile", async () => {
+		const world = await staffed();
+		const manager = await signedIn.member(world.admin);
+		await view(manager, world.chat, world.pub.id);
+		const impact = await review(manager, world.project);
+		const creations = computers.holdCreations();
+		const upgrade = force(manager, world.project, "upgrade", impact);
+		await creations.started(1);
+		await runOnPostgres(providers.update(world.workspace, world.provider, { apiKey: "rotated" }));
+		creations.release();
+		await expect(upgrade).rejects.toMatchObject({ _tag: "ClaimLost" });
+		expect((await status(manager, world.project)).membersWatching).toBe(1);
 	});
 
 	it("rechecks the Manager's role after waiting to reset a busy computer", async () => {
@@ -337,7 +352,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 			),
 		);
 		await held.held;
-		const reset = force(ed, projectId, "reset", impact.reset);
+		const reset = force(ed, projectId, "reset", impact);
 		await held.waitForWaiters(1);
 		await call(manager, "projects.changeRole", {
 			projectId,
@@ -392,7 +407,7 @@ describe.skipIf(!process.env.DATABASE_URL)("the desktop viewer, which proves aga
 			onDatabase((db) =>
 				db.select({ endRequested: turn.endRequested }).from(turn).where(eq(turn.id, id)),
 			);
-		const upgrading = force(manager, projectId, "upgrade", impact.upgrade);
+		const upgrading = force(manager, projectId, "upgrade", impact);
 		try {
 			await vi.waitFor(async () =>
 				expect(await interrupted(working.turn)).toEqual([{ endRequested: "interrupted" }]),

@@ -11,8 +11,6 @@ import {
 	turn,
 	user,
 } from "../database/schema.ts";
-import { isUuid } from "../ids/ids.ts";
-import type { ComputerProviderStore } from "./computer-provider-store.ts";
 
 type Machine = Pick<
 	typeof computer.$inferSelect,
@@ -48,21 +46,10 @@ export const activityOf = (machine: Machine) =>
 
 export type Activity = Effect.Success<ReturnType<typeof activityOf>>;
 
-/** Older sessions without an identifiable holder still block changes until they close or expire. */
-export const impactFor = (
-	activity: Activity,
-	memberId: string,
-	target: ComputerProviderStore.Configured | undefined,
-) =>
+/** Undefined when nobody is using the computer, or when someone who is can't be named. */
+export const impactFor = ({ machine, viewers, turns, leases }: Activity) =>
 	Effect.gen(function* (): Effect.fn.Return<ComputerImpact | undefined, never, Database> {
-		const { machine, viewers, turns, leases } = activity;
-		if (
-			!leases.length ||
-			leases.some(({ id }) => !id.includes("/")) ||
-			!viewers.every(isUuid) ||
-			![...turns.keys()].every(isUuid)
-		)
-			return;
+		if (!leases.length) return;
 		const members =
 			viewers.length === 0
 				? []
@@ -108,29 +95,9 @@ export const impactFor = (
 			work.some(({ id, execution }) => turns.get(id) !== execution)
 		)
 			return;
-		const shown = {
+		return {
 			viewers: members.map(({ name, handle }) => `${name} (@${handle})`),
 			work: work.map(({ bot, chat }) => ({ bot, chat })),
-		};
-		// A renewal changes only the expiry, so a member can finish reviewing the same sessions.
-		const confirmationFor = (action: "reset" | "upgrade") =>
-			Effect.promise(async () => {
-				const value = JSON.stringify([
-					memberId,
-					action,
-					machine.id,
-					machine.computerProviderId,
-					machine.providerComputerId,
-					action === "upgrade" && [target?.id, target?.configurationRevision],
-					leases,
-					shown,
-				]);
-				const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-				return new Uint8Array(digest).toHex();
-			});
-		return {
-			...shown,
-			reset: yield* confirmationFor("reset"),
-			upgrade: yield* confirmationFor("upgrade"),
+			sessions: leases.map(({ id }) => id),
 		};
 	});

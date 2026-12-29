@@ -149,7 +149,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 				label="Activity"
 				sub={
 					busy.length > 0
-						? `${busy.join(", ")}.${canManage ? " Wait until activity ends, then choose Upgrade or Reset. This page refreshes automatically." : ""}`
+						? `${busy.join(", ")}.${canManage && !computer.impact ? " Wait until activity ends, then choose Upgrade or Reset. This page refreshes automatically." : ""}`
 						: `Last used ${formatListTimeInSentence(new Date(computer.lastUsedAt), now)}`
 				}
 				trailing={
@@ -189,7 +189,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 					error={failure ?? undefined}
 					onDelete={() =>
 						change.mutate(
-							{ action: confirm.action, confirmation: confirm.impact?.[confirm.action] },
+							{ action: confirm.action, sessions: confirm.impact?.sessions },
 							{
 								onSuccess: () => setConfirm(undefined),
 								onError: (error) => {

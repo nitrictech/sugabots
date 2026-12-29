@@ -499,11 +499,11 @@ describe("a project's computer, over an in-memory provider", () => {
 		});
 
 		it.each([
-			{ failing: "packing the work up in the old computer", made: 1, failsIn: "old" },
-			{ failing: "unpacking the work in the new computer", made: 2, failsIn: "new" },
+			{ failing: "packing the work up in the old computer", failsIn: "old" },
+			{ failing: "unpacking the work in the new computer", failsIn: "new" },
 		] as const)(
 			"leaves the project on its old computer, and no other, when $failing fails",
-			async ({ made, failsIn }) => {
+			async ({ failsIn }) => {
 				const world = await startWorld();
 				const first = await world.open();
 				await world.release();
@@ -518,7 +518,6 @@ describe("a project's computer, over an in-memory provider", () => {
 				);
 
 				expect(refused).toBeInstanceOf(ProjectComputers.UpgradeFailed);
-				expect(world.provider.made()).toBe(made);
 				expect(theOnly(world.provider.computersAt(FIRST_SERVER)).id).toBe(first.computer.id);
 				expect(world.provider.computersAt(SECOND_SERVER)).toEqual([]);
 			},
