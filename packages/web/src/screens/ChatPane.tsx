@@ -104,10 +104,7 @@ export function ChatPane({
 	const details = opened.data;
 	// Search offers a chat opened on its own page again, before anything is typed.
 	useRememberOpenedChat(signedIn.id, place.kind === "own" ? details?.chat : undefined);
-	const chatBots = useChatBots(
-		chatLocation,
-		details?.automationRun?.botId ?? details?.automation?.targetBotId,
-	);
+	const chatBots = useChatBots(chatLocation, details);
 	useChatEvents(chatId);
 	const notices = useChatNotices(chatId);
 	const optimistic = useOptimisticChatItems(chatId);

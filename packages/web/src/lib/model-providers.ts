@@ -41,6 +41,7 @@ export function useProviderActions() {
 			queryClient.invalidateQueries({ queryKey: ["models", workspaceId] }),
 			queryClient.invalidateQueries({ queryKey: ["system-bots", workspaceId] }),
 			queryClient.invalidateQueries({ queryKey: botsQuery(workspaceId).queryKey }),
+			queryClient.invalidateQueries({ queryKey: ["project-bots"] }),
 		]);
 	const requiredWorkspaceId = useRequiredWorkspaceId();
 

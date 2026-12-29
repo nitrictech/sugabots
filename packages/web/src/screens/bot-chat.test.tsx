@@ -1,4 +1,5 @@
 import {
+	type Bot,
 	botParticipantOf,
 	type ChatDetails,
 	type Message,
@@ -96,6 +97,30 @@ function answerChatWith(answer: () => ReturnType<typeof client.api.chats.get>) {
 	const usual = client.api.chats.get.getMockImplementation();
 	client.api.chats.get.mockImplementation((request: { params: { chatId: string } }) =>
 		request.params.chatId === chat.id ? answer() : usual?.(request),
+	);
+}
+
+/** Answers the workspace's bots with `changes` made to Linear Handler. */
+/** The models switched on, of which one that works only in direct chats is a member's own subscription. */
+function serveModels(models: readonly { modelId: string; directChatsOnly?: true }[]) {
+	client.api.modelProviders.listEnabledModels.mockReturnValue(
+		Effect.succeed({
+			models: models.map((model) => ({
+				providerId: "0199a3a0-0000-7000-8000-0000000000c3",
+				providerName: "ChatGPT",
+				providerBuiltIn: "chatgpt",
+				displayName: null,
+				capabilities: ["tools"],
+				...model,
+			})),
+			defaultModel: null,
+		}),
+	);
+}
+
+function serveLinearWith(changes: Partial<Bot>) {
+	client.api.bots.list.mockReturnValue(
+		Effect.succeed(bots.map((one) => (one.id === linear.id ? { ...one, ...changes } : one))),
 	);
 }
 
@@ -374,30 +399,113 @@ describe("a bot's chat", () => {
 		screen.getByRole("button", { name: "Send message" });
 	});
 
-	it("holds a message for a bot with no model, saying where to choose one, but sends one for members only", async () => {
-		client.api.bots.list.mockReturnValue(
-			Effect.succeed(bots.map((one) => (one.id === linear.id ? { ...one, model: null } : one))),
-		);
-		client.api.chats.send.mockReturnValue(
-			Effect.succeed({ message: mainMessage, routing: { status: "routed" } }),
+	it.each([
+		{ model: null, problem: " has no model yet.", fix: "Choose a model" },
+		{ model: "retired-model", problem: "'s model is unavailable.", fix: "Choose another model" },
+	])(
+		"holds a message for a bot whose model is $model, saying where to choose one, but sends one for members only",
+		async ({ model, problem, fix }) => {
+			serveLinearWith({ model });
+			client.api.chats.send.mockReturnValue(
+				Effect.succeed({ message: mainMessage, routing: { status: "routed" } }),
+			);
+			mount(chatPage);
+
+			const fixing = await screen.findByRole("link", { name: fix });
+			expect(fixing.getAttribute("href")).toBe(`/suga/bots/${linear.handle}/settings`);
+			// The reason describes the draft, in these words alone: not the model's ID.
+			const composer = screen.getByRole("textbox", {
+				name: `Message ${linear.name}`,
+				description: `${linear.name}${problem} ${fix}.`,
+			});
+			writeDraft(composer, "Send the update");
+			const send = screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement;
+			expect(send.disabled).toBe(true);
+			expect(screen.queryByText(`${linear.name} will reply here.`)).toBeNull();
+
+			// A message for members alone asks no bot to reply, so it goes.
+			writeDraft(composer, `@${robin.handle} can you check?`);
+			await waitFor(() => expect(screen.queryByRole("link", { name: fix })).toBeNull());
+			fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+			await waitFor(() => expect(client.api.chats.send).toHaveBeenCalled());
+		},
+	);
+
+	it("holds a new chat's first message while the bot's model is unavailable, until the bot moves to one the member can use", async () => {
+		serveLinearWith({
+			model: "retired-model",
+			permissions: { ...linear.permissions, update: false },
+		});
+		const models = pendingAnswer();
+		client.api.modelProviders.listEnabledModels.mockReturnValueOnce(models.effect);
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		mount(`/suga/bots/${linear.handle}/new`);
+		const composer = await screen.findByLabelText(`Message ${linear.name}`);
+		writeDraft(composer, "What changed this morning?");
+		const start = screen.getByRole("button", { name: "Start chat" });
+		expect(start).toHaveProperty("disabled", true);
+
+		models.answer(Effect.fail(new NotFound({ message: userText`Models not found` })));
+		fireEvent.click(await screen.findByRole("button", { name: "Retry loading models" }));
+		await screen.findByRole("textbox", {
+			description: `${linear.name}'s model is unavailable. Ask a Bot Manager to choose another.`,
+		});
+		expect(start).toHaveProperty("disabled", true);
+
+		// The model was turned on after this page read the models, and only works in direct chats.
+		serveLinearWith({ model: "new-model" });
+		serveModels([{ modelId: "new-model", directChatsOnly: true }]);
+		updates.emit(streamEvent("bot.changed", { botId: linear.id }));
+		await waitFor(() => expect(start).toHaveProperty("disabled", false));
+		const announced = screen.getByText("You can send your message now.");
+		expect(announced.closest("[aria-live=polite]")).not.toBeNull();
+		screen.getByRole("textbox", { description: "" });
+		expect(composer.textContent).toBe("What changed this morning?");
+	});
+
+	it("holds a message in an automation's chat while the bot's model only works in direct chats", async () => {
+		serveLinearWith({ model: "subscription-model" });
+		serveModels([{ modelId: "subscription-model", directChatsOnly: true }]);
+		client.api.chats.get.mockReturnValue(
+			Effect.succeed(
+				botChatDetails({ chat: { title: "Overnight review", kind: "automation_feed" } }),
+			),
 		);
 		mount(chatPage);
 
-		await screen.findByText(/has no model yet/);
-		expect(screen.getByRole("link", { name: "Choose a model" }).getAttribute("href")).toBe(
-			`/suga/bots/${linear.handle}/settings`,
-		);
-		const composer = screen.getByLabelText(`Message ${linear.name}`);
-		writeDraft(composer, "Send the update");
-		const send = screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement;
-		expect(send.disabled).toBe(true);
-		expect(screen.queryByText(`${linear.name} will reply here.`)).toBeNull();
+		await screen.findByRole("textbox", {
+			description: `${linear.name}'s model only works in direct chats. Enable a model for projects and automations.`,
+		});
+	});
 
-		// A message for members alone asks no bot to reply, so it goes.
-		writeDraft(composer, `@${robin.handle} can you check?`);
-		await waitFor(() => expect(screen.queryByText(/has no model yet/)).toBeNull());
-		fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-		await waitFor(() => expect(client.api.chats.send).toHaveBeenCalled());
+	it("lets a held message go once the bot's model is back, though no event says so", async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		onTestFinished(() => void vi.useRealTimers());
+		serveLinearWith({ model: "new-model" });
+		serveModels([]);
+		mount(chatPage);
+		await screen.findByRole("note");
+
+		serveModels([{ modelId: "new-model" }]);
+		await vi.advanceTimersByTimeAsync(30_000);
+
+		await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
+	});
+
+	it("checks the models again when its workspace's events start over, announcing nothing without a draft", async () => {
+		serveLinearWith({ model: "new-model" });
+		serveModels([]);
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		mount(chatPage);
+		await screen.findByRole("note");
+
+		serveModels([{ modelId: "new-model" }]);
+		updates.emit(streamEvent("reset"));
+
+		await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
+		expect(screen.queryByText("You can send your message now.")).toBeNull();
 	});
 
 	it("replaces the optimistic message when the server assigns its ID", async () => {
