@@ -11,6 +11,7 @@ import { Accounts } from "@sugabots/core/accounts/accounts";
 import { serverRoles } from "@sugabots/core/accounts/server-roles";
 import { SessionAuthentication } from "@sugabots/core/authentication/session";
 import { type Database, effectRunner } from "@sugabots/core/database/database";
+import { withoutParameters } from "@sugabots/core/database/errors";
 import type { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { Email } from "@sugabots/core/email/email";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
@@ -285,7 +286,9 @@ export const make = Effect.gen(function* () {
 						}
 					: undefined,
 		).pipe(
-			Effect.catchDefect(() => Effect.die(new Error("Session lookup failed"))),
+			Effect.catchDefect((defect) =>
+				Effect.die(withoutParameters("Session lookup failed", defect)),
+			),
 			Effect.withSpan("Authentication.identify"),
 		);
 	};
@@ -294,7 +297,9 @@ export const make = Effect.gen(function* () {
 		handler: (request) =>
 			publicAuthRoute(request)
 				? Effect.promise(() => auth.handler(request)).pipe(
-						Effect.catchDefect(() => Effect.die(new Error("Authentication request failed"))),
+						Effect.catchDefect((defect) =>
+							Effect.die(withoutParameters("Authentication request failed", defect)),
+						),
 						Effect.withSpan("Authentication.handler"),
 					)
 				: Effect.succeed(new Response(null, { status: 404 })),
@@ -307,7 +312,7 @@ export const make = Effect.gen(function* () {
 				const found = await context.internalAdapter.findUserById(userId);
 				return found ? currentUserOf(found) : undefined;
 			}).pipe(
-				Effect.catchDefect(() => Effect.die(new Error("User lookup failed"))),
+				Effect.catchDefect((defect) => Effect.die(withoutParameters("User lookup failed", defect))),
 				Effect.withSpan("Authentication.user"),
 			),
 	});

@@ -39,6 +39,7 @@
 		"./computers/computers": "./src/computers/computers.ts",
 		"./computers/project-computers": "./src/computers/project-computers.ts",
 		"./database/database": "./src/database/database.ts",
+		"./database/errors": "./src/database/errors.ts",
 		"./database/events/bus": "./src/database/events/bus.ts",
 		"./database/events/domain-events": "./src/database/events/domain-events.ts",
 		"./database/events/outbox": "./src/database/events/outbox.ts",

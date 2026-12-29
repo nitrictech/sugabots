@@ -11,7 +11,8 @@ import { defineProof, type Named, named, type Proof } from "./proof.ts";
 const permissions = {
 	find: { user: ["get"] },
 	signOut: { session: ["revoke"] },
-	setSuspended: { user: ["ban"], session: ["revoke"] },
+	suspend: { user: ["ban"], session: ["revoke"] },
+	reinstate: { user: ["ban"], session: ["revoke"] },
 } as const;
 
 type Action = keyof typeof permissions;
@@ -68,5 +69,13 @@ export function asOperator<K extends Action, A, E, R>(
 				work(OperatorProof.prove([actor, target], { action, target })),
 			);
 		}),
+	).pipe(
+		Effect.tap(() =>
+			changes
+				? Effect.logInfo("An Operator changed a user's access").pipe(
+						Effect.annotateLogs({ operatorId: principal.userId, action, userId: target }),
+					)
+				: Effect.void,
+		),
 	);
 }

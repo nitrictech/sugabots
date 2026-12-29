@@ -682,6 +682,18 @@ describe("a server that admits users by referral", () => {
 		).toBe(200);
 	});
 
+	it("stops a suspended user's link admitting anyone", async () => {
+		const unique = crypto.randomUUID().slice(0, 8);
+		const ada = await aUser(unique);
+		const referralCode = codeIn(await referralLinkOf(referral, ada.token));
+		await onDatabase((db) => db.update(user).set({ banned: true }).where(eq(user.id, ada.id)));
+
+		const refused = await signUpAt(referral, "Bob", `bob-${unique}@example.com`, { referralCode });
+
+		expect(refused.status).toBe(403);
+		expect(await refused.json()).toMatchObject({ message: REFERRAL_LINK_INVALID });
+	});
+
 	it("does not let somebody signing up say who referred them", async () => {
 		const unique = crypto.randomUUID().slice(0, 8);
 		const ada = await aUser(unique);

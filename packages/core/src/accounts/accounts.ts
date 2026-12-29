@@ -41,8 +41,7 @@ export interface Interface {
 		operator: Operator<P, T, "signOut">,
 	) => Effect.Effect<void, never, Transaction>;
 	readonly setSuspended: <P, T>(
-		operator: Operator<P, T, "setSuspended">,
-		suspended: boolean,
+		operator: Operator<P, T, "suspend" | "reinstate">,
 	) => Effect.Effect<void, ResourceHidden, Transaction>;
 }
 
@@ -88,8 +87,8 @@ export const make = Effect.gen(function* () {
 			referrals ? onDatabase(referrals.reset(signedIn.userId)) : Effect.fail(new ReferralsOff()),
 		findUser: (operator) => withOperator(operator, findUser),
 		signOutUser: (operator) => withOperator(operator, signOutEverywhere),
-		setSuspended: (operator, suspended) =>
-			withOperator(operator, (target) => setSuspended(target, suspended)),
+		setSuspended: (operator) =>
+			withOperator(operator, (target) => setSuspended(target, operator.action === "suspend")),
 	});
 });
 
@@ -243,7 +242,10 @@ function referralLinks(webAppUrl: string) {
 			code.length > REFERRAL_CODE_LENGTH
 				? Effect.fail(new ReferralLinkInvalid())
 				: query((db) =>
-						db.select({ id: user.id }).from(user).where(eq(user.referralCode, code.toLowerCase())),
+						db
+							.select({ id: user.id })
+							.from(user)
+							.where(and(eq(user.referralCode, code.toLowerCase()), eq(user.banned, false))),
 					).pipe(
 						Effect.flatMap(([referrer]) =>
 							referrer ? Effect.succeed(referrer.id) : Effect.fail(new ReferralLinkInvalid()),

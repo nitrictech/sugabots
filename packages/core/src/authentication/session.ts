@@ -4,6 +4,7 @@ import { type DomainError, userText } from "@sugabots/errors";
 import { and, eq, gt, isNull, type SQL, sql } from "drizzle-orm";
 import { Context, DateTime, Effect, ErrorReporter, Layer, Schema } from "effect";
 import { query, serviceOperations } from "../database/database.ts";
+import { withoutParameters } from "../database/errors.ts";
 import { session, user } from "../database/schema.ts";
 import { authenticated, type UserSession } from "../principal.ts";
 import { processLayer, Tier } from "../tiers.ts";
@@ -71,8 +72,9 @@ export const make = Effect.gen(function* () {
 					.limit(1),
 			),
 		).pipe(
-			// Driver failures can include the query parameters, including a bearer token.
-			Effect.catchDefect(() => Effect.die(new Error("Session lookup failed"))),
+			Effect.catchDefect((defect) =>
+				Effect.die(withoutParameters("Session lookup failed", defect)),
+			),
 			Effect.flatMap(([row]) =>
 				row ? Effect.succeed(authenticated.userSession(row)) : Effect.fail(new SessionInvalid()),
 			),

@@ -22,10 +22,8 @@ export const serverUsersOperations = {
 	"serverUsers.setSuspended": defineOperation(
 		serverUsersContracts["serverUsers.setSuspended"],
 		(principal, input) =>
-			asOperator(principal, "setSuspended", input.userId, (operator) =>
-				Effect.flatMap(Accounts.Service, (accounts) =>
-					accounts.setSuspended(operator, input.suspended),
-				),
+			asOperator(principal, input.suspended ? "suspend" : "reinstate", input.userId, (operator) =>
+				Effect.flatMap(Accounts.Service, (accounts) => accounts.setSuspended(operator)),
 			),
 	),
 };

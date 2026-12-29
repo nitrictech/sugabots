@@ -217,7 +217,7 @@ export function ServerAdmin({
 							}
 							description={
 								confirm === "suspend"
-									? "This ends all sessions and blocks sign-in until the user is reinstated. Their workspace memberships stay the same."
+									? "This ends all sessions and blocks sign-in until the user is reinstated. Their workspace memberships stay, and their running turns and automations continue."
 									: "This ends all sessions on this server. They can sign in again."
 							}
 							confirmLabel={confirm === "suspend" ? "Suspend user" : "Sign out everywhere"}
