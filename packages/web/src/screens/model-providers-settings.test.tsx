@@ -1,7 +1,16 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiAnswers, MODELS, modelProviders, mount, systemBots } from "@/api.test-support.tsx";
+import {
+	apiAnswers,
+	bots,
+	linear,
+	MODELS,
+	modelProviders,
+	mount,
+	systemBots,
+	writeDraft,
+} from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
 
 vi.mock("@/api.ts", () => import("@/client.test-support.ts"));
@@ -145,24 +154,33 @@ describe("switching off a model bots run on", () => {
 	const [opus, sonnet] = MODELS;
 	if (!anthropic || !opus || !sonnet) throw new Error("fixture");
 
-	it("moves the bots to the chosen model as it switches the model off", async () => {
+	it("moves the bots to the chosen model and keeps the open project draft sendable", async () => {
 		const providers = client.api.modelProviders;
+		const offered = (modelId: string) => ({
+			providerId: anthropic.id,
+			providerName: anthropic.name,
+			providerBuiltIn: "anthropic" as const,
+			modelId,
+			displayName: null,
+			capabilities: ["tools" as const],
+		});
 		providers.listEnabledModels.mockReturnValue(
-			Effect.succeed({
-				models: [opus, sonnet].map((modelId) => ({
-					providerId: anthropic.id,
-					providerName: anthropic.name,
-					providerBuiltIn: "anthropic" as const,
-					modelId,
-					displayName: null,
-					capabilities: ["tools" as const],
-				})),
-				defaultModel: sonnet,
-			}),
+			Effect.succeed({ models: [offered(opus), offered(sonnet)], defaultModel: sonnet }),
 		);
-		providers.switchOffModel.mockReturnValue(Effect.succeed({ moved: 2 }));
+		providers.switchOffModel.mockImplementation(() => {
+			const moved = Effect.succeed(bots.map((bot) => ({ ...bot, model: sonnet })));
+			client.api.bots.list.mockReturnValue(moved);
+			client.api.projects.listBots.mockReturnValue(moved);
+			providers.listEnabledModels.mockReturnValue(
+				Effect.succeed({ models: [offered(sonnet)], defaultModel: sonnet }),
+			);
+			return Effect.succeed({ moved: 2 });
+		});
 		systemBotsOn(sonnet);
-		mount(`/suga/settings/providers/${anthropic.id}`);
+		const { router } = mount("/suga/projects/sales/new");
+		writeDraft(await screen.findByLabelText("Message Sales"), `@${linear.handle} check the prices`);
+		await screen.findByText(opus);
+		await router.navigate({ to: ".", search: { settings: `providers/${anthropic.id}` } });
 
 		fireEvent.click(await screen.findByRole("switch", { name: `Bots can use ${opus}` }));
 		const dialog = await screen.findByRole("dialog", { name: `Turn off ${opus}` });
@@ -189,6 +207,9 @@ describe("switching off a model bots run on", () => {
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog", { name: `Turn off ${opus}` })).toBeNull(),
 		);
+		await router.navigate({ to: ".", search: {} });
+		await screen.findByText(sonnet);
+		expect(screen.getByRole("button", { name: "Start chat" })).toHaveProperty("disabled", false);
 	});
 });
 
