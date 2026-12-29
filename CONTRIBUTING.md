@@ -130,14 +130,17 @@ docker compose stop
 
 ### Update an installation
 
+If you're upgrading from pods or shared bot chats, follow
+[Upgrading to projects](packages/docs/content/upgrading-to-projects.mdx).
+Resolve pending approvals and let replies and runs finish before shutdown.
+
 Stop every copy of Sugabots and back up the database, keys and any file
 volume together. Keep the encryption key to read saved credentials and the
 signing key to keep sessions. Back up work on provider computers separately.
 
 Run migrations once before starting the new servers. The migration that
 renames `member` to `user` changes table and column names that older servers
-still query. If your version predates projects, also follow
-[Upgrading to projects](https://sugabots.ai/docs/upgrading-to-projects).
+still query.
 
 Update API clients with the server and reload open browser tabs. The HTTP API
 now sends and accepts `member` for the workspace role previously called `editor`.

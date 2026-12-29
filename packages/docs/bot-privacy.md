@@ -43,13 +43,6 @@ link only if the recipient can already find the project.*
 
 **Add Scout to Finance** · **Ask a Manager** · **Cancel**
 
-## Preview links
-
-*Check access on every open before promising this.*
-
-Anyone opening the link needs their own access to the file. The preview
-link expires and doesn't give someone permission to see the page.
-
 ## Project computers
 
 *Use with per-bot GitHub sign-in on a shared computer.*

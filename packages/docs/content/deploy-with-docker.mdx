@@ -340,10 +340,13 @@ trust with it.
 ## Updating
 
 If you're upgrading to projects or applying the migration that renames
-`member` to `user`, stop every copy of Sugabots before you [back up](#backups).
-Older servers still query the old table and column names. Start one copy of
+`member` to `user`, plan for downtime. The same applies if members could
+read each other's chats with the same bot.
+
+For pods or shared bot chats, follow [Upgrading to projects](/docs/upgrading-to-projects).
+Resolve pending approvals and let replies and runs finish before shutdown.
+Stop every copy of Sugabots before you [back up](#backups). Start one copy of
 the new image and let it finish migrating before you start the others.
-If your version predates projects, follow [Upgrading to projects](/docs/upgrading-to-projects).
 
 For other updates, [back up first](#backups), then pull the new image and
 restart:
