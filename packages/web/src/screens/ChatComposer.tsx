@@ -321,6 +321,10 @@ export function ChatComposer({
 							typed: mentionTyped,
 							matches: suggestions
 								.filter((candidate) => matchesQuery(candidate, mentionTyped.query))
+								.toSorted((one, other) => {
+									const exact = mentionTyped.query.toLowerCase();
+									return Number(other.handle === exact) - Number(one.handle === exact);
+								})
 								.slice(0, MAX_MENTIONS_OFFERED),
 						},
 				dismissedMenuAt,
