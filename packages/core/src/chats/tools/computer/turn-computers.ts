@@ -236,11 +236,7 @@ export const make = Effect.gen(function* () {
 					attach,
 					sharing,
 				});
-				return {
-					note: NO_COMPUTER_NOTE,
-					atPlace: undefined,
-					asksForHosts: false,
-				};
+				return { note: NO_COMPUTER_NOTE, atPlace: undefined, asksForHosts: false };
 			}
 			const project = { workspaceId, projectId };
 			const at = computers.forAccess(provider.access);
@@ -269,8 +265,8 @@ export const make = Effect.gen(function* () {
 			// Opening the computer serves every call in the step, so it stops when
 			// the step ends rather than with the call that started it.
 			const stepEnded = yield* Effect.abortSignal;
-			const opening = openOncePerTurn((checkedProvider) => {
-				return run(
+			const opening = openOncePerTurn((checkedProvider) =>
+				run(
 					projectComputers
 						.open(project, checkedProvider, holder)
 						.pipe(
@@ -283,8 +279,8 @@ export const make = Effect.gen(function* () {
 							),
 						),
 					{ signal: stepEnded },
-				);
-			});
+				),
+			);
 			const bindComputer = (checkedProvider: ComputerProviderStore.Configured): TurnComputer => ({
 				run,
 				open: async () => {

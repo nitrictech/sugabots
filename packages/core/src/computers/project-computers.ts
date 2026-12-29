@@ -1229,17 +1229,10 @@ export const make = Effect.gen(function* () {
 	const prepareChange = (
 		row: ComputerRow,
 		intentId: string,
-		request: Change,
+		{ principal, reviewed, interrupt }: Change,
 		upgradeTo?: ComputerProviderStore.Configured,
-	) => {
-		const requireReviewed = (reviewed: readonly string[]) =>
-			Effect.filterOrFail(
-				activityOf(row),
-				({ leases }) => leases.every(({ id }) => reviewed.includes(id)),
-				() => new ComputerInUse(),
-			);
-		const { reviewed, interrupt } = request;
-		return underWorkspaceLock(request.principal, row.workspaceId, ({ principal }) =>
+	) =>
+		underWorkspaceLock(principal, row.workspaceId, ({ principal }) =>
 			named(row.projectId, (project) =>
 				Effect.gen(function* () {
 					const reach = yield* proveReachesProject(principal, project);
@@ -1248,7 +1241,11 @@ export const make = Effect.gen(function* () {
 					const now = yield* DateTime.nowAsDate;
 					if (!(yield* lockComputer(claimedComputer(row, intentId, now))))
 						return yield* new ClaimLost();
-					const activity = yield* requireReviewed(reviewed);
+					const activity = yield* Effect.filterOrFail(
+						activityOf(row),
+						({ leases }) => leases.every(({ id }) => reviewed.includes(id)),
+						() => new ComputerInUse(),
+					);
 					yield* query((db) =>
 						db
 							.delete(computerLease)
@@ -1264,7 +1261,6 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 		);
-	};
 
 	/** A stop request reaches the worker after commit. Never copy files while a step can still write them. */
 	const waitForTurns = (row: ComputerRow, intentId: string) =>
