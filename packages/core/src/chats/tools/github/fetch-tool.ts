@@ -99,12 +99,10 @@ function fetchToComputer(
 		const before = yield* git(
 			`url=${Computers.shellQuoted(url)}`,
 			'if [ -e "$directory/.git" ]; then',
-			'  cd -- "$directory"',
-			`  origin=$(git config --local --get remote.origin.url) || exit ${WRONG_REPOSITORY}`,
-			`  [ "\${origin%.git}" = "\${url%.git}" ] || exit ${WRONG_REPOSITORY}`,
+			...ENTER_CHECKOUT,
 			`  git for-each-ref refs/remotes/origin > ${snapshot}`,
-			// A shallow checkout lacks its commits' history, so it needs everything.
-			`  if [ "$(git rev-parse --is-shallow-repository)" = false ]; then`,
+			// A shallow or partial checkout lacks some of its commits' history, so it needs everything.
+			'  if [ "$(git rev-parse --is-shallow-repository)" = false ] && ! git config remote.origin.promisor > /dev/null; then',
 			`    git for-each-ref --count=${MAX_HAVES} --sort=-committerdate --format='%(objectname)' refs/remotes/origin`,
 			"  fi",
 			"fi",
@@ -122,7 +120,7 @@ function fetchToComputer(
 		const result = yield* git(
 			`url=${Computers.shellQuoted(url)}`,
 			`if [ -f ${snapshot} ]; then`,
-			'  cd -- "$directory"',
+			...ENTER_CHECKOUT,
 			'  exec 9<"$(git rev-parse --git-common-dir)"',
 			`  flock -n 9 || exit ${CHECKOUT_CHANGED}`,
 			`  git for-each-ref refs/remotes/origin | cmp -s - ${snapshot} || exit ${CHECKOUT_CHANGED}`,
@@ -173,6 +171,13 @@ const MAX_HAVES = 200;
 const WRONG_REPOSITORY = 3;
 const CHECKOUT_FAILED = 4;
 const CHECKOUT_CHANGED = 5;
+
+/** Checked before the download and again after it, as the origin can change meanwhile. */
+const ENTER_CHECKOUT = [
+	'  cd -- "$directory"',
+	`  origin=$(git config --local --get remote.origin.url) || exit ${WRONG_REPOSITORY}`,
+	`  [ "\${origin%.git}" = "\${url%.git}" ] || exit ${WRONG_REPOSITORY}`,
+];
 
 /** Git works only with files on the computer. No hooks or network transports. */
 function gitIn(computer: Computers.Computer, place: Place, directory: string) {
