@@ -101,6 +101,9 @@ import {
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuSeparator,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { Empty, EmptyHeader, EmptyTitle } from "@/ui/primitives/empty.tsx";
@@ -263,13 +266,17 @@ interface FileDirectoryProps {
 function FileTitle({
 	renderHeading,
 	title,
+	byline,
 	onRename,
 	onDelete,
+	children,
 }: {
 	renderHeading: RenderStageHeading;
 	title: string;
+	byline?: ReactNode;
 	onRename?: (title: string) => Promise<void>;
 	onDelete?: () => void;
+	children?: ReactNode;
 }) {
 	const [editing, setEditing] = useState<{ title: string; from: "title" | "menu" }>();
 	const titleButton = useRef<HTMLButtonElement>(null);
@@ -307,10 +314,19 @@ function FileTitle({
 	} else {
 		name = renderHeading();
 	}
-	if (!onRename && !onDelete) return name;
+	if (!onRename && !onDelete && !children) return name;
 	return (
-		<Row gap={1.5} className="min-w-0">
-			{name}
+		<Row gap={1.5} className="min-w-0 max-md:flex-1 max-md:justify-between">
+			{byline ? (
+				<Stack className="min-w-0">
+					{name}
+					<Text as="p" size="xs" tone="muted" leading="auto" className="truncate">
+						{byline}
+					</Text>
+				</Stack>
+			) : (
+				name
+			)}
 			<FileActions
 				label="File actions"
 				inHeader
@@ -318,7 +334,9 @@ function FileTitle({
 				finalFocus={editing !== undefined ? input : undefined}
 				onRename={onRename && (() => setEditing({ title, from: "menu" }))}
 				onDelete={onDelete}
-			/>
+			>
+				{children}
+			</FileActions>
 		</Row>
 	);
 }
@@ -965,8 +983,7 @@ export function FileEditorStageView({
 						{panes.toggleChat}
 					</>
 				),
-				// A phone's header has room for the title or the word beside it, and the title says more.
-				status: <span ref={setStatusSlot} className="max-md:hidden" />,
+				status: <span ref={setStatusSlot} />,
 				readForExport: exports?.readForExport,
 				officeExports: exports?.officeExports ?? [],
 				present,
@@ -1117,6 +1134,7 @@ export function FileStageView({
 	notice?: ReactNode;
 }) {
 	const [confirmingDelete, setConfirmingDelete] = useState(false);
+	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const editing = Boolean(live || openingEditor);
 	const bare = Boolean(live) || openingEditor?.bare;
 	if (!file)
@@ -1124,11 +1142,12 @@ export function FileStageView({
 			<FileStageFrame
 				navigation={navigation}
 				file={summary}
+				desktop={desktop}
 				editing={editing}
 				presence={openingEditor?.presence}
 				bare={bare}
-				exportMenu={<Skeleton aria-hidden className="h-7 w-24 max-md:size-11" />}
-				history={<Skeleton aria-hidden className="size-7 max-md:size-11" />}
+				exportMenu={<Skeleton aria-hidden className="h-7 w-24" />}
+				history={<Skeleton aria-hidden className="size-7" />}
 				onClose={onClose}
 			>
 				<span role="status" className="sr-only">
@@ -1139,6 +1158,12 @@ export function FileStageView({
 			</FileStageFrame>
 		);
 	const shown = file.shownVersion;
+	const byline = !editing && !navigation && (
+		<>
+			{authorName(shown.author, file.chatId === null && shown.number === 1)}{" "}
+			<time dateTime={shown.createdAt}>{formatTimeAfterVerb(new Date(shown.createdAt), now)}</time>
+		</>
+	);
 	let page: ReactNode;
 	let exportMenu: ReactNode;
 	if (file.kind === "upload") {
@@ -1187,6 +1212,7 @@ export function FileStageView({
 		};
 		exportMenu = (
 			<FileExport
+				submenu={!desktop}
 				exports={[
 					...(live?.officeExports ?? []),
 					{ ...KEPT_AS[file.kind], onSave: readForExport && downloadFile },
@@ -1194,32 +1220,41 @@ export function FileStageView({
 			/>
 		);
 	}
+	const history = (
+		<VersionHistory
+			submenu={!desktop}
+			file={file}
+			versions={versions}
+			now={now}
+			onVersionChange={onVersionChange}
+		/>
+	);
 	return (
 		<FileStageFrame
 			file={file}
+			desktop={desktop}
 			navigation={navigation}
 			renderTitle={(renderHeading) => (
 				<FileTitle
 					key={file.id}
 					renderHeading={renderHeading}
 					title={file.title}
+					byline={!desktop && byline}
 					onRename={openingEditor ? undefined : onRename}
 					onDelete={deletion ? () => setConfirmingDelete(true) : undefined}
-				/>
+				>
+					{!desktop && (
+						<>
+							{exportMenu}
+							{history}
+						</>
+					)}
+				</FileTitle>
 			)}
 			editing={editing}
 			present={live?.present}
 			exportMenu={exportMenu}
-			byline={
-				editing ? undefined : (
-					<>
-						{authorName(shown.author, file.chatId === null && shown.number === 1)}{" "}
-						<time dateTime={shown.createdAt}>
-							{formatTimeAfterVerb(new Date(shown.createdAt), now)}
-						</time>
-					</>
-				)
-			}
+			byline={desktop && byline}
 			note={
 				openingEditor ? (
 					<span role="status" className="sr-only">
@@ -1231,19 +1266,17 @@ export function FileStageView({
 			}
 			presence={openingEditor?.presence ?? live?.presence}
 			bare={bare}
-			history={
-				<VersionHistory
-					file={file}
-					versions={versions}
-					now={now}
-					onVersionChange={onVersionChange}
-				/>
-			}
+			history={history}
 			onClose={onClose}
 		>
 			{notice}
 			{(pinned || shown.number !== file.version) && (
-				<Row justify="end" className="mb-3">
+				<Row justify="end" gap={3} className="mb-3">
+					{!desktop && shown.number !== file.version && (
+						<Text size="sm" weight="medium">
+							v{shown.number} of {file.version}
+						</Text>
+					)}
 					<Button variant="outline" size="sm" onClick={() => onVersionChange(undefined)}>
 						Open latest version
 					</Button>
@@ -1277,6 +1310,7 @@ export function FileStageView({
 
 function FileStageFrame({
 	file,
+	desktop,
 	navigation,
 	renderTitle,
 	editing,
@@ -1291,6 +1325,7 @@ function FileStageFrame({
 	children,
 }: {
 	file: ListedFile | OpenedFile | undefined;
+	desktop: boolean;
 	navigation?: ReactNode;
 	renderTitle?: ComponentProps<typeof Stage>["renderTitle"];
 	editing: boolean;
@@ -1306,9 +1341,14 @@ function FileStageFrame({
 	children: ReactNode;
 }) {
 	const [fullScreen, setFullScreen] = useState(false);
-	const desktop = useMediaQuery(SIDE_BY_SIDE);
 	const Icon = file && FILE_KINDS[file.kind].Icon;
 	const showPresent = editing && file?.kind === "slides";
+	const editorControls = (
+		<>
+			{presence}
+			{showPresent && <PresentButton onClick={present} />}
+		</>
+	);
 	const FullScreenIcon = fullScreen ? Shrink : Expand;
 	const versionTitle =
 		file && "shownVersion" in file && file.shownVersion.number !== file.version
@@ -1322,30 +1362,36 @@ function FileStageFrame({
 			icon={!navigation && Icon && <Icon aria-hidden />}
 			title={file?.title ?? <span className="sr-only">File</span>}
 			renderTitle={renderTitle}
-			byline={navigation ? undefined : byline}
-			note={note}
+			byline={byline}
+			note={desktop && note}
 			fullScreen={{ on: desktop && fullScreen, onExit: () => setFullScreen(false) }}
 			bare={bare}
 			toolbar={
-				<>
-					{presence}
-					{showPresent && <PresentButton onClick={present} />}
-					{exportMenu}
-					{/* Sets the controls for how the file is shown apart, at the row's end when the toolbar has its own. */}
-					<span aria-hidden className="min-w-2 flex-1" />
-					<IconButton
-						label={fullScreen ? "Exit full screen" : "Full screen"}
-						shape="square"
-						onClick={() => setFullScreen(!fullScreen)}
-						className="max-md:hidden"
-					>
-						<FullScreenIcon aria-hidden />
-					</IconButton>
-					{history}
-				</>
+				desktop && (
+					<>
+						{editorControls}
+						{exportMenu}
+						{/* Sets the controls for how the file is shown apart, at the row's end when the toolbar has its own. */}
+						<span aria-hidden className="min-w-2 flex-1" />
+						<IconButton
+							label={fullScreen ? "Exit full screen" : "Full screen"}
+							shape="square"
+							onClick={() => setFullScreen(!fullScreen)}
+						>
+							<FullScreenIcon aria-hidden />
+						</IconButton>
+						{history}
+					</>
+				)
 			}
 			onClose={onClose}
 		>
+			{!desktop && editing && (
+				<Row justify="between" gap={2} wrap className={cn("shrink-0", bare ? "mx-4" : "mb-3")}>
+					{note && <span className="sr-only">{note}</span>}
+					{editorControls}
+				</Row>
+			)}
 			{children}
 		</Stage>
 	);
@@ -1369,11 +1415,13 @@ function PresentButton({ onClick }: { onClick?: Present }) {
 
 /** Which version is shown, and the others to switch to. */
 function VersionHistory({
+	submenu,
 	file,
 	versions,
 	now,
 	onVersionChange,
 }: {
+	submenu: boolean;
 	file: OpenedFile;
 	versions: readonly ListedFileVersion[];
 	now: Date;
@@ -1381,42 +1429,76 @@ function VersionHistory({
 }) {
 	const shown = file.shownVersion;
 	const isCurrent = shown.number === file.version;
-	const desktop = useMediaQuery(SIDE_BY_SIDE);
-	const versionText = `v${shown.number} of ${file.version}`;
-	const label = isCurrent
-		? "Version history"
-		: `Version history, version ${shown.number} of ${file.version}`;
+	const items = versions.map((version) => (
+		<DropdownMenuItem
+			key={version.number}
+			aria-current={version.number === shown.number ? "true" : undefined}
+			onClick={() => onVersionChange(version.number === file.version ? undefined : version.number)}
+		>
+			<Item size="xs" className="w-full">
+				<ItemMedia>
+					<Check aria-hidden className={cn(version.number !== shown.number && "invisible")} />
+				</ItemMedia>
+				<ItemContent className="gap-0">
+					<ItemTitle>
+						Version {version.number}
+						{version.original && " (original upload)"}
+					</ItemTitle>
+					<ItemDescription>
+						{authorName(version.author, file.chatId === null && version.number === 1)}{" "}
+						<time dateTime={version.createdAt}>
+							{formatTimeAfterVerb(new Date(version.createdAt), now)}
+						</time>
+					</ItemDescription>
+				</ItemContent>
+			</Item>
+		</DropdownMenuItem>
+	));
+	if (submenu) {
+		if (versions.length === 0)
+			return (
+				<DropdownMenuItem disabled>
+					<History aria-hidden /> Version history
+				</DropdownMenuItem>
+			);
+		return (
+			<DropdownMenuSub>
+				<DropdownMenuSubTrigger>
+					<History aria-hidden /> Version history
+				</DropdownMenuSubTrigger>
+				<DropdownMenuSubContent
+					side="bottom"
+					align="end"
+					sideOffset={4}
+					aria-label="Version history"
+				>
+					{items}
+				</DropdownMenuSubContent>
+			</DropdownMenuSub>
+		);
+	}
 	return (
 		<DropdownMenu>
-			{isCurrent || !desktop ? (
-				<Row gap={1.5} className="shrink-0">
-					{!isCurrent && (
-						<Text aria-hidden size="sm" weight="medium">
-							{versionText}
-						</Text>
-					)}
-					<IconButton
-						label={label}
-						shape="square"
-						floatsOnPhone
-						disabled={versions.length === 0}
-						render={<DropdownMenuTrigger />}
-					>
-						<History aria-hidden />
-					</IconButton>
-				</Row>
+			{isCurrent ? (
+				<IconButton
+					label="Version history"
+					shape="square"
+					disabled={versions.length === 0}
+					render={<DropdownMenuTrigger />}
+				>
+					<History aria-hidden />
+				</IconButton>
 			) : (
 				<Tooltip>
 					<TooltipTrigger
 						closeOnClick
 						render={
 							<DropdownMenuTrigger
-								aria-label={label}
+								aria-label={`Version history, version ${shown.number} of ${file.version}`}
 								disabled={versions.length === 0}
 								render={<Button variant="ghost" size="sm" />}
 							>
-								<History aria-hidden data-icon="inline-start" />
-								{versionText}
+								<History aria-hidden data-icon="inline-start" />v{shown.number} of {file.version}
 							</DropdownMenuTrigger>
 						}
 					/>
@@ -1424,33 +1506,7 @@ function VersionHistory({
 				</Tooltip>
 			)}
 			<DropdownMenuContent align="end" aria-label="Version history" className="w-auto">
-				{versions.map((version) => (
-					<DropdownMenuItem
-						key={version.number}
-						aria-current={version.number === shown.number ? "true" : undefined}
-						onClick={() =>
-							onVersionChange(version.number === file.version ? undefined : version.number)
-						}
-					>
-						<Item size="xs" className="w-full">
-							<ItemMedia>
-								<Check aria-hidden className={cn(version.number !== shown.number && "invisible")} />
-							</ItemMedia>
-							<ItemContent className="gap-0">
-								<ItemTitle>
-									Version {version.number}
-									{version.original && " (original upload)"}
-								</ItemTitle>
-								<ItemDescription>
-									{authorName(version.author, file.chatId === null && version.number === 1)}{" "}
-									<time dateTime={version.createdAt}>
-										{formatTimeAfterVerb(new Date(version.createdAt), now)}
-									</time>
-								</ItemDescription>
-							</ItemContent>
-						</Item>
-					</DropdownMenuItem>
-				))}
+				{items}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

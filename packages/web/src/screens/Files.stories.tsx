@@ -15,8 +15,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Node } from "@tiptap/pm/model";
 import { HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
-import { expect, fn, screen, spyOn, waitFor, within } from "storybook/test";
+import { expect, fn, screen, spyOn, type UserEventObject, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { matchesMedia, SIDE_BY_SIDE } from "@/lib/media.ts";
 import { SessionContext } from "@/lib/session.ts";
 import { SuggestionAuthor, useWorkspaceSuggestionAuthors } from "@/lib/suggestion-author.ts";
 import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
@@ -501,7 +502,7 @@ export const ListWithOneOpen = meta.story({
 	},
 });
 
-/** On a phone, File actions has the same touch target as Back, Export and Version history. */
+/** On a phone, File actions sits opposite Back and keeps Rename file in reach. */
 export const ListWithOneOpenOnAPhone = meta.story({
 	...ListWithOneOpen.input,
 	globals: { viewport: { value: "mobile1" } },
@@ -770,6 +771,37 @@ export const AttachmentActions = meta.story({
 	},
 });
 
+/** A member without Rename or Delete can still use these menus. */
+async function openFileMenu(
+	userEvent: Pick<UserEventObject, "click" | "pointer">,
+	name: "Export" | "Version history",
+	buttonLabel: string = name,
+) {
+	const desktop = matchesMedia(SIDE_BY_SIDE);
+	const trigger = screen.getByRole("button", { name: desktop ? buttonLabel : "File actions" });
+	if (desktop) {
+		await expect(screen.queryByRole("button", { name: "File actions" })).toBeNull();
+		await userEvent.click(trigger);
+	} else {
+		await expect(screen.queryByRole("button", { name: /^(Export|Version history)/ })).toBeNull();
+		await userEvent.click(trigger);
+		const item = await screen.findByRole("menuitem", { name });
+		await expect(screen.queryByRole("menuitem", { name: /Rename file|Delete/ })).toBeNull();
+		await userEvent.pointer({ target: item, keys: "[TouchA]" });
+	}
+	return trigger;
+}
+
+async function closeFileMenu(userEvent: Pick<UserEventObject, "keyboard">) {
+	await userEvent.keyboard("{Escape}");
+	if (!matchesMedia(SIDE_BY_SIDE)) {
+		await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(1));
+		await userEvent.keyboard("{Escape}");
+	}
+	// Wait for the focus guards to leave before the story's accessibility check.
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+}
+
 /**
  * A document opened large and read, as one is at an earlier version or where
  * it can't be edited: drawn as markdown, with who wrote it and when. Export
@@ -794,11 +826,11 @@ export const Document = meta.story({
 					/^Growth Desk \S/.test(element?.textContent ?? "") && element?.tagName === "P",
 			),
 		).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "Version history" })).toBeVisible();
-		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: /rename file/i })).toBeNull();
-		const exportButton = canvas.getByRole("button", { name: "Export" });
-		await userEvent.click(exportButton);
+		if (matchesMedia(SIDE_BY_SIDE)) {
+			await expect(canvas.getByRole("button", { name: "Version history" })).toBeVisible();
+		}
+		const trigger = await openFileMenu(userEvent, "Export");
 		const markdown = await screen.findByRole("menuitem", { name: /^Markdown/ });
 		// Once it has opened, which it fades in to do.
 		await waitFor(() => expect(markdown).toBeVisible());
@@ -807,11 +839,8 @@ export const Document = meta.story({
 		const description = document.createRange();
 		description.selectNodeContents(within(markdown).getByText("Plain-text .md file"));
 		await expect(description.getClientRects()).toHaveLength(1);
-		await userEvent.keyboard("{Escape}");
-		// The accessibility check after the story would otherwise catch the
-		// menu's focus guards while it is still closing.
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-		await expect(exportButton).toHaveFocus();
+		await closeFileMenu(userEvent);
+		await expect(trigger).toHaveFocus();
 	},
 });
 
@@ -1032,16 +1061,14 @@ export const DocumentViewedLive = meta.story({
 			canvas.getByLabelText(plan.title, { selector: "[contenteditable]" }),
 		).toHaveAttribute("contenteditable", "false");
 		await expect(canvas.queryByRole("button", { name: "Send message" })).toBeNull();
-		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: "Version history" }));
+		await openFileMenu(userEvent, "Version history");
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: /^Version 3/ })).toHaveAttribute(
 				"aria-current",
 				"true",
 			),
 		);
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await closeFileMenu(userEvent);
 	},
 });
 
@@ -1249,15 +1276,13 @@ export const DeckEditedLive = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const slides = await canvas.findByRole("navigation", { name: "Slides" });
 		await expect(within(slides).getByRole("button", { name: /^Slide 1:/ })).toBeVisible();
-		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: "Export" }));
+		await openFileMenu(userEvent, "Export");
 		await waitFor(() =>
 			expect(screen.getByRole("menuitem", { name: /^PowerPoint/ })).toBeVisible(),
 		);
 		await expect(screen.getByRole("menuitem", { name: /^PDF/ })).toBeVisible();
 		await expect(screen.getByRole("menuitem", { name: /^HTML/ })).toBeVisible();
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		await closeFileMenu(userEvent);
 		await userEvent.click(canvas.getByRole("button", { name: "Present" }));
 		const presenting = await screen.findByRole("dialog", { name: `Presenting ${deck.title}` });
 		await expect(within(presenting).getByText("1 / 5")).toBeVisible();
@@ -1325,7 +1350,7 @@ export const EarlierVersion = meta.story({
 	),
 	play: async ({ args, canvas, userEvent }) => {
 		await expect(canvas.getByText("v1 of 3")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "Version history, version 1 of 3" }));
+		await openFileMenu(userEvent, "Version history", "Version history, version 1 of 3");
 		await userEvent.click(await screen.findByRole("menuitem", { name: /Version 3/ }));
 		await expect(args.onVersionChange).toHaveBeenCalledWith(undefined);
 		// The accessibility check after the story would otherwise catch the
@@ -1386,14 +1411,22 @@ export const OriginalUpload = meta.story({
 			"href",
 			expect.stringContaining(`/files/${brief.id}/original`),
 		);
-		await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
+		if (matchesMedia(SIDE_BY_SIDE)) {
+			await expect(canvas.queryByRole("button", { name: "File actions" })).toBeNull();
+		} else {
+			await userEvent.click(canvas.getByRole("button", { name: "File actions" }));
+			await screen.findByRole("menuitem", { name: "Version history" });
+			await expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+			await userEvent.keyboard("{Escape}");
+			await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+		}
 		await expect(canvas.queryByRole("button", { name: "Edit" })).toBeNull();
 		await userEvent.click(canvas.getByRole("button", { name: "Open latest version" }));
 		await expect(await canvas.findByRole("button", { name: "Edit" })).toBeEnabled();
 	},
 });
 
-/** An older version stays visibly identified beside the phone's history button. */
+/** An older version stays visible beside Open latest version with File actions closed. */
 export const EarlierVersionOnAPhone = meta.story({
 	...EarlierVersion.input,
 	globals: { viewport: { value: "mobile1" } },
@@ -1435,7 +1468,7 @@ export const HtmlPage = meta.story({
 	},
 });
 
-/** On a phone the opened file takes the whole screen. */
+/** On a phone, even readers can export and see version history from File actions. */
 export const DocumentOnAPhone = meta.story({
 	...Document.input,
 	globals: { viewport: { value: "mobile1" } },
