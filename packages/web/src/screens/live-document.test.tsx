@@ -1249,12 +1249,14 @@ describe("the live document stage", () => {
 		// Only the check for models: the editor's menus and live syncing rely on the other timers.
 		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setInterval", "clearInterval"] });
 		onTestFinished(() => void vi.useRealTimers());
-		vi.spyOn(client.api.projects, "listBots").mockReturnValue(
-			Effect.succeed([
-				{ ...growthDesk, model: null },
-				{ ...accountManager, model: "returning-model" },
-			]),
-		);
+		const serveBots = (defaultBotModel: string) =>
+			vi.spyOn(client.api.projects, "listBots").mockReturnValue(
+				Effect.succeed([
+					{ ...growthDesk, model: null },
+					{ ...accountManager, model: defaultBotModel },
+				]),
+			);
+		serveBots("retired-model");
 		const send = vi
 			.spyOn(client.api.files, "requestEdit")
 			.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: CHAT_ID } as Message));
@@ -1285,7 +1287,9 @@ describe("the live document stage", () => {
 		await openPlan();
 		expect(await openRequest("Ship", growthDesk)).toHaveProperty("value", instruction);
 
-		serveModels([{ modelId: "returning-model" }]);
+		// An Admin moves the bots on a model they turned off to another.
+		serveBots("new-model");
+		serveModels([{ modelId: "new-model" }]);
 		await vi.advanceTimersByTimeAsync(30_000);
 		await screen.findByRole("textbox", {
 			name: `What ${accountManager.name} should change`,
