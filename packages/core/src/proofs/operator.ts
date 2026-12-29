@@ -72,7 +72,7 @@ export function asOperator<K extends Action, A, E, R>(
 	).pipe(
 		Effect.tap(() =>
 			changes
-				? Effect.logInfo("An Operator changed a user's access").pipe(
+				? Effect.logInfo("Operator action completed").pipe(
 						Effect.annotateLogs({ operatorId: principal.userId, action, userId: target }),
 					)
 				: Effect.void,
