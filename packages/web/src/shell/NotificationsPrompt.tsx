@@ -6,6 +6,7 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 const DISMISSED_KEY = "sugabots-notifications-prompt-dismissed";
@@ -27,7 +28,12 @@ export function NotificationsPrompt() {
 	}
 
 	return (
-		<section aria-label="Turn on notifications" className="shrink-0 short-view:hidden">
+		<Surface
+			as="section"
+			variant="muted"
+			aria-label="Turn on notifications"
+			className="shrink-0 short-view:hidden"
+		>
 			<div className="py-1.5 pr-2 pl-4">
 				<Row gap={3} className="max-sm:gap-2">
 					<BellRing aria-hidden className="shrink-0 text-primary" />
@@ -42,13 +48,13 @@ export function NotificationsPrompt() {
 					>
 						Turn on
 					</Button>
-					<IconButton label="Not now" floatsOnPhone onClick={dismiss}>
+					<IconButton label="Not now" variant="secondary" floatsOnPhone onClick={dismiss}>
 						<X aria-hidden />
 					</IconButton>
 				</Row>
 			</div>
 			<Separator aria-hidden />
-		</section>
+		</Surface>
 	);
 }
 
