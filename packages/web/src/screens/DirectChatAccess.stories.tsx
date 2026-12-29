@@ -56,6 +56,25 @@ export const Customize = meta.story({
 	},
 });
 
+/** The phone tabs must not push Project access out from under a tap while typing. */
+export const WhileTypingOnAPhone = meta.story({
+	globals: { viewport: { value: "iphone12" } },
+	play: async ({ canvas, canvasElement, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.type(draft, "Check the renewal");
+		const target = canvas.getByRole("button", { name: "Project access" });
+		const { left, top, width, height } = target.getBoundingClientRect();
+		const coords = { clientX: left + width / 2, clientY: top + height / 2 };
+		const page = canvasElement.ownerDocument;
+		await userEvent.pointer({ keys: "[MouseLeft>]", target, coords });
+		const released = page.elementFromPoint(coords.clientX, coords.clientY);
+		await userEvent.pointer({ keys: "[/MouseLeft]", target: released ?? page.body, coords });
+		const dialog = await within(page.body).findByRole("dialog", { name: "Project access" });
+		await waitFor(() => expect(dialog).toBeVisible());
+		await expect(draft).toHaveTextContent("Check the renewal");
+	},
+});
+
 /** A new model or instructions require consent again. Denied changes stay denied. */
 export const BotChanged = meta.story({
 	beforeEach({ msw }) {

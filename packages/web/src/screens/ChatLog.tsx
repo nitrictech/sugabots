@@ -1,12 +1,12 @@
 import { ArrowDown } from "@nitric/suga-icons";
 import { cn } from "cn";
-import type { ReactNode, Ref } from "react";
+import { type FocusEvent, type ReactNode, type Ref, useRef } from "react";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import type { ChatLogPosition } from "./chat-log-position.ts";
 
 /**
- * The scrolling log of a chat's messages, in a centred column of reading
+ * The scrolling log of a chat's messages, in a centered column of reading
  * width, anchored to its foot, so a short chat sits just above `footer`.
  * Above `children`, a way to load older messages while there are any, and
  * `intro` once there are none. Scrolled up from the foot, Go to latest floats
@@ -25,6 +25,7 @@ export function ChatLog({
 	position: Pick<
 		ChatLogPosition,
 		| "attachViewport"
+		| "viewport"
 		| "onScroll"
 		| "footInView"
 		| "settledAtLatest"
@@ -62,6 +63,24 @@ export function ChatLog({
 	footer?: ReactNode;
 	children: ReactNode;
 }) {
+	const aboveFooter = useRef<HTMLDivElement>(null);
+
+	/** Tab can land behind the header, the composer or Go to latest, all inside the scroll area. */
+	function showFocusedAction({ currentTarget, target }: FocusEvent<HTMLDivElement>) {
+		// Leave portal contents, pointer clicks and jumps to a whole message where they are.
+		if (!currentTarget.contains(target) || target.tabIndex < 0 || !target.matches(":focus-visible"))
+			return;
+		const viewport = position.viewport.current;
+		if (!viewport) return;
+		const frame = viewport.getBoundingClientRect();
+		const top = frame.top + Number.parseFloat(getComputedStyle(viewport).paddingTop);
+		const bottom = aboveFooter.current?.getBoundingClientRect().top ?? frame.bottom;
+		const action = target.getBoundingClientRect();
+		if (action.top >= top && action.bottom <= bottom) return;
+		const centered = Math.max(0, (bottom - top - action.height) / 2);
+		viewport.scrollTop += action.top - top - centered;
+	}
+
 	return (
 		<div
 			ref={position.attachViewport}
@@ -79,6 +98,7 @@ export function ChatLog({
 				ref={columnRef}
 				role="log"
 				aria-label="Chat messages"
+				onFocus={showFocusedAction}
 				className={cn(
 					// Fills what the footer leaves, so a short chat needs no scrolling.
 					"mx-auto flex w-full max-w-3xl shrink-0 grow flex-col justify-end pb-4",
@@ -127,8 +147,11 @@ export function ChatLog({
 			</div>
 			{footer && (
 				<div className="sticky bottom-0 z-10 shrink-0 md:bg-background md:before:pointer-events-none md:before:absolute md:before:inset-x-0 md:before:bottom-full md:before:h-4 md:before:bg-linear-to-t md:before:from-background">
-					{position.settledAtLatest && !position.footInView && (
-						<div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
+					<div
+						ref={aboveFooter}
+						className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3"
+					>
+						{position.settledAtLatest && !position.footInView && (
 							<Button
 								variant="ghost"
 								size="sm"
@@ -140,8 +163,8 @@ export function ChatLog({
 								<ArrowDown aria-hidden />
 								Go to latest
 							</Button>
-						</div>
-					)}
+						)}
+					</div>
 					{footer}
 				</div>
 			)}

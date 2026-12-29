@@ -303,6 +303,26 @@ export const LongProjectChat = meta.story({
 	},
 });
 
+/** A message action reached by keyboard stays above a growing draft as the chat scrolls. */
+export const ActionsAboveTheDraft = LongProjectChat.extend({
+	tags: ["ai-generated"],
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: /^Message / });
+		await userEvent.click(draft);
+		await userEvent.keyboard(
+			"Check the annual discount.{Shift>}{Enter}{/Shift}Then draft a reply to Fernhill.",
+		);
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		for (const reply of within(log).getAllByRole("button", { name: "Reply" })) {
+			reply.focus();
+			await expect(reply).toHaveFocus();
+			await expect(reply.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+				draft.getBoundingClientRect().top,
+			);
+		}
+	},
+});
+
 /** OnAPhone is the same chat taking the screen, under a compact header with Back. */
 export const OnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
@@ -314,5 +334,33 @@ export const OnAPhone = meta.story({
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
 		await expect(await within(log).findByText(/Two asked for pricing/)).toBeInTheDocument();
 		await expect(canvas.getByRole("link", { name: `Back to ${growthDesk.name}` })).toBeVisible();
+	},
+});
+
+/** The keyboard can shorten the list after it opens. Keep the whole selected choice in view. */
+export const SuggestionsAboveTheKeyboard = OnAPhone.extend({
+	tags: ["ai-generated"],
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: /^Message / });
+		await userEvent.type(draft, ":sm");
+		const first = await canvas.findByRole("option", { selected: true });
+		await userEvent.keyboard("{ArrowUp}");
+		const last = canvas.getByRole("option", { selected: true });
+		await expect(last).not.toBe(first);
+		document.documentElement.style.setProperty("--visible-height", "260px");
+
+		function expectInView(option: HTMLElement) {
+			const { left, width, top, bottom } = option.getBoundingClientRect();
+			expect(draft).toHaveAttribute("aria-activedescendant", option.id);
+			for (const y of [top + 1, bottom - 1]) {
+				expect(option.contains(document.elementFromPoint(left + width / 2, y))).toBe(true);
+			}
+		}
+		await waitFor(() => expectInView(last));
+		await userEvent.keyboard("{ArrowDown}");
+		await waitFor(() => expectInView(first));
+		await userEvent.keyboard("{Tab}");
+		await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
+		await expect(draft).toHaveFocus();
 	},
 });
