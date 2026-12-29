@@ -1,22 +1,25 @@
 import type { Node } from "@tiptap/pm/model";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { cn } from "cn";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { useId } from "react";
+import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
+import { Button } from "@/ui/primitives/button.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
 /** A heading of the document, and where it starts. */
-interface Heading {
+interface DocumentHeading {
 	pos: number;
 	level: 2 | 3;
 	text: string;
 }
 
 /**
- * The document's headings beside its text, each scrolling to its own, where
- * the page is wide enough to have room for them: full screen, or a wide pane.
- * It stays put while the text scrolls. The title, a level 1 heading, is left
- * out, as the page opens on it.
+ * Jump to a section in a wide pane or full screen. The outline scrolls
+ * independently of the document. It omits the level 1 title the page opens on.
  */
 export function Outline({ editor }: { editor: Editor }) {
+	const labelId = useId();
 	const headings = useEditorState({
 		editor,
 		selector: ({ editor: current }) => headingsOf(current.state.doc),
@@ -26,38 +29,60 @@ export function Outline({ editor }: { editor: Editor }) {
 	function show(pos: number) {
 		const heading = editor.view.nodeDOM(pos);
 		if (heading instanceof HTMLElement)
-			heading.scrollIntoView({ behavior: "smooth", block: "start" });
+			heading.scrollIntoView({
+				behavior: matchesMedia(REDUCED_MOTION) ? "instant" : "smooth",
+				block: "start",
+			});
 	}
 	return (
-		// No height, so the text keeps the whole page and this floats in its margin.
-		<div className="pointer-events-none sticky top-0 z-1 hidden h-0 @7xl:block">
-			<nav
-				aria-label="On this page"
-				className="pointer-events-auto absolute top-14 left-6 flex w-48 flex-col gap-0.5"
-			>
-				<SectionLabel render={<span />} className="px-2 pb-1.5">
-					On this page
-				</SectionLabel>
-				{headings.map(({ pos, level, text }) => (
-					<button
-						key={pos}
-						type="button"
-						onClick={() => show(pos)}
-						className={cn(
-							"focus-ring truncate rounded-md py-1 pr-2 text-left text-muted-foreground text-xs transition-colors hover:bg-accent hover:text-foreground",
-							level === 3 ? "pl-5" : "pl-2",
-						)}
-					>
-						{text}
-					</button>
-				))}
-			</nav>
-		</div>
+		// Float in the centered document's margin so the outline can use the pane's
+		// full height without pushing the text down.
+		<nav
+			aria-labelledby={labelId}
+			className="sticky top-0 z-1 float-left hidden max-h-full w-56 flex-col pt-14 @7xl:flex"
+		>
+			<Heading id={labelId} level={2} variant="label" className="mx-8 mb-1">
+				On this page
+			</Heading>
+			{/* The padding keeps the buttons' focus rings from being clipped. */}
+			<div className="scroll-py-1 overflow-y-auto py-1 pr-2 pl-6">
+				<Text as="div" tone="muted" className="flex flex-col gap-0.5">
+					{headings.map(({ pos, level, text }) => (
+						<Tooltip
+							key={pos}
+							onOpenChange={(open, details) => {
+								if (!open) return;
+								const label = details.trigger?.firstElementChild;
+								if (label && label.scrollWidth <= label.clientWidth) details.cancel();
+							}}
+						>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="xs"
+										className="justify-start"
+										onClick={() => show(pos)}
+									/>
+								}
+							>
+								<Text weight="normal" className={cn("truncate", level === 3 && "ml-3")}>
+									{text}
+								</Text>
+							</TooltipTrigger>
+							<TooltipContent side="right" className="wrap-anywhere">
+								{text}
+							</TooltipContent>
+						</Tooltip>
+					))}
+				</Text>
+			</div>
+		</nav>
 	);
 }
 
-function headingsOf(document: Node): Heading[] {
-	const headings: Heading[] = [];
+function headingsOf(document: Node): DocumentHeading[] {
+	const headings: DocumentHeading[] = [];
 	document.forEach((block, pos) => {
 		const level: unknown = block.attrs.level;
 		const text = block.textContent.trim();
