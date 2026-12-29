@@ -19,7 +19,6 @@ import { UnsentAttachments } from "@sugabots/core/files/unsent-attachments";
 import { Ids } from "@sugabots/core/ids/ids";
 import { Notifications } from "@sugabots/core/notifications/notifications";
 import { layer as operationsLayer } from "@sugabots/core/operations/layer";
-import { GitHubSignIn } from "@sugabots/core/providers/connectors/github/github-sign-in";
 import { Models } from "@sugabots/core/providers/models/models";
 import { Egress } from "@sugabots/core/providers/network/egress";
 import { Secrets } from "@sugabots/core/secrets/secrets";
@@ -132,8 +131,6 @@ export const Main = Layer.mergeAll(Http, Background).pipe(
 	Layer.provide(ChatServiceLayers),
 	Layer.provide(WorkspacesAndProviders),
 	Layer.provide(OutsideSystems),
-	// What bots' computers are signed in to, which computers leave to the edge.
-	Layer.provide(GitHubSignIn.layer),
 	Layer.provide(Infrastructure),
 	Layer.provide(observabilityLayer),
 );

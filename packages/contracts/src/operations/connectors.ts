@@ -425,8 +425,7 @@ export const connectorsContracts = {
 		},
 		botLoop: {
 			kind: "heldBack",
-			reason:
-				"It changes what the project's bots and computer reach at GitHub, which members choose in the web app, and no tool does it yet.",
+			reason: "Members choose the project's GitHub repositories in the web app.",
 		},
 	}),
 	"gitHubConnectors.removeRepository": OperationContract.make("gitHubConnectors.removeRepository", {
@@ -446,8 +445,7 @@ export const connectorsContracts = {
 		},
 		botLoop: {
 			kind: "heldBack",
-			reason:
-				"It changes what the project's bots and computer reach at GitHub, which members choose in the web app, and no tool does it yet.",
+			reason: "Members choose the project's GitHub repositories in the web app.",
 		},
 	}),
 	"gitHubConnectors.gitHubAppMade": OperationContract.make("gitHubConnectors.gitHubAppMade", {

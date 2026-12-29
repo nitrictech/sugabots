@@ -9,7 +9,6 @@ import { closeDatabase, onDatabase, runOnPostgres } from "../database/testing.ts
 import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { Ids } from "../ids/ids.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
-import { ComputerSignIn } from "./computer-sign-in.ts";
 import { Computers } from "./computers.ts";
 import { sweepIdleComputers } from "./project-computers.test-support.ts";
 import { ProjectComputers } from "./project-computers.ts";
@@ -92,7 +91,6 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 					),
 				),
 				Effect.provide([
-					ComputerSignIn.none,
 					// Docker Hub is asked what the images' tags name, as in production.
 					localComputerEgress,
 					recordingIds(workNamesMade),

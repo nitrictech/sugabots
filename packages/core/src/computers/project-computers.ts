@@ -57,7 +57,6 @@ import { reachOf } from "./allowed-hosts.ts";
 import { type DiskUsage, measureDisk } from "./computer-disk.ts";
 import { prepareDiskClearing, SET_ASIDE_DIRECTORY } from "./computer-disk-clearing.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
-import { ComputerSignIn } from "./computer-sign-in.ts";
 import { Computers } from "./computers.ts";
 import { pinnedToDigest, REGISTRY_TIMEOUT, withoutTag } from "./image-digest.ts";
 import type { ComputerLeaseHolderKind } from "./sql.ts";
@@ -71,8 +70,6 @@ const INTENT_RETRY = Duration.seconds(1);
 export const LEASE_RENEWAL = Duration.seconds(30);
 /** How long a computer sits with no turn using it before it is asleep. */
 const IDLE_BEFORE_SLEEP = Duration.minutes(5);
-/** How long before its credentials expire a computer in use is given new ones. */
-const CREDENTIAL_REFRESH_MARGIN = Duration.minutes(10);
 /** How often the sweeps look for idle computers to put to sleep, and running ones to measure. */
 const SWEEP_INTERVAL = Duration.minutes(1);
 /** How long a running computer's disk goes before it is measured again. */
@@ -117,16 +114,13 @@ export interface Interface {
 		provider: ComputerProviderStore.Configured,
 		holder: Holder,
 	) => Effect.Effect<Opened, Computers.Unavailable>;
-	/** Checks that the opened machine has the network rules and sign-in its project allows now. */
+	/** Checks that the opened machine has the network rules its project allows now. */
 	readonly checkSettings: (
 		project: Project,
 		providerId: string,
 		opened: Opened,
 	) => Effect.Effect<void, Computers.Unavailable>;
-	/**
-	 * Extends `holder`'s leases and refreshes their computers when the settings
-	 * change or their credentials are about to expire.
-	 */
+	/** Extends `holder`'s leases and refreshes changed network rules. */
 	readonly renew: (holder: Holder) => Effect.Effect<void, never, Scope.Scope>;
 	/** Ends `holder`'s leases, starting the idle time of the computers it held. */
 	readonly release: (holder: Holder) => Effect.Effect<void>;
@@ -168,10 +162,9 @@ export interface Interface {
 		provider: ComputerProviderStore.Configured,
 	) => Effect.Effect<void, Computers.Unavailable>;
 	/**
-	 * Keeps the running computers of the workspace's projects, or of one
-	 * project, to the hosts each may reach now, signed in as each project is now. A sleeping one
-	 * is brought up to date when it is next opened; one that can't be reached
-	 * is logged and left for then too.
+	 * Updates which hosts running computers may reach across the workspace
+	 * or in one project. Sleeping and unreachable computers get the new
+	 * rules the next time they open.
 	 */
 	readonly applyNetwork: (where: {
 		workspaceId: string;
@@ -237,7 +230,6 @@ export const make = Effect.gen(function* () {
 	const computers = yield* Computers.Service;
 	const ids = yield* Ids.Service;
 	const providers = yield* ComputerProviderStore.Service;
-	const signIns = yield* ComputerSignIn.Service;
 	const egress = yield* Egress.Service;
 	const operation = yield* serviceOperations<Interface>("ProjectComputers");
 	// Destruction calls in this process run one at a time per project.
@@ -296,14 +288,11 @@ export const make = Effect.gen(function* () {
 	const upgradeRetryAt = new Map<string, number>();
 
 	const readSettings = (project: Project, at: Computers.Provider) =>
-		Effect.gen(function* () {
-			const [reach, source] = yield* Effect.all([
-				reachOf(project, at),
-				at.capabilities.credentials === "none" ? Effect.undefined : signIns.forProject(project),
-			]);
+		Effect.map(reachOf(project, at), (reach) => {
 			const hosts = reach.kind === "open" ? reach.blockedHosts : reach.hosts;
-			const revision = JSON.stringify([reach.kind, hosts.toSorted(), source?.revision]);
-			return { reach, source, revision };
+			// Older revisions included a third field for sign-in. Reapply the network
+			// before using those computers so the provider clears any saved credentials.
+			return { reach, revision: JSON.stringify([reach.kind, hosts.toSorted()]) };
 		});
 
 	type Settings = Effect.Success<ReturnType<typeof readSettings>>;
@@ -329,40 +318,21 @@ export const make = Effect.gen(function* () {
 		row: ComputerRow,
 		intentId: string,
 		computer: Computers.Computer,
-		at: Computers.Provider,
-		{ reach, source, revision }: Settings,
+		{ reach, revision }: Settings,
 	) =>
 		Effect.gen(function* () {
-			const signedIn = source ? yield* source.load : ComputerSignIn.NOT_SIGNED_IN;
 			const applied = row.appliedSettings;
-			if (!signedIn && applied?.revision === revision) return;
-			if (applied && applied.revision !== revision) {
+			if (applied?.revision === revision) return;
+			if (applied) {
 				// A provider may change only part of the network before failing.
-				// Clear the old revision before changing the network or sign-in.
+				// Clear the old revision before changing the network.
 				yield* setAppliedSettings(row, intentId, null);
 			} else {
 				yield* requireIntent(row, intentId);
 			}
-			yield* computer.setNetwork({
-				reach,
-				credentials: fittedTo(at.capabilities.credentials, signedIn?.credentials ?? []),
-			});
-			let refreshAtMillis: number | null = null;
-			if (!signedIn) {
-				refreshAtMillis = yield* Clock.currentTimeMillis;
-			} else if (signedIn.expiresAt !== undefined) {
-				refreshAtMillis = DateTime.toEpochMillis(
-					DateTime.subtractDuration(signedIn.expiresAt, CREDENTIAL_REFRESH_MARGIN),
-				);
-			}
-			yield* setAppliedSettings(row, intentId, { revision, refreshAtMillis });
+			yield* computer.setNetwork(reach);
+			yield* setAppliedSettings(row, intentId, { revision });
 		});
-
-	const settingsNeedRefresh = (row: ComputerRow, settings: Settings, nowMillis: number) => {
-		const applied = row.appliedSettings;
-		if (applied?.revision !== settings.revision) return true;
-		return applied.refreshAtMillis !== null && applied.refreshAtMillis <= nowMillis;
-	};
 
 	/**
 	 * Brings a running computer's network up to date. The intent protects the
@@ -381,10 +351,9 @@ export const make = Effect.gen(function* () {
 					if (!configured) return;
 					const at = computers.forAccess(configured.access);
 					const settings = yield* readSettings(current, at);
-					const nowMillis = yield* Clock.currentTimeMillis;
-					if (!settingsNeedRefresh(current, settings, nowMillis)) return;
+					if (current.appliedSettings?.revision === settings.revision) return;
 					const { computer } = yield* at.open(current.providerComputerId);
-					yield* applySettings(current, intentId, computer, at, settings);
+					yield* applySettings(current, intentId, computer, settings);
 				}).pipe(Effect.uninterruptible),
 		).pipe(
 			Effect.asVoid,
@@ -401,12 +370,12 @@ export const make = Effect.gen(function* () {
 			}),
 		);
 
-	const refreshingSignIn = new Set<string>();
-	const refreshSignIn = (row: ComputerRow) =>
+	const refreshingNetwork = new Set<string>();
+	const refreshNetwork = (row: ComputerRow) =>
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				if (refreshingSignIn.has(row.id)) return false;
-				refreshingSignIn.add(row.id);
+				if (refreshingNetwork.has(row.id)) return false;
+				refreshingNetwork.add(row.id);
 				return true;
 			}),
 			(started) =>
@@ -415,16 +384,16 @@ export const make = Effect.gen(function* () {
 					const configured = yield* providers.access(row.workspaceId, row.computerProviderId);
 					if (!configured) return;
 					const settings = yield* readSettings(row, computers.forAccess(configured.access));
-					const nowMillis = yield* Clock.currentTimeMillis;
-					if (settingsNeedRefresh(row, settings, nowMillis)) yield* applyNetworkWhileRunning(row);
+					if (row.appliedSettings?.revision !== settings.revision)
+						yield* applyNetworkWhileRunning(row);
 				}),
 			(started) =>
 				Effect.sync(() => {
-					if (started) refreshingSignIn.delete(row.id);
+					if (started) refreshingNetwork.delete(row.id);
 				}),
 		).pipe(
 			Effect.catchCause((cause) =>
-				Effect.logError("Refreshing a computer's sign-in failed", { computerId: row.id, cause }),
+				Effect.logError("Refreshing a computer's network failed", { computerId: row.id, cause }),
 			),
 		);
 
@@ -1485,10 +1454,7 @@ export const make = Effect.gen(function* () {
 								Effect.gen(function* () {
 									const at = computers.forAccess(provider.access);
 									const settings = yield* readSettings(project, at);
-									const nowMillis = yield* Clock.currentTimeMillis;
-									if (settingsNeedRefresh(row, settings, nowMillis)) {
-										yield* applySettings(row, intentId, result.computer, at, settings);
-									}
+									yield* applySettings(row, intentId, result.computer, settings);
 									return true;
 								}).pipe(Effect.uninterruptible),
 						).pipe(Effect.catchTag("ClaimLost", () => Effect.succeed({ value: undefined })));
@@ -1565,7 +1531,7 @@ export const make = Effect.gen(function* () {
 						}),
 					);
 					for (const row of rows) {
-						yield* Effect.forkScoped(refreshSignIn(row));
+						yield* Effect.forkScoped(refreshNetwork(row));
 					}
 				}),
 			),
@@ -2237,21 +2203,3 @@ export const lockWorkspaceWithoutComputers = (
 		);
 		if (madeMeanwhile || leftMeanwhile) return yield* new ComputerMadeMeanwhile();
 	});
-
-/**
- * What of `credentials` a provider that adds them by `scope` can add: by
- * host alone, the first for each host, which then covers its every path.
- */
-function fittedTo(
-	scope: Computers.Capabilities["credentials"],
-	credentials: readonly Computers.Credential[],
-): readonly Computers.Credential[] {
-	if (scope === "none") return [];
-	const kept = new Map<string, Computers.Credential>();
-	for (const credential of credentials) {
-		const fitted = scope === "host" ? { ...credential, pathPrefix: undefined } : credential;
-		const key = `${fitted.host} ${fitted.pathPrefix ?? ""} ${fitted.header}`;
-		if (!kept.has(key)) kept.set(key, fitted);
-	}
-	return [...kept.values()];
-}

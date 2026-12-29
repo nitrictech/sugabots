@@ -24,7 +24,6 @@ import { type ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors
 import type { UrlNotAllowed } from "@sugabots/contracts/errors/providers";
 import { userText } from "@sugabots/errors";
 import { Clock, Context, Effect, Layer } from "effect";
-import { ProjectComputers } from "../../computers/project-computers.ts";
 import { type Database, query, serviceOperations } from "../../database/database.ts";
 import type { UserSession } from "../../principal.ts";
 import type { CanRestrictBotsProject } from "../../proofs/can-restrict-bot.ts";
@@ -219,7 +218,6 @@ const locationIn = <J>(
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Connectors");
 	const connectors = yield* ConnectorStore.Service;
-	const computers = yield* ProjectComputers.Service;
 	const signIn = yield* ConnectorSignIn.Service;
 	const egress = yield* Egress.Service;
 	const cipher = yield* Secrets.Service;
@@ -351,7 +349,6 @@ export const make = Effect.gen(function* () {
 						on,
 						addressRevision,
 					});
-					yield* computers.applyNetwork(where);
 					const rows = yield* projectBotConnectorsIn(
 						where.workspaceId,
 						where.projectId,
@@ -379,12 +376,6 @@ export const make = Effect.gen(function* () {
 						connector.value,
 					);
 					if (!changed) return yield* new ResourceHidden({ resource: "project" });
-					if (changed.kind === "github") {
-						yield* computers.applyNetwork({
-							workspaceId: target.workspace,
-							projectId: target.project.value,
-						});
-					}
 					return { id: changed.id, name: changed.name, enabled: changed.enabled, restricted: true };
 				}),
 			),
@@ -443,9 +434,6 @@ export const make = Effect.gen(function* () {
 					);
 					if (!updated) {
 						return yield* new ConnectorNotFound();
-					}
-					if (updated.kind === "github" && changes.enabled !== undefined) {
-						yield* computers.applyNetwork(at);
 					}
 					if (ConnectorStore.changesReach(changes)) yield* discoverQuietly(at);
 					return yield* requireConnector(at);
@@ -572,9 +560,7 @@ export const make = Effect.gen(function* () {
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));
 
-export const layer = layerNoDeps.pipe(
-	Layer.provide([ConnectorStore.layer, ConnectorSignIn.layer, ProjectComputers.layer]),
-);
+export const layer = layerNoDeps.pipe(Layer.provide([ConnectorStore.layer, ConnectorSignIn.layer]));
 
 /**
  * Members who can enable bot connectors need to review each address.

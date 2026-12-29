@@ -723,7 +723,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 					{
 						files: { read: () => Effect.die("Search does not read files") },
 						computer: undefined,
-						computerSignsIn: false,
 					},
 				),
 			);
@@ -905,6 +904,7 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 				run: Effect.runPromise,
 				computer: {
 					place: { folder: "/workspace/chat", home: "/workspace/home", previousChatIds: [] },
+					stagingPath: Effect.die("Unexpected file upload to the computer"),
 					run: Effect.runPromise,
 					open: async () => ({
 						record,
@@ -965,7 +965,6 @@ describe("turns: steering, interrupting, running, ending and approvals", () => {
 					{ projectId, ownProjectId: projectId },
 					{
 						...side,
-						computerSignsIn: false,
 					},
 				),
 			);

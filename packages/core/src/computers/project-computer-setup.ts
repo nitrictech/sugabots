@@ -141,7 +141,6 @@ export const make = Effect.gen(function* () {
 							]);
 						}),
 					);
-					yield* projectComputers.applyNetwork(project);
 					return yield* shown(project);
 				}),
 			),

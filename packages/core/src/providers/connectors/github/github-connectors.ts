@@ -17,17 +17,14 @@ import {
 	NotGitHubConnector,
 	RepositoryUnreachable,
 } from "@sugabots/contracts/errors/connectors";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Context, DateTime, Effect, Layer } from "effect";
-import type { ComputerSignIn } from "../../../computers/computer-sign-in.ts";
 import { query, serviceOperations } from "../../../database/database.ts";
 import {
 	type ConnectorRow,
 	connector,
-	connectorGrant,
 	type GitHubConnectorRepository,
 	type GitHubConnectorSettings,
-	projectBot,
 } from "../../../database/schema.ts";
 import type { ReachesEnabledConnector } from "../../../proofs/can-use-connector.ts";
 import type { CanManageProject, CanReadConnectors } from "../../../proofs/project-permissions.ts";
@@ -48,8 +45,7 @@ import { activityOf } from "./github-events.ts";
  * A project's GitHub app (see `github-app.ts`), installed on the account the
  * project works on: the repositories its bots work on there, read in its
  * computer and changed through the connector's tools, which are Sugabots'
- * own, and what happens there, which its app delivers. A computer signs in to one
- * app, the one its project owns. A bot's app is its default project's. Each method an operation calls
+ * own, and what happens there, which its app delivers. Each method an operation calls
  * takes the workspace and project from its proof, and the connector it names
  * only from that project.
  */
@@ -87,8 +83,6 @@ export interface Interface {
 	) => Effect.Effect<ConnectorRepositories, NotGitHubConnector>;
 	/** The GitHub app owned by the project. */
 	readonly forProject: (project: Project) => Effect.Effect<Connected | undefined>;
-	/** Read-only Git sign-in for the project's computer. */
-	readonly signInComputer: (project: Project) => Effect.Effect<ComputerSignIn.Source | undefined>;
 	readonly forConnector: <P, K>(
 		reach: ReachesEnabledConnector<P, K>,
 	) => Effect.Effect<Connected | undefined>;
@@ -185,7 +179,11 @@ export const make = Effect.gen(function* () {
 		if (!row?.enabled || !row.settings) return undefined;
 		const app = installedApp(secrets, row);
 		return app
-			? new Connected(row, app, row.settings, { api: gitHubApi(), storage: egress.webFetch })
+			? new Connected(row, app, row.settings, {
+					api: gitHubApi(),
+					storage: egress.webFetch,
+					git: egress.providers.for({ baseUrl: GitHub.WEB_URL }),
+				})
 			: undefined;
 	};
 
@@ -251,51 +249,6 @@ export const make = Effect.gen(function* () {
 
 		forProject: (project) =>
 			operation("forProject", Effect.map(gitHubConnectorForProject(project), connectedTo)),
-
-		signInComputer: (project) =>
-			operation(
-				"signInComputer",
-				Effect.gen(function* () {
-					const connected = connectedTo(yield* gitHubConnectorForProject(project));
-					if (!connected || connected.repositories.length === 0) {
-						return undefined;
-					}
-					// Computer sign-in applies to the entire machine. A single bot
-					// without permission must keep them off for everyone sharing it.
-					const [ungranted] = yield* query((db) =>
-						db
-							.select({ id: projectBot.botId })
-							.from(projectBot)
-							.where(
-								and(
-									eq(projectBot.projectId, project.projectId),
-									eq(projectBot.computerGranted, true),
-									sql`not exists (select 1 from ${connectorGrant} g
-								where g.project_id=${projectBot.projectId} and g.bot_id=${projectBot.botId}
-								and g.connector_id=${connected.connector.id} and g.address_revision=${connected.connector.addressRevision})`,
-								),
-							)
-							.limit(1),
-					);
-					if (ungranted) return undefined;
-					return {
-						revision: `${connected.connector.id}/${connected.connector.configurationRevision}`,
-						load: connected
-							.computerSignIn()
-							.pipe(
-								Effect.catch((failure) =>
-									Effect.as(
-										Effect.logWarning(
-											"Couldn't get a read token for a project's GitHub app",
-											failure,
-										),
-										undefined,
-									),
-								),
-							),
-					};
-				}),
-			),
 
 		forConnector: (reach) =>
 			operation(

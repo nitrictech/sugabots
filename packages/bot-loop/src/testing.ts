@@ -5,7 +5,6 @@ import { chatServicesForTests, standInTurnSignals } from "@sugabots/core/chats/t
 import { ConnectorCatalog } from "@sugabots/core/chats/tools/connector-catalog";
 import { runningTurns } from "@sugabots/core/chats/turns/testing";
 import { Turns } from "@sugabots/core/chats/turns/turns";
-import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
 import { afterCommit as afterTransaction, Database } from "@sugabots/core/database/database";
 import { EventBus } from "@sugabots/core/database/events/bus";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
@@ -492,7 +491,6 @@ export interface Outside {
 	readonly model: Models.Interface;
 	readonly events?: EventBus.Interface;
 	readonly egress?: Layer.Layer<Egress.Service>;
-	readonly computerSignIn?: Layer.Layer<ComputerSignIn.Service>;
 	readonly connectorTools?: ConnectorCatalog.Interface;
 }
 
@@ -545,7 +543,6 @@ export async function botLoopOnPostgres(
 				saved.logger === outside.logger &&
 				saved.events === outside.events &&
 				saved.egress === outside.egress &&
-				saved.computerSignIn === outside.computerSignIn &&
 				saved.connectorTools === outside.connectorTools,
 		);
 		if (existing) return existing.built;
@@ -563,7 +560,6 @@ export async function botLoopOnPostgres(
 	const buildEnvironment = (outside: Environment, scope: Scope.Closeable) => {
 		const surroundings = Layer.mergeAll(
 			Layer.succeedContext(services),
-			outside.computerSignIn ?? unimplemented(ComputerSignIn.Service),
 			outside.egress ?? unimplemented(Egress.Service),
 			Layer.succeed(Email.Service, Email.Service.of({ send: () => Effect.void })),
 			unimplemented(Accounts.Service, { requireEmailVerification: false }),

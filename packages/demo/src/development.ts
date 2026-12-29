@@ -1,5 +1,4 @@
 import { NodeRuntime } from "@effect/platform-node";
-import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
 import { layer as databaseLayer, query } from "@sugabots/core/database/database";
 import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import { bot as botTable, workspace } from "@sugabots/core/database/schema";
@@ -142,7 +141,6 @@ seed.pipe(
 					Secrets.layer,
 					// Leaving and deleting go through the bots' computers; the seed never makes one.
 					Egress.layer,
-					ComputerSignIn.none,
 					seedAccountsLayer,
 					// No server runs, so no stream follows a session to hear it end.
 					Layer.succeed(EventOutbox.Service, { publish: () => Effect.void }).pipe(processLayer),

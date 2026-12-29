@@ -107,7 +107,6 @@ export const computer = pgTable(
 		createdAt: stamp("created_at"),
 		appliedSettings: jsonb("applied_settings").$type<{
 			readonly revision: string;
-			readonly refreshAtMillis: number | null;
 		}>(),
 	},
 	(table) => [

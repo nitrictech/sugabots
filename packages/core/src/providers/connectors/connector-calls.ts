@@ -7,7 +7,7 @@ import { ApprovalNeeded, ResourceHidden } from "@sugabots/contracts/errors/proof
 import { userText } from "@sugabots/errors";
 import { asSchema } from "ai";
 import { Context, Duration, Effect, Layer, Option } from "effect";
-import { withComputerApproval } from "../../chats/tools/computer/tools.ts";
+import { ComputerCallContext } from "../../chats/tools/computer/tools.ts";
 import { ConnectorCatalog, type OfferedTool } from "../../chats/tools/connector-catalog.ts";
 import { ExternalChangeUncertain, ToolCallError, ToolFailure } from "../../chats/tools/failed.ts";
 import { withRecordedCall } from "../../chats/tools/recorded-call.ts";
@@ -20,6 +20,7 @@ import {
 	type CanUseConnector,
 	filterAvailableConnectorTools,
 } from "../../proofs/can-use-connector.ts";
+import { currentComputerForConnectorCall } from "../../proofs/connector-call.ts";
 import type { RunsTurn } from "../../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { failureDiagnostic } from "../failure-diagnostic.ts";
@@ -245,17 +246,18 @@ export function from(discovery: ConnectorCatalog.Interface): Interface {
 					call.kind !== "toolCall"
 				)
 					return yield* new ResourceHidden({ resource: "connector" });
-				if (
-					approved.decidedBy !== null &&
-					offered.usesComputer?.(approved.input.arguments) &&
-					!approved.computer
-				) {
+				const usesComputer = offered.usesComputer?.(approved.input.arguments);
+				if (approved.decidedBy !== null && usesComputer && !approved.computer) {
 					return yield* new ApprovalNeeded();
 				}
-				const context = withComputerApproval(
-					withRecordedCall(undefined, call.toolCall, approved.resolvedTargets),
-					approved.computer,
-				);
+				const recorded = withRecordedCall(undefined, call.toolCall, approved.resolvedTargets);
+				const context = usesComputer
+					? new ComputerCallContext(
+							recorded,
+							approved.computer,
+							currentComputerForConnectorCall(turn, use),
+						)
+					: recorded;
 				const failure = () =>
 					use.writeOrDelete
 						? new ExternalChangeUncertain()

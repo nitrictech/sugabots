@@ -80,11 +80,6 @@ function reachScript(host: string) {
 	return `python3 -c "import urllib.request; urllib.request.urlopen('https://${host}', timeout=10)"`;
 }
 
-/** A command that prints what an HTTPS request to `url` answers. */
-function echoScript(url: string) {
-	return `python3 -c "import urllib.request; print(urllib.request.urlopen('${url}', timeout=20).read().decode())"`;
-}
-
 function failureTag(exit: Exit.Exit<unknown, { _tag: string }>) {
 	if (Exit.isSuccess(exit)) return "success";
 	const failure = exit.cause.reasons.find(Cause.isFailReason);
@@ -120,14 +115,9 @@ describe.each(accesses)("%s computers", (_, access) => {
 			"reaches only the hosts it is allowed, and changes them while it runs",
 			async () => {
 				expect([await reaches("example.com"), await reaches("github.com")]).toEqual([true, false]);
-				await run(
-					computer.setNetwork({
-						reach: { kind: "allowed-hosts-only", hosts: ["github.com"] },
-						credentials: [],
-					}),
-				);
+				await run(computer.setNetwork({ kind: "allowed-hosts-only", hosts: ["github.com"] }));
 				expect([await reaches("example.com"), await reaches("github.com")]).toEqual([false, true]);
-				await run(computer.setNetwork({ reach: SPEC.reach, credentials: [] }));
+				await run(computer.setNetwork(SPEC.reach));
 			},
 			SLOW,
 		);
@@ -137,51 +127,14 @@ describe.each(accesses)("%s computers", (_, access) => {
 			async () => {
 				const { blocksHosts } = (await run(provider)).capabilities;
 				await run(
-					computer.setNetwork({
-						reach: { kind: "open", blockedHosts: blocksHosts ? ["github.com"] : [] },
-						credentials: [],
-					}),
+					computer.setNetwork({ kind: "open", blockedHosts: blocksHosts ? ["github.com"] : [] }),
 				);
 				const open = [await reaches("example.com"), await reaches("github.com")];
-				await run(computer.setNetwork({ reach: SPEC.reach, credentials: [] }));
+				await run(computer.setNetwork(SPEC.reach));
 				const allowedHostsOnly = [await reaches("example.com"), await reaches("github.com")];
 
 				expect(open).toEqual([true, !blocksHosts]);
 				expect(allowedHostsOnly).toEqual([true, false]);
-			},
-			SLOW,
-		);
-
-		it(
-			"adds credentials to its HTTPS requests outside it, never inside it",
-			async () => {
-				const { credentials: scope } = (await run(provider)).capabilities;
-				// A provider that can't add credentials is never given any.
-				if (scope === "none") return;
-				const echoed = async (path: string) =>
-					(await run(computer.exec(echoScript(`https://httpbin.org${path}`), EXEC))).stdout.text;
-
-				await run(
-					computer.setNetwork({
-						reach: { kind: "allowed-hosts-only", hosts: ["httpbin.org"] },
-						credentials: [
-							{
-								host: "httpbin.org",
-								pathPrefix: scope === "host-and-path" ? "/anything/signed/" : undefined,
-								header: "X-Sugabots-Test",
-								value: Redacted.make("the-credential"),
-							},
-						],
-					}),
-				);
-				const signed = await echoed("/anything/signed/repository");
-				const elsewhere = await echoed("/anything/other/repository");
-				const shell = await run(computer.exec("bash -lc 'env'", EXEC));
-				await run(computer.setNetwork({ reach: SPEC.reach, credentials: [] }));
-
-				expect(signed).toContain("the-credential");
-				if (scope === "host-and-path") expect(elsewhere).not.toContain("the-credential");
-				expect(shell.stdout.text).not.toContain("the-credential");
 			},
 			SLOW,
 		);

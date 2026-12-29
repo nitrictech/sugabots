@@ -58,8 +58,8 @@ export function ProjectComputerSettings({
 					headingLevel={2}
 					note={
 						"bot" in owner
-							? "Only you can open this desktop. With access, this bot can read working files and use signed-in services across your direct chats with it. Automatic GitHub sign-in requires access to the GitHub connector."
-							: "Bots with access can read working files left by others and use signed-in services. Automatic GitHub sign-in requires every bot with computer access to have access to the GitHub connector."
+							? "Only you can open this desktop. With access, this bot can read working files and use signed-in services across your direct chats with it. To fetch private code, this bot also needs access to the GitHub connector."
+							: "Bots with access can use signed-in services and read files other bots leave here, including private code. To fetch private code from GitHub, each bot also needs access to the project’s GitHub connector."
 					}
 				>
 					{bots.map((bot) => (

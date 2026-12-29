@@ -40,9 +40,25 @@ const requestedUrl = (input: Parameters<EgressDispatch>[0]) =>
 
 it("resumes and uploads to OpenSandbox through egress, and checks the desktop address from the provider", async () => {
 	let state = "Paused";
-	const dispatch = vi.fn<EgressDispatch>(async (input) => {
+	let hasVault = true;
+	const dispatch = vi.fn<EgressDispatch>(async (input, init) => {
 		const url = requestedUrl(input);
 		if (url.origin === computerUrl && url.pathname === "/ping") return new Response("ok");
+		if (url.origin === computerUrl && url.pathname === "/credential-vault") {
+			const deleting = (init.method ?? (input instanceof Request && input.method)) === "DELETE";
+			if (!hasVault) return new Response(null, { status: deleting ? 412 : 404 });
+			if (deleting) {
+				hasVault = false;
+				return new Response(null, { status: 204 });
+			}
+			return Response.json({
+				revision: 1,
+				credentials: [{ name: "credential-0", sourceType: "inline", revision: 1 }],
+				bindings: [],
+			});
+		}
+		if (url.origin === computerUrl && url.pathname === "/policy")
+			return Response.json({ policy: { defaultAction: "deny", egress: [] } });
 		if (url.origin === computerUrl && url.pathname === "/files/upload") return new Response(null);
 		if (url.origin !== baseUrl) throw new Error(`Unexpected address ${url}`);
 		if (url.pathname === "/v1/sandboxes/desktop") {
@@ -69,6 +85,10 @@ it("resumes and uploads to OpenSandbox through egress, and checks the desktop ad
 	const { computer, resumed } = await Effect.runPromise(
 		provider.open(Computers.ComputerId("desktop")),
 	);
+	await Effect.runPromise(computer.setNetwork({ kind: "allowed-hosts-only", hosts: [] }));
+	expect(hasVault).toBe(false);
+	// OpenSandbox also refuses a deletion when the computer has no credential proxy.
+	await Effect.runPromise(computer.setNetwork({ kind: "allowed-hosts-only", hosts: [] }));
 	await Effect.runPromise(computer.uploadFile("/tmp/notes.txt", new TextEncoder().encode("notes")));
 	const refusal = new EgressRefused({ reason: "privateNetwork" });
 	await expect(Effect.runPromise(computer.endpoint(5900))).rejects.toMatchObject({

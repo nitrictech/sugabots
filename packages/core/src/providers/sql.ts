@@ -166,9 +166,7 @@ export type SearchProviderRow = typeof searchProvider.$inferSelect;
  * A service a project is connected to, by `kind`: an MCP server at `url`; the
  * project's own GitHub App, whose tools are Sugabots' own, on the repositories
  * in its `settings`; or an HTTP endpoint, whose requests stay under `url` and
- * carry the header secret, if any. A project has at most one GitHub app, since
- * its computer can be signed in to only one account there. A bot's own
- * connectors are its default project's.
+ * carry the header secret, if any. A project has at most one GitHub App.
  *
  * `handle` prefixes the tool names for the model, so two connectors with a
  * `search` tool do not collide; unique per project.

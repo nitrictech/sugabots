@@ -110,7 +110,7 @@ export const fromOpenSandbox = (
 	return {
 		// Docker keeps memory across a pause, but Kubernetes keeps only the
 		// root filesystem, and the server doesn't say which it runs on.
-		capabilities: { sleepKeeps: "disk", credentials: "host-and-path", blocksHosts: true },
+		capabilities: { sleepKeeps: "disk", blocksHosts: true },
 		networkMode: access.networkMode,
 		check: egress.validateProviderUrl(access.baseUrl).pipe(
 			Effect.mapError(unavailable),
@@ -136,9 +136,6 @@ export const fromOpenSandbox = (
 						timeoutSeconds: null,
 						metadata: spec.labels,
 						networkPolicy: policyOf(spec.reach),
-						// What lets the egress sidecar add credentials: it intercepts the
-						// sandbox's HTTPS, with a CA the sandbox trusts.
-						credentialProxy: { enabled: true },
 						// The work outlives the container, which a host shutting down
 						// stops for good. The server has no call to remove a volume, so
 						// the volume stays after its last sandbox is destroyed.
@@ -292,18 +289,18 @@ export const fromOpenSandbox = (
 						Computers.checkedEndpoint(egress, endpoint).pipe(Effect.mapError(unavailable)),
 					),
 				),
-			setNetwork: (network) =>
+			setNetwork: (reach) =>
 				Effect.tryPromise({
 					try: async () => {
-						const wanted = policyOf(network.reach);
+						// Only older computers have the credential proxy. Without it,
+						// OpenSandbox reports a missing vault on GET but refuses DELETE.
+						const vault = await sandbox.credentialVault.get().catch((cause: unknown) => {
+							if (!isNotFound(cause)) throw cause;
+						});
+						if (vault) await sandbox.credentialVault.delete();
+						const wanted = policyOf(reach);
 						const current = await sandbox.getEgressPolicy();
-						// The vault refuses a credential for a host the sandbox may not
-						// reach, so while it changes the sandbox reaches what either
-						// policy lets through.
-						const meanwhile = eitherOf(current, wanted);
-						if (!isSamePolicy(meanwhile, current)) await replacePolicy(sandbox.id, meanwhile);
-						await setCredentials(sandbox, network.credentials);
-						if (!isSamePolicy(wanted, meanwhile)) await replacePolicy(sandbox.id, wanted);
+						if (!isSamePolicy(wanted, current)) await replacePolicy(sandbox.id, wanted);
 					},
 					catch: unavailable,
 				}),
@@ -365,90 +362,10 @@ export function workVolume(workName: string) {
 	return `sugabots-work-${workName}`;
 }
 
-/**
- * Replaces the sandbox's Credential Vault with `credentials`, one binding
- * each, named by position so a refresh replaces them in place. A sandbox
- * with nothing to add has its vault removed.
- */
-async function setCredentials(sandbox: OpenSandbox, credentials: readonly Computers.Credential[]) {
-	const vault = sandbox.credentialVault;
-	const current = await vault.get().catch((cause: unknown) => {
-		if (isNotFound(cause)) return undefined;
-		throw cause;
-	});
-	if (credentials.length === 0) {
-		if (current) await vault.delete();
-		return;
-	}
-	const named = credentials.map((credential, index) => ({
-		name: `credential-${index}`,
-		credential,
-	}));
-	const entries = named.map(({ name, credential }) => ({
-		name,
-		source: { value: Redacted.value(credential.value) },
-	}));
-	const bindings = named.map(({ name, credential }) => ({
-		name,
-		match: {
-			schemes: ["https" as const],
-			hosts: [credential.host],
-			// A trailing * matches the path and everything under it; without
-			// one, a path matches only itself.
-			...(credential.pathPrefix ? { paths: [`${credential.pathPrefix}*`] } : {}),
-		},
-		auth: {
-			type: "customHeaders" as const,
-			headers: [{ name: credential.header, credential: name }],
-		},
-	}));
-	if (!current) {
-		await vault.create({ credentials: entries, bindings });
-		return;
-	}
-	const wanted = new Set(named.map(({ name }) => name));
-	const has = (names: readonly { name: string }[]) => new Set(names.map(({ name }) => name));
-	const [hadCredentials, hadBindings] = [has(current.credentials), has(current.bindings)];
-	await vault.patch({
-		expectedRevision: current.revision,
-		credentials: {
-			add: entries.filter(({ name }) => !hadCredentials.has(name)),
-			replace: entries.filter(({ name }) => hadCredentials.has(name)),
-			delete: [...hadCredentials].filter((name) => !wanted.has(name)),
-		},
-		bindings: {
-			add: bindings.filter(({ name }) => !hadBindings.has(name)),
-			replace: bindings.filter(({ name }) => hadBindings.has(name)),
-			delete: [...hadBindings].filter((name) => !wanted.has(name)),
-		},
-	});
-}
-
 function policyOf(reach: Computers.Reach): NetworkPolicy {
 	return reach.kind === "allowed-hosts-only"
 		? { defaultAction: "deny", egress: rulesFor("allow", reach.hosts) }
 		: { defaultAction: "allow", egress: rulesFor("deny", reach.blockedHosts) };
-}
-
-/**
- * A policy that lets through whatever `a` or `b` does: an open one denies
- * only what every open policy denies and no other policy allows.
- */
-function eitherOf(a: NetworkPolicy, b: NetworkPolicy): NetworkPolicy {
-	const closed = [a, b].filter((policy) => !isOpen(policy));
-	const allowed = new Set(closed.flatMap(targetsOf));
-	const open = [a, b].filter(isOpen);
-	if (open.length === 0) return { defaultAction: "deny", egress: rulesFor("allow", [...allowed]) };
-	const deniedByAll = open
-		.map((policy) => new Set(targetsOf(policy)))
-		.reduce((denied, next) => denied.intersection(next));
-	return {
-		defaultAction: "allow",
-		egress: rulesFor(
-			"deny",
-			[...deniedByAll].filter((target) => !allowed.has(target)),
-		),
-	};
 }
 
 /** An unset default action is the server's default, deny. */

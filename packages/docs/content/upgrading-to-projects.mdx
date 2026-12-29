@@ -79,12 +79,12 @@ file backup.
   its completed sign-in. If several bots get a copy, sign in again for each
   bot. Restart any sign-in that was still under way. Connectors that use an
   API key or no sign-in keep working.
-- **A shared pod's GitHub app stays with its converted project.** Every bot
-  in that project can use its GitHub tools there, and the project's computer
-  keeps read-only Git sign-in to the selected repositories.
-- **A personal pod's GitHub app goes with its computer.** The bot that gets the
-  computer also gets the app, so Git on the computer keeps read-only sign-in
-  to the selected repositories. If there's no computer, the upgrade chooses
+- **A shared pod's GitHub App stays with its converted project.** It keeps
+  the selected repositories. Each bot needs access to both the connector and
+  the computer to [fetch private code](/docs/connectors#fetch-private-code).
+- **A personal pod's GitHub App goes with its computer.** The bot that gets
+  the computer also gets the app and its selected repositories. If there's
+  no computer, the upgrade chooses
   among the bots other than the Personal Assistant. It picks the oldest bot
   whose automations use the app, or the oldest bot if none do. The Personal
   Assistant gets the app if it's the only bot.

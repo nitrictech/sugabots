@@ -8,6 +8,13 @@ import type { ConnectorTool } from "@sugabots/contracts";
  */
 export const GITHUB_CONNECTOR_TOOLS = [
 	{
+		name: "fetch_repository",
+		description:
+			"Clone a repository or fetch its latest branches and tags on the project's computer.",
+		readOnly: true,
+		destructive: false,
+	},
+	{
 		name: "push_branch",
 		description: "Push a commit from a checkout in the computer to a branch under sugabots/.",
 		readOnly: false,

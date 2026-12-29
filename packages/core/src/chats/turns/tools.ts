@@ -239,7 +239,6 @@ export const make = Effect.gen(function* () {
 				{
 					files,
 					computer: computer.atPlace,
-					computerSignsIn: computer.signsIn,
 				},
 			);
 			const fence = holdTurnForToolWrite(executionFence(turn.turnId, turn.executionNumber));

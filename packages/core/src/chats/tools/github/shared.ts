@@ -41,17 +41,20 @@ export function toolContext({
 	const onRepository = async <A>(
 		repository: string,
 		work: (path: string) => Effect.Effect<A, unknown, Database>,
+		abortSignal?: AbortSignal,
 	): Promise<A | Failed> => {
 		const path = connected.repository(repository);
 		if (!path) return notConnectorRepository(connected.repositories);
 		return run(
 			work(path).pipe(
 				Effect.catch((failure) => {
+					if (failure instanceof ConnectorCallNotMade) return Effect.fail(failure);
 					const unchanged = unchangedFailure(failure);
 					if (!unchanged) return Effect.die(failure);
 					return Effect.fail(new ConnectorCallNotMade({ cause: failure, reason: unchanged }));
 				}),
 			),
+			{ signal: abortSignal },
 		);
 	};
 

@@ -121,6 +121,7 @@ describe("a signed upload tool", () => {
 		const unused = () => Effect.die(new Error("Unexpected computer operation"));
 		const { call, sent } = uploadWith(200, "", {
 			place: placeOf({ chatId: CHAT, botId: "bot" }),
+			stagingPath: unused(),
 			run: Effect.runPromise,
 			open: async () => ({
 				arrival: "rebooted",

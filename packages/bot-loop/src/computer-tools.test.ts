@@ -17,7 +17,6 @@ import { aChatAwaitingReply, runningTurns } from "@sugabots/core/chats/turns/tes
 import { Turns } from "@sugabots/core/chats/turns/turns";
 import { ComputerNetwork } from "@sugabots/core/computers/computer-network";
 import { ComputerProviderStore } from "@sugabots/core/computers/computer-provider-store";
-import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
 import { Computers } from "@sugabots/core/computers/computers";
 import { noComputers } from "@sugabots/core/computers/testing";
 import type { CommittedEvent } from "@sugabots/core/database/events/outbox";
@@ -136,7 +135,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				providers: { for: () => providerFetch },
 				validateProviderUrl: () => Effect.void,
 			});
-			return { original, providerFetch, outside: { egress, computerSignIn: ComputerSignIn.none } };
+			return { original, providerFetch, outside: { egress } };
 		};
 
 		/** A model that makes `call` with `input`, then finishes. */
@@ -807,7 +806,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					const ran = await loop.runTurn(chatId, {
 						model,
 						egress: unimplemented(Egress.Service, { providers: { for: () => providerFetch } }),
-						computerSignIn: ComputerSignIn.none,
 					});
 					const [parked] = await callsOf(ran.turnId);
 					if (!parked) throw new Error("No command parked");

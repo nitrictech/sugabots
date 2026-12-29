@@ -221,8 +221,6 @@ export interface TurnSide {
 	readonly files: Pick<ChatFileStore.Interface, "read">;
 	/** The computer of the project the turn works in, while the turn may use it. */
 	readonly computer: ComputerAtPlace | undefined;
-	/** Whether the computer's provider signs its requests in, outside it. */
-	readonly computerSignsIn: boolean;
 }
 
 export class Service extends Context.Service<Service, Interface>()(
@@ -322,21 +320,15 @@ export function from({
 			definitions: listing.definitions.tools,
 		});
 
-	/**
-	 * The GitHub app's tools, and whether its repositories can be read in the computer.
-	 */
-	const gitHubOffered = (connected: Connected | undefined, signsIn: boolean, turn: TurnSide) =>
+	const gitHubOffered = (connected: Connected, turn: TurnSide) =>
 		Effect.gen(function* () {
-			if (!connected?.connector.enabled || everyToolOff(connected.connector)) {
-				return { tools: {}, instructions: {} };
-			}
 			const run = effectRunner({
 				runPromiseExit: Effect.runPromiseExitWith(yield* Effect.context<Database>()),
 			});
 			return {
 				tools: gitHubTools({ connected, ...turn, run }),
 				instructions: {
-					[connected.connector.handle]: gitHubNote(connected, signsIn),
+					[connected.connector.handle]: gitHubNote(connected, turn.computer !== undefined),
 				},
 			};
 		});
@@ -459,11 +451,7 @@ export function from({
 					.filter((target) => target.kind === "http")
 					.map((target) => httpTools(target, httpClients.for({ baseUrl: target.url })));
 				const gitHub = yield* Effect.forEach(foundGitHub, (connected) =>
-					gitHubOffered(
-						connected,
-						turn.computerSignsIn && connected.connector.projectId === projectId,
-						turn,
-					),
+					gitHubOffered(connected, turn),
 				);
 				const ownTools = {
 					tools: Object.assign({}, ...endpointTools, ...gitHub.map(({ tools }) => tools)),

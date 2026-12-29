@@ -41,8 +41,7 @@ import { Text } from "@/ui/primitives/typography.tsx";
  * Connecting a project to GitHub: the project gets a private GitHub App of its
  * own, made on GitHub from Sugabots' manifest, owned by the organization named
  * or by the member, then installed there; its repositories are chosen on its
- * page once it is. A project connects to one account, since its computer can be
- * signed in to only one at GitHub.
+ * page once it is. Each project can connect to one GitHub account.
  */
 export function GitHubConnectStep({
 	projectId,
@@ -163,8 +162,8 @@ export function GitHubRepositoriesGroup({
 				}
 				note={
 					<Text className="wrap-anywhere">
-						Bots can read these repositories from {account} on the project's computer and work on
-						them with the tools below.
+						A bot needs access to this connector and the project's computer to fetch private code
+						from {account}. Any bot with computer access can read copies left there.
 					</Text>
 				}
 			>

@@ -122,12 +122,6 @@ export interface Capabilities {
 	 */
 	readonly sleepKeeps: "memory" | "disk";
 	/**
-	 * How it can add credentials to the computer's requests outside the
-	 * computer, so nothing in it ever holds them: `none`, by `host` alone, or
-	 * by `host-and-path`. See {@link Network.credentials}.
-	 */
-	readonly credentials: "none" | "host" | "host-and-path";
-	/**
 	 * Whether it can refuse hosts by name to a computer that reaches everything
 	 * else. E2B denies addresses but never names, so its open computers reach
 	 * blocked hosts too. See {@link Reach}.
@@ -258,23 +252,8 @@ export interface Computer {
 	 * WebSocket. Only Sugabots should be given it: it may need no credential.
 	 */
 	readonly endpoint: (port: number) => Effect.Effect<Endpoint, Unavailable>;
-	/**
-	 * Replaces what it may connect to and the credentials added to its
-	 * requests, while it runs and after sleeping. Connections Sugabots makes to
-	 * it are not affected.
-	 */
-	readonly setNetwork: (network: Network) => Effect.Effect<void, Unavailable>;
-}
-
-/** What a computer may connect to, and what is added to its requests on the way. */
-interface Network {
-	readonly reach: Reach;
-	/**
-	 * Added to its HTTPS requests by the provider, outside the computer, as far
-	 * as its {@link Capabilities.credentials} allow; empty for a provider that
-	 * can't.
-	 */
-	readonly credentials: readonly Credential[];
+	/** Replaces the computer's network rules and clears any legacy computer-wide sign-in. */
+	readonly setNetwork: (reach: Reach) => Effect.Effect<void, Unavailable>;
 }
 
 /**
@@ -287,22 +266,6 @@ interface Network {
 export type Reach =
 	| { readonly kind: "allowed-hosts-only"; readonly hosts: readonly string[] }
 	| { readonly kind: "open"; readonly blockedHosts: readonly string[] };
-
-/**
- * A header the provider sets on the computer's HTTPS requests to `host`, in
- * place of any the computer sent: on every path, or only those under
- * `pathPrefix` where the provider matches paths. Never on plain HTTP, and
- * never put in a body, query or path, where the computer could have it sent
- * on or stored.
- */
-export interface Credential {
-	/** An exact host name: a wildcard could match a host someone else serves. */
-	readonly host: string;
-	/** Such as `/acme/`; undefined for every path. */
-	readonly pathPrefix: string | undefined;
-	readonly header: string;
-	readonly value: Redacted.Redacted;
-}
 
 export interface Endpoint {
 	/** The port's root, such as `http://172.17.0.1:50699/proxy/8931`, without a trailing slash. */
