@@ -942,16 +942,16 @@ describe("a project's new chat", () => {
 		await screen.findByText(`${lead.name} may reply.`);
 	});
 
-	it("retries an unavailable workspace directory before sending an unresolved mention", async () => {
-		client.api.workspaces.memberships.mockReturnValueOnce(
-			Effect.fail(new Conflict({ message: userText`Try again.` })),
-		);
+	it("sends an unresolved mention as text when the workspace directory is unavailable", async () => {
+		const memberships = pendingAnswer();
+		client.api.workspaces.memberships.mockReturnValue(memberships.effect);
 		mount(path);
 		writeDraft(await screen.findByRole("textbox"), "@juno check prices");
-		const retry = await screen.findByRole("button", { name: "Retry loading mentions" });
-		expect(screen.getByRole("button", { name: "Start chat" }).hasAttribute("disabled")).toBe(true);
-		fireEvent.click(retry);
-		await screen.findByRole("button", { name: "Add Juno to Sales" });
+		await screen.findByText("Loading mentions…");
+		const start = screen.getByRole("button", { name: "Start chat" });
+		expect(start.hasAttribute("disabled")).toBe(true);
+		memberships.answer(Effect.fail(new Conflict({ message: userText`Try again.` })));
+		await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
 	});
 
 	it("can retry loading members for a draft the lead cannot answer", async () => {

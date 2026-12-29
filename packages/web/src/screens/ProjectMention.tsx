@@ -24,7 +24,6 @@ import { Button } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer, ComposerStrip } from "./ChatComposer.tsx";
-import { waitForList } from "./composer-replies.tsx";
 import { mentionTargetKey } from "./mentions.tsx";
 
 /**
@@ -77,16 +76,17 @@ export function ProjectChatComposer({
 	const named = handles.flatMap((handle) => outside.get(handle) ?? []);
 	const local = outside.size ? mentionable.filter((one) => !outside.has(one.handle)) : mentionable;
 	const target = named.find((one) => !remaining.some(({ key }) => key === mentionTargetKey(one)));
-	const missing =
+	// Without a directory to check, a mention sends as plain text.
+	const checking =
 		looking &&
+		[workspaceMembers, workspaceBots, projectBots, ...(needsRoster ? [projectMembers] : [])].some(
+			(list) => list.isPending,
+		) &&
 		handles.some(
 			(handle) =>
-				!outside.has(handle) &&
-				!roster?.some((member) => member.handle === handle) &&
-				!projectBots.data?.some((bot) => bot.handle === handle),
-		) &&
-		[workspaceMembers, workspaceBots, projectBots, ...(needsRoster ? [projectMembers] : [])].find(
-			(list) => !list.data,
+				![...local, ...(roster ?? []), ...(projectBots.data ?? [])].some(
+					(one) => one.handle === handle,
+				),
 		);
 	const result = remaining.at(-1)?.result;
 	return (
@@ -94,15 +94,8 @@ export function ProjectChatComposer({
 			{...composer}
 			mentionable={named.length ? [...local, ...named] : local}
 			suggestions={outside.size ? [...local, ...outside.values()] : local}
-			held={
-				held ||
-				(missing &&
-					waitForList("mentions", {
-						pending: missing.isPending,
-						retry: () => void missing.refetch(),
-					}).held) ||
-				(target && "Review the mention before sending.")
-			}
+			loading={composer.loading || (checking ? "Loading mentions…" : undefined)}
+			held={held || (target && "Review the mention before sending.")}
 			notice={
 				<>
 					{notice}

@@ -44,8 +44,8 @@ export function composerReplies(
 	};
 }
 
-export function waitForList(
-	list: "project bots" | "project members" | "models" | "mentions",
+function waitForList(
+	list: "project bots" | "project members" | "models",
 	{ pending, retry }: LoadingList,
 ) {
 	return {

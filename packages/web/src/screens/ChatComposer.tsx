@@ -319,9 +319,9 @@ export function ChatComposer({
 					: mentionTyped && {
 							kind: "mention",
 							typed: mentionTyped,
-							matches: suggestions.filter((candidate) =>
-								matchesQuery(candidate, mentionTyped.query),
-							),
+							matches: suggestions
+								.filter((candidate) => matchesQuery(candidate, mentionTyped.query))
+								.slice(0, MAX_MENTIONS_OFFERED),
 						},
 				dismissedMenuAt,
 			);
@@ -987,6 +987,9 @@ function mentionBeingTyped(value: string, cursor: number): TypedRange | undefine
 	const restOfHandle = /^[a-z0-9-]*/i.exec(value.slice(cursor))?.[0] ?? "";
 	return { start: typed.index, end: cursor + restOfHandle.length, query: typed[1] ?? "" };
 }
+
+/** A workspace can have thousands of members. Typing more of a name narrows the menu. */
+const MAX_MENTIONS_OFFERED = 50;
 
 function matchesQuery(suggestion: MentionTarget, query: string): boolean {
 	const lowered = query.toLocaleLowerCase();
