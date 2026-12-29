@@ -125,6 +125,7 @@ function NewChat({
 	const {
 		repliers,
 		held: replyHeld,
+		loading,
 		model,
 		hint,
 	} = composerReplies(
@@ -228,6 +229,7 @@ function NewChat({
 							)
 						}
 						held={held || replyHeld}
+						loading={loading}
 						error={signature === failedDraft ? CHAT_NOT_STARTED : undefined}
 						mentionable={mentionable}
 					/>

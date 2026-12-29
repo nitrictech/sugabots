@@ -2,6 +2,7 @@ import {
 	type Bot,
 	type BotParticipant,
 	botParticipantOf,
+	type ChatDetails,
 	type ChatKind,
 	decideFloor,
 	type Floor,
@@ -14,15 +15,21 @@ import {
 } from "@sugabots/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
+import { useModels } from "@/lib/bots.ts";
 import { useTakenOffRecipients } from "@/lib/chat-draft.ts";
 import { listNames } from "@/lib/name-list.ts";
+import { modelProblem } from "@/lib/owner-pages.ts";
 import { projectsQuery, useProjectBots } from "@/lib/projects.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { chooseRestoredBots, useUnsentMessages } from "@/lib/unsent-messages.ts";
 import { botsNamed, heldHandleAt } from "./mentions.tsx";
 
-/** Private bots can answer in a project without appearing in the workspace list. */
-export function useChatBots(owner: ResourceOwner, automationBotId?: string) {
+/**
+ * The bots that can answer in the owner's chats, or in the one `opened`.
+ * Private bots can answer in a project without appearing in the workspace list.
+ */
+export function useChatBots(owner: ResourceOwner, opened?: ChatDetails) {
+	const automationBotId = opened?.automationRun?.botId ?? opened?.automation?.targetBotId;
 	const queries = useQueryClient();
 	const project = "project" in owner ? owner.project : undefined;
 	const bot = "bot" in owner ? owner.bot : undefined;
@@ -34,6 +41,7 @@ export function useChatBots(owner: ResourceOwner, automationBotId?: string) {
 	);
 	const leadId = automationBotId ?? project?.leadBotId ?? bot?.id;
 	const lead = bots?.find((one) => one.id === leadId);
+	const models = useModels();
 
 	function retry() {
 		void refetch();
@@ -47,6 +55,9 @@ export function useChatBots(owner: ResourceOwner, automationBotId?: string) {
 		projectBots,
 		leadId: leadId ?? null,
 		lead,
+		// A bot's own automations have chats beside its direct chats.
+		directChat: bot !== undefined && (!opened || opened.chat.kind === "project_chat"),
+		models,
 		pending: isFetching,
 		retry,
 	};
@@ -237,7 +248,7 @@ export function draftAudience({
  * A restored draft can still address a bot missing from the current roster.
  * If several answer, show the first model and name every bot in turn order.
  */
-export function draftReplies(floor: DraftFloor, roster: readonly Bot[] | undefined) {
+export function draftReplies(floor: DraftFloor, { records: roster, directChat, models }: ChatBots) {
 	if (!roster) return;
 	const repliers = floor.kind === "bots" ? floor.bots : floor.kind === "lead" ? [floor.lead] : [];
 	const records: Bot[] = [];
@@ -246,10 +257,14 @@ export function draftReplies(floor: DraftFloor, roster: readonly Bot[] | undefin
 		if (!bot) return;
 		records.push(bot);
 	}
-	const withoutModel = records.filter((bot) => bot.model === null);
+	const withoutModel = records.flatMap((bot) => {
+		const problem = modelProblem(bot, models.data?.models, { directChat });
+		return problem ? [{ bot, problem }] : [];
+	});
 	return {
 		repliers,
 		withoutModel,
+		needsModelList: records.some((bot) => bot.model !== undefined),
 		model: records[0]?.model ?? undefined,
 		hint: withoutModel.length === 0 ? replyHint(floor, repliers) : undefined,
 	};
