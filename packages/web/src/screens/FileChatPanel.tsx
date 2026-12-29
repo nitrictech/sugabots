@@ -27,7 +27,6 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { ResizeHandle } from "@/ui/primitives/resize-handle.tsx";
-import { BotsWithoutModelNotice } from "./BotsWithoutModelNotice.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatMessages, typersAfter } from "./ChatMessages.tsx";
 import { EditSubmissionStatus } from "./EditSubmissionStatus.tsx";
@@ -35,7 +34,6 @@ import { useEditSubmissions } from "./edit-submissions.ts";
 import { FileDropTarget } from "./FileDropTarget.tsx";
 import type { AskedBot, FileChatFile } from "./file-chat.ts";
 import { type FileRequests, requestedFileIn, useOpenFileRequest } from "./file-requests.ts";
-import { ModelName } from "./ModelName.tsx";
 import { mentionableIn } from "./mentions.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
@@ -110,6 +108,7 @@ export function FileChatPanel({
 	const fullScreen = useContext(StageFullScreen);
 	const [width, setWidth] = usePaneWidth("file-chat");
 	const chatId = bot.chatId;
+	const { held, loading, model } = bot.repliesIn(chatId);
 	const chat = useChat(chatId ?? undefined);
 	const submissions = useEditSubmissions(file.id, memberId, onPosted);
 	const sending = submissions.entries.some(({ error }) => !error);
@@ -162,7 +161,8 @@ export function FileChatPanel({
 			instruction.length > maxLength ||
 			sending ||
 			chatUnavailable ||
-			bot.model === null
+			held ||
+			loading
 		)
 			return;
 		const files = attachments.takeForSending(draft);
@@ -251,7 +251,7 @@ export function FileChatPanel({
 			</div>
 			<FileDropTarget
 				onDropFiles={readOnly ? undefined : attachments.attach}
-				className="flex min-h-0 flex-1 flex-col"
+				className="flex flex-chat-viewport flex-col"
 			>
 				<div
 					ref={log}
@@ -311,7 +311,13 @@ export function FileChatPanel({
 						</p>
 					)}
 				</div>
-				{!readOnly && <div ref={suggestionsSlot} className="shrink-0" />}
+				{!readOnly && (
+					<div
+						ref={suggestionsSlot}
+						// Above a phone's keyboard, the list would push why the message can't be sent out of view.
+						className={cn("shrink-0", held && "compact-held-chat:hidden")}
+					/>
+				)}
 				{readOnly ? (
 					anyoneTyping(typers) && <TypingIndicator typers={typers} className="shrink-0" />
 				) : (
@@ -334,18 +340,13 @@ export function FileChatPanel({
 									anyoneTyping(typers) && <TypingIndicator typers={typers} className="h-4 px-0" />
 								}
 								held={
-									bot.model === null ? (
-										<BotsWithoutModelNotice
-											directChat={"bot" in owner}
-											bots={[{ bot, problem: "notChosen" }]}
-										/>
-									) : attachments.items.length > 0 && !draft.trim() ? (
-										"Describe what the bot should do with the files."
-									) : (
-										draft.trim().length > maxLength && "Shorten your message to send it."
-									)
+									held ||
+									(attachments.items.length > 0 && !draft.trim()
+										? "Describe what the bot should do with the files."
+										: draft.trim().length > maxLength && "Shorten your message to send it.")
 								}
-								model={bot.model && <ModelName modelId={bot.model} />}
+								loading={loading}
+								model={model}
 								mentionable={details ? mentionableIn(details) : []}
 							/>
 						</div>

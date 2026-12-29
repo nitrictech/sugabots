@@ -130,6 +130,30 @@ export function useFileChatDraft(memberId: string, fileId: string, defaultChatId
 	};
 }
 
+const editRequestDraftSchema = Schema.Struct({
+	instruction: Schema.String,
+	/** Absent until the member picks where the request goes. */
+	chosenChat: Schema.optional(Schema.NullOr(Schema.String)),
+});
+export type EditRequestDraft = typeof editRequestDraftSchema.Type;
+
+/**
+ * What one member asked a bot to change in a file and couldn't send, kept while
+ * the tab is open so it survives leaving the file to fix what holds it back.
+ */
+export function useEditRequestDraft(memberId: string, fileId: string) {
+	const key = `sugabots-edit-request-draft:${memberId}:${fileId}`;
+	const [draft, setDraft] = useState(() =>
+		readStoredJson(key, editRequestDraftSchema, undefined, "sessionStorage"),
+	);
+
+	useEffect(() => {
+		writeStored(key, draft ? JSON.stringify(draft) : null, "sessionStorage");
+	}, [key, draft]);
+
+	return [draft, setDraft] as const;
+}
+
 /**
  * The message the unsent draft in the same chat answers, kept beside it as
  * `useChatDraft` keeps the draft. A stored value that no longer reads as a

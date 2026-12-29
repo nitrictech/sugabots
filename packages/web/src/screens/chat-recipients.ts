@@ -25,6 +25,14 @@ import { chooseRestoredBots, useUnsentMessages } from "@/lib/unsent-messages.ts"
 import { botsNamed, heldHandleAt } from "./mentions.tsx";
 
 /**
+ * Whether a chat of `kind`, or a new one while undefined, is a direct chat
+ * with the owner's bot. A bot's own automations have chats beside those.
+ */
+export function isDirectChat(owner: ResourceOwner, kind: ChatKind | undefined): boolean {
+	return "bot" in owner && (kind === undefined || kind === "project_chat");
+}
+
+/**
  * The bots that can answer in the owner's chats, or in the one `opened`.
  * Private bots can answer in a project without appearing in the workspace list.
  */
@@ -55,8 +63,7 @@ export function useChatBots(owner: ResourceOwner, opened?: ChatDetails) {
 		projectBots,
 		leadId: leadId ?? null,
 		lead,
-		// A bot's own automations have chats beside its direct chats.
-		directChat: bot !== undefined && (!opened || opened.chat.kind === "project_chat"),
+		directChat: isDirectChat(owner, opened?.chat.kind),
 		models,
 		pending: isFetching,
 		retry,
