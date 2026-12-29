@@ -18,7 +18,7 @@ tools and connectors.
 </p>
 
 Chats and settings are stored in your installation. Check
-[who can read a bot's chats](https://sugabots.ai/docs/bots#who-can-use-a-bot)
+[who can read a chat](https://sugabots.ai/docs/chats#who-can-read-a-chat)
 before sharing sensitive details. Bots can send relevant content to the model
 providers you choose and to connectors they're allowed to use.
 

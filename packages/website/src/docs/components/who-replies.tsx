@@ -20,7 +20,7 @@ const scenarios = {
 		label: "Just write",
 		message: "Can you find flights to Lisbon on Friday?",
 		reply: { bot: cast.tripPlanner, text: "On it!" },
-		why: "You're in a chat with Trip Planner, so Trip Planner answers.",
+		why: "Trip Planner answers because it’s the Family project’s default bot.",
 	},
 	mentionAnotherBot: {
 		label: "Mention another bot",
@@ -29,8 +29,8 @@ const scenarios = {
 				Find flights, and check them with <ChatMention>@budget-keeper</ChatMention>
 			</>
 		),
-		reply: { bot: cast.tripPlanner, text: "On it!" },
-		why: "The chat's own bot still answers. It can bring Budget Keeper in itself, and you can read that exchange.",
+		reply: { bot: cast.budgetKeeper, text: "I’ll check the budget." },
+		why: "You mentioned Budget Keeper, so it answers. Everyone in Family can read the exchange.",
 	},
 	mentionOnlyMembers: {
 		label: "Mention only members",
@@ -49,7 +49,7 @@ const scenarioLabels = Object.fromEntries(
 	Object.entries(scenarios).map(([name, scenario]) => [name, scenario.label]),
 ) as Record<ScenarioName, string>;
 
-/** Pick a message to send in a chat with Trip Planner and see who answers it. */
+/** Pick a message in the Family project and see who answers it. */
 export function WhoReplies() {
 	const [picked, setPicked] = useState<ScenarioName>("justWrite");
 	const scenario: Scenario = scenarios[picked];
@@ -57,7 +57,7 @@ export function WhoReplies() {
 	return (
 		<DemoCard>
 			<ChoiceChips
-				label="In a chat with Trip Planner:"
+				label="In the Family project:"
 				labelClassName="float-left pr-1 text-sm font-medium"
 				className="border-b border-landing-line px-5 py-3"
 				options={scenarioLabels}

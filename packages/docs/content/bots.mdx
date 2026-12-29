@@ -5,14 +5,8 @@ description: Create a bot, choose its model and check who can read its chats and
 
 A bot is an AI teammate. It needs a model to answer. Instructions are optional.
 
-<Careful title="Check who can see your work">
-
-Only you can read your direct chats with a bot, even when others use the
-same Shared bot. Project members can read the project's chats and files.
-Previously shared bot history stays together in a private project for its
-original readers.
-
-</Careful>
+Only you can read your direct chats with a bot, even when other members
+use the same Shared bot.
 
 ## Make a bot
 
@@ -43,7 +37,7 @@ chats and files if they delete the draft.
 
 ### Publish a Shared bot
 
-**Share the bot without sharing the work you've done with it. Share the work by putting it in a project.**
+**Share the bot without sharing the work you’ve done with it. Share the work by putting it in a project.**
 
 Everyone in the workspace can use a published Shared bot and read its
 instructions. Check the full description and instructions for private details,
@@ -74,12 +68,24 @@ for Shared and Personal bots. Personal bots still ask before running computer
 commands or using the browser. Bots cannot administer your workspace. Webhook and GitHub
 runs have additional [approval rules](/docs/automations).
 
+## Where did my earlier chats go?
+
+If you shared Fig's chats before the upgrade, look for Fig under **Projects**.
+If someone renamed the bot, check its earlier name too.
+The upgrade keeps those chats, files, connectors and automations together
+in a **Private** project for the original readers. Joining the workspace
+or using Fig doesn't add anyone to that project. Anyone who joins the
+project later can read its history.
+
+Open Fig under **Bots** to work privately. The message box says **Only you**.
+If Fig was your Personal bot, your earlier work is still there.
+
 ## What a bot has
 
 | Part | What it is |
 | --- | --- |
-| Chats | Its chats, each about one piece of work. See [Chats](/docs/chats) |
-| Files | Files uploaded or made in its chats |
+| Chats | Your private [direct chats](/docs/chats) and the chats in each project the bot belongs to |
+| Files | Your direct chats with this bot share private files. Each project has its own files |
 | Computer | A computer for your direct work when you enable access. Project Managers grant access to the project's computer separately |
 | Connectors | The [services and APIs](/docs/connectors) enabled for the bot where it is working. Each project has its own sign-ins and bot permissions |
 | Automations | Work it does on its own, on a routine, such as every weekday at 9, or when something triggers it. See [Automations](/docs/automations) |
@@ -90,7 +96,8 @@ The creator of a Shared bot starts as its first Manager. Only its Managers
 can change its settings. They can appoint other Managers and must keep at
 least one. The Owner and Admins can also appoint Managers in
 [Workspace settings → Access](/docs/members-and-roles#managing-access).
-Managing the bot doesn't give you access to a project that uses it.
+Managing the bot doesn't give you access to anyone else's direct chats,
+files or projects.
 
 You can manage your own Personal bots whatever your role. For an existing restricted bot,
 the creator, Owner and Admins can change settings if they can use the bot

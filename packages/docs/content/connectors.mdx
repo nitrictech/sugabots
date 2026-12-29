@@ -19,8 +19,11 @@ leaving or revoke access at the service if needed.
 
 ## Which connectors a bot uses
 
-Each connector belongs to the project or direct workspace where you set it up.
-Under **Connectors → Bot access**, choose which bots can use that sign-in.
+A service you connect in a direct chat stays private to your work with that
+bot in this workspace. Even if Fig can use Stripe in Finance, it can't use
+Finance's Stripe connector in your direct chat.
+
+In a project, open **Connectors → Bot access** to choose which bots can use each sign-in.
 A helper needs its own grant. Adding a bot to a project gives it no sign-ins.
 Changing the connector address requires a fresh grant.
 
