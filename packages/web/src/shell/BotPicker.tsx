@@ -13,11 +13,12 @@ import {
 	ComboboxTrigger,
 } from "@/ui/primitives/combobox.tsx";
 import { usePageMenu } from "@/ui/primitives/page-actions.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * Picking one of `bots` from a list that opens from `trigger`, which shows
- * `children`. Typing searches the bots' names first, then their descriptions.
+ * `children`. Search by name, handle or description.
  */
 export function BotPicker({
 	id,
@@ -43,12 +44,17 @@ export function BotPicker({
 }) {
 	const menu = usePageMenu();
 	const [query, setQuery] = useState("");
-	const matches = fuzzySearch(bots, [(bot) => bot.name, (bot) => bot.description], query);
+	const matches = fuzzySearch(
+		bots,
+		[(bot) => bot.name, (bot) => `@${bot.handle}`, (bot) => bot.description],
+		query,
+	);
 	return (
 		<Combobox
 			{...menu}
 			items={bots}
 			filteredItems={matches}
+			autoHighlight
 			value={chosen ?? null}
 			// Only a bot picked from the list: typing on the closed picker would otherwise pick the first match.
 			onValueChange={(bot: Bot | null, { reason }) =>
@@ -62,13 +68,13 @@ export function BotPicker({
 			<ComboboxTrigger id={id} render={trigger}>
 				{children ?? trigger.props.children}
 			</ComboboxTrigger>
-			<ComboboxContent aria-label="Bots" className="min-w-64">
+			<ComboboxContent aria-label="Bots" className="w-sm min-w-0">
 				<ComboboxInput showTrigger={false} placeholder="Search bots" aria-label="Search bots" />
 				<ComboboxEmpty>{query.trim() === "" ? empty : noMatchesLabel("bots", query)}</ComboboxEmpty>
 				<ComboboxList>
 					{(bot: Bot) => (
-						<ComboboxItem key={bot.id} value={bot}>
-							<BotChoice bot={bot} />
+						<ComboboxItem key={bot.id} value={bot} className="max-md:min-h-11">
+							<BotChoice bot={bot} searching={query.trim() !== ""} />
 						</ComboboxItem>
 					)}
 				</ComboboxList>
@@ -77,11 +83,8 @@ export function BotPicker({
 	);
 }
 
-/**
- * A bot as a choice: its face, its name, and, when `described`, as much of its
- * description as fits on a line.
- */
-function BotChoice({ bot, described = true }: { bot: Bot; described?: boolean }) {
+/** The handle distinguishes bots that share a name. */
+function BotChoice({ bot, searching }: { bot: Bot; searching: boolean }) {
 	return (
 		<span className="flex min-w-0 items-center gap-2.5 text-left">
 			<span aria-hidden className="shrink-0">
@@ -91,11 +94,9 @@ function BotChoice({ bot, described = true }: { bot: Bot; described?: boolean })
 				<Text size="sm" weight="medium" className="truncate">
 					{bot.name}
 				</Text>
-				{described && bot.description && (
-					<Text size="xs" tone="muted" className="truncate">
-						{bot.description}
-					</Text>
-				)}
+				<Text size="xs" tone="muted" className={searching ? "wrap-anywhere" : "truncate"}>
+					<SpacedText parts={[`@${bot.handle}`, bot.description]} />
+				</Text>
 			</span>
 		</span>
 	);

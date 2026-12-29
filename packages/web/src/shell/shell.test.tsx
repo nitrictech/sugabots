@@ -1437,8 +1437,8 @@ describe("routes", () => {
 		const { router } = mount("/");
 
 		await waitFor(() => expect(router.state.location.pathname).toBe("/suga"));
-		const picker = await screen.findByRole("combobox", { name: /^Bot: / });
-		expect(picker.closest("h2")?.textContent).toMatch(/^What can .+ help you with\?$/);
+		await screen.findByRole("combobox", { name: /^Bot: / });
+		expect(screen.getByRole("heading", { level: 1, name: "New chat" })).toBeTruthy();
 		const sidebar = screen.getByRole("navigation", { name: "Sidebar" });
 		const assistant = await within(sidebar).findByRole("link", {
 			name: new RegExp(`^${personalAssistant.name}`),

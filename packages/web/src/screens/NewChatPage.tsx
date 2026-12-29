@@ -1,26 +1,33 @@
+import { ArrowRight, ChevronDown, Lock } from "@nitric/suga-icons";
 import {
+	type Bot,
 	type BotParticipant,
 	type CurrentUser,
+	type ListedChat,
 	type MemberParticipant,
 	mentionedHandles,
 } from "@sugabots/contracts";
 import { useRouter } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { draftKey, useChatDraft } from "@/lib/chat-draft.ts";
 import { CHAT_NOT_STARTED, needsViewer, useChatStarter, useProjectChats } from "@/lib/chats.ts";
 import { isFileGoneRefusal, useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { historyEntryKey } from "@/lib/history-trail.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { listNames } from "@/lib/name-list.ts";
 import { useMembersReachingProject } from "@/lib/projects.ts";
 import {
+	OwnerLink,
 	ownerName,
 	type ResourceOwner,
 	resourceProjectId,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
-import { WatchingAvatar } from "@/shell/Bot.tsx";
+import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
+import { BotPicker } from "@/shell/BotPicker.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
@@ -30,6 +37,8 @@ import { FileDropTarget } from "./FileDropTarget.tsx";
 import { composerMentionable } from "./mentions.tsx";
 import { ParticipantFaces } from "./ParticipantFaces.tsx";
 
+type BotSelection = Pick<ComponentProps<typeof BotPicker>, "bots" | "chosen" | "onChoose">;
+
 /**
  * Where a chat starts from its first message: a bot's or a project's new
  * chat, and a bot's own page on a wider screen. A project shows its members
@@ -38,12 +47,12 @@ import { ParticipantFaces } from "./ParticipantFaces.tsx";
  */
 export function NewChatPage({
 	owner,
-	heading,
+	botPicker,
 	held,
 }: {
 	owner: ResourceOwner;
-	/** What the page asks in place of its greeting, as the workspace's home asks which bot to start with. */
-	heading?: ReactNode;
+	/** On workspace home the member can change bots even when the keyboard hides the greeting. */
+	botPicker?: BotSelection;
 	/** Why the draft can't be sent yet, said by the box, which keeps it until it can. */
 	held?: ReactNode;
 }) {
@@ -59,7 +68,7 @@ export function NewChatPage({
 		<NewChat
 			key={`${viewer.id}:${chats.returningDuringSend}`}
 			viewer={viewer}
-			heading={heading}
+			botPicker={botPicker}
 			held={held}
 			owner={owner}
 			chats={chats}
@@ -69,14 +78,14 @@ export function NewChatPage({
 }
 
 function NewChat({
-	heading,
+	botPicker,
 	held,
 	viewer,
 	owner,
 	chats,
 	destination,
 }: {
-	heading?: ReactNode;
+	botPicker?: BotSelection;
 	held?: ReactNode;
 	viewer: CurrentUser;
 	owner: ResourceOwner;
@@ -91,7 +100,9 @@ function NewChat({
 	const [failedDraft, setFailedDraft] = useState<string>();
 	const signature = JSON.stringify([draft.trim(), attachments.items.map((item) => item.key)]);
 	const name = ownerName(owner);
-	const waiting = useWaitingOnViewer(owner);
+	const roomy = useMediaQuery(`${SIDE_BY_SIDE} and (min-height: 32rem)`);
+	const picker = botPicker && <ChooseBot selection={botPicker} inHeader={!roomy} />;
+	const waiting = useProjectChats(resourceProjectId(owner)).data?.chats.find(needsViewer);
 	const project = "project" in owner ? owner.project : undefined;
 	const chatBots = useChatBots(owner);
 	const { projectBots } = chatBots;
@@ -152,46 +163,43 @@ function NewChat({
 	return (
 		// On a short phone screen suggestions can reach into the header. Clip them at the page edge.
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col max-md:overflow-y-auto">
-			<PageHeader compact title="New chat" place={{ kind: "owner", owner }} />
+			<PageHeader
+				compact
+				title="New chat"
+				place={botPicker ? { kind: "homeChild" } : { kind: "owner", owner }}
+				phoneSubtitle={botPicker ? undefined : project ? `In ${name}` : `With ${name}`}
+				actions={!roomy && picker}
+			/>
 			<FileDropTarget
 				onDropFiles={held || chats.isPending ? undefined : attachments.attach}
-				className="flex flex-chat-viewport flex-col items-center px-5 max-md:mb-chat md:justify-center-safe md:overflow-y-auto"
+				className="flex flex-chat-viewport flex-col items-center px-4 max-md:mb-chat md:justify-center-safe md:overflow-y-auto md:px-5 md:short-view:justify-end-safe md:short-view:pb-3"
 			>
-				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-24 md:short-view:mb-0">
-					{/* On phones the greeting gets only the space left above the composer. */}
-					<div className="flex w-full flex-col items-center justify-end max-md:flex-chat-viewport md:short-view:hidden">
-						<div className="w-full pb-6 compact-chat:hidden">
-							{"project" in owner ? (
-								<ProjectGreeting
-									name={name}
-									waiting={waiting}
-									members={members}
-									bots={projectBots}
-								/>
-							) : (
-								<Stack align="center" gap={3}>
-									<WatchingAvatar bot={owner.bot} size={64} busy={chats.isPending} watching />
-									{heading ? (
-										<Heading level={2} size="xl" align="center">
-											{heading}
-										</Heading>
-									) : (
-										<Text as="p" size="xl" weight="semibold" align="center">
-											{greetingFor(waiting)}
-										</Text>
-									)}
-								</Stack>
-							)}
+				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-16 md:short-view:mb-0">
+					{/* Leave the composer in reach when a phone keyboard takes most of the screen. */}
+					<div className="flex w-full flex-col items-center justify-center-safe max-md:flex-chat-viewport max-md:overflow-y-auto">
+						<div className="w-full pb-6 max-md:short-greeting:hidden">
+							<Stack gap={3} align="center">
+								{"project" in owner ? (
+									<ProjectGreeting name={name} members={members} bots={projectBots} />
+								) : (
+									<BotGreeting
+										bot={held ? undefined : owner.bot}
+										picker={roomy && picker}
+										busy={chats.isPending}
+									/>
+								)}
+								{!held && waiting && <WaitingChat owner={owner} row={waiting} />}
+							</Stack>
 						</div>
 					</div>
 					<ChatComposer
-						label={`Message ${name}`}
+						label={held ? "Message" : `Message ${name}`}
 						placeholder={
 							project
 								? project.botCount === 0
 									? "Message project members"
 									: "Use @ to mention a member or bot"
-								: `Ask ${name} to draft a document, research a topic, fix a bug…`
+								: "Write a message…"
 						}
 						newChat
 						model={model}
@@ -208,21 +216,26 @@ function NewChat({
 						status={
 							chats.isPending ? (
 								<Text role="status">Sending…</Text>
+							) : project ? (
+								<Row role="status" aria-live="polite" gap={1.5}>
+									{hint && repliers.length > 0 && (
+										<ParticipantFaces participants={repliers} shown={3} size={16} />
+									)}
+									{hint}
+								</Row>
 							) : (
-								project && (
-									<Row role="status" aria-live="polite" gap={1.5}>
-										{hint && repliers.length > 0 && (
-											<ParticipantFaces participants={repliers} shown={3} size={16} />
-										)}
-										{hint}
-									</Row>
+								!held && (
+									<Text as="div" tone="muted" className="flex min-h-6 items-center gap-1.5">
+										<Lock className="size-3 shrink-0" />
+										Only you can open this chat.
+									</Text>
 								)
 							)
 						}
 						held={held || replyHeld}
 						loading={loading}
 						error={signature === failedDraft ? CHAT_NOT_STARTED : undefined}
-						mentionable={mentionable}
+						mentionable={held ? [] : mentionable}
 					/>
 				</div>
 			</FileDropTarget>
@@ -230,15 +243,72 @@ function NewChat({
 	);
 }
 
+/** Keep the draft unaddressed until another bot is chosen after a removal. */
+function BotGreeting({ bot, picker, busy }: { bot?: Bot; picker: ReactNode; busy: boolean }) {
+	if (!bot) return picker;
+	return (
+		<>
+			<div className="md:short-view:hidden">
+				<WatchingAvatar bot={bot} size={72} busy={busy} watching />
+			</div>
+			<Stack gap={2} align="center" className="w-full max-w-lg">
+				{picker || (
+					<Heading
+						level={2}
+						size="2xl"
+						align="center"
+						className="max-w-full wrap-anywhere text-balance md:short-view:hidden"
+					>
+						{bot.name}
+					</Heading>
+				)}
+				<Text
+					as="p"
+					size="sm"
+					tone="muted"
+					align="center"
+					className="max-w-full wrap-anywhere text-pretty max-md:compact-chat:hidden md:short-view:hidden"
+				>
+					{bot.description || "What do you need help with?"}
+				</Text>
+			</Stack>
+		</>
+	);
+}
+
+/** On small screens the picker stays in the header even while the greeting is hidden. */
+function ChooseBot({ selection, inHeader }: { selection: BotSelection; inHeader: boolean }) {
+	const { chosen } = selection;
+	return (
+		<BotPicker
+			{...selection}
+			trigger={
+				<Button
+					variant="outline"
+					size="lg"
+					aria-label={chosen ? `Bot: ${chosen.name}` : "Choose a bot"}
+					className={inHeader ? "max-w-1/2 min-w-0 md:max-w-sm" : "min-w-0 max-w-full"}
+				>
+					{inHeader && chosen && (
+						<BotAvatar color={chosen.color} eyes={chosen.eyes} shape={chosen.shape} size={20} />
+					)}
+					<Text size={inHeader ? undefined : "2xl"} weight="semibold" className="min-w-0 truncate">
+						{chosen?.name ?? "Choose a bot"}
+					</Text>
+					<ChevronDown />
+				</Button>
+			}
+		/>
+	);
+}
+
 /** Who can read and reply in the project, with a separate overflow count for each group. */
 function ProjectGreeting({
 	name,
-	waiting,
 	members,
 	bots,
 }: {
 	name: string;
-	waiting: number;
 	members: readonly MemberParticipant[];
 	bots: readonly BotParticipant[];
 }) {
@@ -247,30 +317,42 @@ function ProjectGreeting({
 		.filter(Boolean)
 		.join(". ");
 	return (
-		<Stack align="center" gap={3}>
+		<Stack align="center" gap={3} className="w-full md:short-view:hidden">
 			<Row role="group" aria-label={names} justify="center" gap={3} wrap>
 				{members.length > 0 && <ParticipantFaces participants={members} shown={3} size={48} />}
 				{bots.length > 0 && <ParticipantFaces participants={bots} shown={3} size={48} />}
 			</Row>
-			<Text as="p" size="xl" weight="semibold" align="center" className="max-w-full wrap-anywhere">
-				{greetingFor(waiting, name)}
-			</Text>
-			<Text as="p" size="base" tone="muted" align="center" className="max-w-full wrap-anywhere">
-				Everyone in {waiting ? name : "this project"} can read and reply.
+			<Heading
+				level={2}
+				size="2xl"
+				align="center"
+				className="max-w-full wrap-anywhere text-balance"
+			>
+				Start a chat in {name}
+			</Heading>
+			<Text as="p" size="sm" tone="muted" align="center" className="max-w-full text-pretty">
+				Current and future project members can read this chat.
 			</Text>
 		</Stack>
 	);
 }
 
-/** How many of the bot's or project's open chats wait on the viewer, which its page greets them with. */
-function useWaitingOnViewer(owner: ResourceOwner): number {
-	const chats = useProjectChats(resourceProjectId(owner)).data?.chats;
-	return (chats ?? []).filter(needsViewer).length;
-}
-
-/** When a chat needs the viewer, give that work priority over starting a new one. */
-function greetingFor(waiting: number, projectName?: string): string {
-	if (waiting === 1) return "One thing needs you first";
-	if (waiting > 1) return `${waiting} things need you first`;
-	return projectName ? `Start a chat in ${projectName}` : "What do you need help with?";
+/** Open the latest unresolved mention or approval without interrupting the draft. */
+function WaitingChat({ owner, row }: { owner: ResourceOwner; row: ListedChat }) {
+	return (
+		<OwnerLink
+			owner={owner}
+			to={{ page: "chat", chatId: row.chat.id }}
+			className={buttonVariants({
+				variant: "outline",
+				className: "max-w-full max-md:min-h-11 md:short-view:hidden",
+			})}
+		>
+			<Text tone="muted" size="xs">
+				{row.needsApproval ? "Needs approval" : "Mentioned you"}
+			</Text>
+			<Text className="min-w-0 truncate">{row.chat.title}</Text>
+			<ArrowRight />
+		</OwnerLink>
+	);
 }

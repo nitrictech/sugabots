@@ -10,7 +10,6 @@ import { useProjects } from "@/lib/projects.ts";
 import { loadFailure } from "@/lib/query.ts";
 import { comparePinPositions } from "@/lib/sidebar-shortcuts.ts";
 import { useWorkspace, useWorkspaceStanding, useWorkspaces } from "@/lib/workspace.ts";
-import { BotPicker } from "@/shell/BotPicker.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileHome } from "@/shell/MobileHome.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
@@ -130,26 +129,11 @@ function HomeRoute() {
 			<NewChatPage
 				owner={{ bot }}
 				held={!picked && "The bot you chose is gone. Choose another to start this chat."}
-				heading={
-					<>
-						What can{" "}
-						<BotPicker
-							bots={talkable}
-							chosen={picked}
-							onChoose={(chosen) => setChosenId(chosen.id)}
-							trigger={
-								// A list opener is named, not read out, so its name carries the bot it shows.
-								<Button
-									variant="outline"
-									aria-label={picked ? `Bot: ${picked.name}` : "Choose a bot"}
-								>
-									{picked?.name ?? "Choose a bot"}
-								</Button>
-							}
-						/>{" "}
-						help you with?
-					</>
-				}
+				botPicker={{
+					bots: talkable,
+					chosen: picked,
+					onChoose: (chosen) => setChosenId(chosen.id),
+				}}
 			/>
 		</Panes>
 	);
