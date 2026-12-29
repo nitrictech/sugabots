@@ -1,5 +1,5 @@
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import { Bot as BotIcon, Hash, MessageCircle, Search, Zap } from "@nitric/suga-icons";
+import { Bot as BotIcon, Hash, MessageCircle, Search, X, Zap } from "@nitric/suga-icons";
 import {
 	BOT_NAME_MAX_LENGTH,
 	type Bot,
@@ -11,7 +11,7 @@ import {
 	MIN_SEARCH_CHARACTERS,
 	type WorkspaceSearchResults,
 } from "@sugabots/contracts/workspace-search";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
@@ -28,7 +28,7 @@ import {
 	useState,
 } from "react";
 import { findBot, openPersonalProject, useBots } from "@/lib/bots.ts";
-import { projectChatsQuery, useChatStarter } from "@/lib/chats.ts";
+import { useChatStarter } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { fuzzySearch } from "@/lib/fuzzy-search.ts";
 import { botsLink, type ChatLinkSearch, chatByIdLink, projectsLink } from "@/lib/links.ts";
@@ -36,7 +36,7 @@ import { formatDay } from "@/lib/list-time.ts";
 import { ownerOfProject } from "@/lib/owner-of-project.ts";
 import { IS_MAC } from "@/lib/platform.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
-import { type RecentChat, readRecentChats } from "@/lib/recent-chats.ts";
+import { type RecentChat, readRecentChats, useListedRecentChats } from "@/lib/recent-chats.ts";
 import {
 	type OwnerPage,
 	ownerName,
@@ -54,16 +54,15 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { CloseButton } from "@/ui/patterns/close-button.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/ui/primitives/dialog.tsx";
 import { IconButton, type IconButtonProps } from "@/ui/primitives/icon-button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/input-group.tsx";
 import { Kbd } from "@/ui/primitives/kbd.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
 import { SidebarMenuButton } from "@/ui/primitives/sidebar.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Something the dialog shows: a result or recent chat to open, something to start, or asking. */
 interface Row {
@@ -530,27 +529,35 @@ function SearchPanel({
 							render={<InputGroupInput />}
 						/>
 					</InputGroup>
-					<CloseButton className="md:hidden" render={<DialogClose />} />
+					<IconButton label="Close" floatsOnPhone className="md:hidden" render={<DialogClose />}>
+						<X />
+					</IconButton>
 				</div>
 				{/* What the search says, outside the list, which may hold only its options. */}
 				<div className="px-2">
 					{typed.length < MIN_SEARCH_CHARACTERS && shown.length === 0 && (
-						<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
-							Find projects, bots, chats, messages, automations and files.
-						</p>
+						<div className="px-2.5 py-6">
+							<Text as="p" size="sm" align="center" tone="muted">
+								Find projects, bots, chats, messages, automations and files.
+							</Text>
+						</div>
 					)}
 					{tooLong && (
-						<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
-							{`Search looks for up to ${MAX_SEARCH_CHARACTERS} characters.`}
-							{askable.length > 0 && " A bot you ask can take more."}
-						</p>
+						<div className="px-2.5 py-6">
+							<Text as="p" size="sm" align="center" tone="muted">
+								{`Search looks for up to ${MAX_SEARCH_CHARACTERS} characters.`}
+								{askable.length > 0 && " A bot you ask can take more."}
+							</Text>
+						</div>
 					)}
 					{/* Always there, so what it comes to say is announced. */}
 					<div role="status">
 						{answered && shown.length === 0 && (
-							<p className="m-0 px-2.5 py-6 text-center text-muted-foreground text-sm">
-								Nothing matches
-							</p>
+							<div className="px-2.5 py-6">
+								<Text as="p" size="sm" align="center" tone="muted">
+									Nothing matches
+								</Text>
+							</div>
 						)}
 					</div>
 					{failed && (
@@ -562,9 +569,11 @@ function SearchPanel({
 						</div>
 					)}
 					{asked?.failed && (
-						<Alert variant="destructive" className="px-2.5 py-2">
-							Couldn't start a chat with {asked.bot.name}. Try again.
-						</Alert>
+						<div className="px-2.5 py-2">
+							<Alert variant="destructive">
+								Couldn't start a chat with {asked.bot.name}. Try again.
+							</Alert>
+						</div>
 					)}
 				</div>
 				<Autocomplete.List
@@ -586,9 +595,11 @@ function SearchPanel({
 					>
 						{shown.map((group) => (
 							<Autocomplete.Group key={group.value} items={group.items}>
-								<SectionLabel render={<Autocomplete.GroupLabel />} className="px-2.5 pt-4 pb-1">
-									{group.value}
-								</SectionLabel>
+								<Autocomplete.GroupLabel className="px-2.5 pt-4 pb-1">
+									<Text as="div" size="xs" tone="muted" weight="medium">
+										{group.value}
+									</Text>
+								</Autocomplete.GroupLabel>
 								<Autocomplete.Collection>
 									{(row: Row) => <ResultItem key={row.id} row={row} choose={choose} />}
 								</Autocomplete.Collection>
@@ -853,32 +864,15 @@ function useStartingGroups({
 	newProject: (() => void) | undefined;
 	automationOwner: ResourceOwner | undefined;
 }): RowGroup[] {
-	// A deletion or membership change may have happened while this browser was closed.
-	const projects = [...new Set(recentChats.map((chat) => chat.projectId).filter(ownerOf))].slice(
-		0,
-		RECENT_CHATS_SHOWN,
+	const recent = useListedRecentChats(workspaceId, recentChats, ownerOf, RECENT_CHATS_SHOWN).map(
+		({ owner, listed: { chat } }): Row => ({
+			id: `recent:${chat.id}`,
+			label: chat.title,
+			detail: [ownerName(owner)],
+			icon: <MessageCircle />,
+			does: { kind: "chat", chatId: chat.id },
+		}),
 	);
-	const lists = useQueries({
-		queries: projects.map((projectId) => projectChatsQuery(workspaceId, projectId)),
-	});
-	const recent = recentChats
-		.flatMap((chat): Row[] => {
-			const owner = ownerOf(chat.projectId);
-			const list = lists[projects.indexOf(chat.projectId)];
-			if (!owner || !list?.isSuccess || list.fetchStatus !== "idle") return [];
-			const listed = list.data.chats.find(({ chat: entry }) => entry.id === chat.chatId);
-			if (!listed) return [];
-			return [
-				{
-					id: `recent:${chat.chatId}`,
-					label: listed.chat.title,
-					detail: [ownerName(owner)],
-					icon: <MessageCircle />,
-					does: { kind: "chat", chatId: chat.chatId },
-				},
-			];
-		})
-		.slice(0, RECENT_CHATS_SHOWN);
 	const start: Row[] = [];
 	if (newBot) {
 		start.push({

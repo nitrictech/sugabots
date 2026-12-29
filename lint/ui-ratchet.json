@@ -12,13 +12,10 @@
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1
 	},
 	"packages/web/src/screens/ChatComposer.tsx": {
-		"<button>": 3,
+		"<button>": 2,
 		"<div>": 1,
 		"<input>": 1,
-		"IconButton": 3,
-		"SectionLabel": 3,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1,
-		"import Tip from @/ui/patterns/tip.tsx": 1
+		"IconButton": 3
 	},
 	"packages/web/src/screens/ChatLog.tsx": {
 		"Button": 8
@@ -181,13 +178,9 @@
 		"import useRender from @base-ui/react/use-render": 1
 	},
 	"packages/web/src/shell/SearchDialog.tsx": {
-		"Alert": 2,
 		"DialogContent": 5,
-		"SectionLabel": 3,
 		"SpacedText": 2,
-		"import Autocomplete from @base-ui/react/autocomplete": 1,
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1,
-		"import SectionLabel from @/ui/primitives/section-label.tsx": 1
+		"import Autocomplete from @base-ui/react/autocomplete": 1
 	},
 	"packages/web/src/shell/You.tsx": {
 		"<a>": 1,

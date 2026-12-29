@@ -30,7 +30,7 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
-import { Tip } from "@/ui/patterns/tip.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -38,7 +38,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
 import { MentionEditor, type MentionEditorHandle } from "./MentionEditor.tsx";
@@ -667,7 +667,7 @@ function AddressedStrip({
 	);
 }
 
-/** A mention chip that takes itself off when clicked, showing its × when pointed at. */
+/** A recipient the member can remove before sending. */
 function RemovableChip({
 	target,
 	label,
@@ -678,25 +678,16 @@ function RemovableChip({
 	onRemove: () => void;
 }) {
 	return (
-		<Tip label={label} side="top">
-			<button
-				type="button"
+		<Tooltip>
+			<TooltipTrigger
+				render={<Button variant="ghost" size="xs" />}
 				aria-label={label}
 				onClick={onRemove}
-				className="group/chip focus-ring shrink-0 rounded-xs"
 			>
-				<MentionChip
-					target={target}
-					className="mx-0 items-center group-hover/chip:brightness-125"
-					after={
-						<X12
-							aria-hidden
-							className="opacity-0 group-hover/chip:opacity-100 group-focus-visible/chip:opacity-100 max-md:opacity-100"
-						/>
-					}
-				/>
-			</button>
-		</Tip>
+				<MentionChip target={target} className="mx-0 items-center" after={<X12 aria-hidden />} />
+			</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -857,7 +848,11 @@ function SuggestionList<Item>({
 	}, [selected]);
 	return (
 		<div className="absolute bottom-full mb-1.5 left-1.5 z-20 w-72 max-w-composer-menu overflow-hidden rounded-lg border border-input bg-popover text-foreground shadow-md">
-			<SectionLabel className="px-3 pt-2.5 pb-1">{title}</SectionLabel>
+			<div className="px-3 pt-2.5 pb-1">
+				<Text as="div" size="xs" tone="muted" weight="medium">
+					{title}
+				</Text>
+			</div>
 			<div
 				ref={list}
 				id={id}
