@@ -1,9 +1,11 @@
+import { Bot as BotIcon } from "@nitric/suga-icons";
 import type { Workspace, WorkspacePermissions } from "@sugabots/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { createRoute, Navigate, Outlet, useMatch, useSearch } from "@tanstack/react-router";
+import { createRoute, Link, Navigate, Outlet, useMatch, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { botsQuery, useBots, useOpenBot } from "@/lib/bots.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
+import { botsLink, projectsLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { settingsSearchValue, validateSettingsSearch } from "@/lib/open-settings.ts";
 import { useProjects } from "@/lib/projects.ts";
@@ -14,11 +16,11 @@ import { BotPicker } from "@/shell/BotPicker.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileHome } from "@/shell/MobileHome.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
-import { EmptyPage } from "@/shell/Page.tsx";
+import { Page } from "@/shell/Page.tsx";
 import { Panes, Shell } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { NewChatPage, preloadChatScreensForWideLayout } from "./chat.tsx";
 import { MissingPage, requireSignedIn, rootRoute } from "./root.tsx";
 
@@ -104,27 +106,46 @@ function HomeRoute() {
 	// The page shows a bot either way; it holds the draft while none is picked.
 	const bot = picked ?? talkable[0];
 	const opening = useOpenBot(bot);
-	if (opening.error)
-		return (
-			<EmptyPage title="Couldn’t open this bot" page="min">
-				Reload the page to try again.
-			</EmptyPage>
-		);
-	if (opening.pending) return <Splash />;
-	if (!bot) {
+	if (!bot || opening.error) {
+		const title = bot ? "Couldn’t open this bot" : "No bots yet";
 		return (
 			<Panes>
-				<EmptyPage
-					title="No bots yet"
-					page="min"
-					actions={newBot.start && <Button onClick={newBot.start}>New bot</Button>}
+				<Page
+					title={title}
+					place={{ kind: "homeChild" }}
+					empty={{
+						title,
+						icon: <BotIcon />,
+						description: bot
+							? "Try again or choose a different bot."
+							: newBot.start
+								? "Create a bot to start a direct chat, or open a project."
+								: "Open a project or ask a workspace member to share a bot with you.",
+						actions: (
+							<>
+								{bot ? (
+									<Button disabled={opening.retrying} onClick={opening.retry}>
+										{opening.retrying ? "Trying again…" : "Try again"}
+									</Button>
+								) : (
+									newBot.start && <Button onClick={newBot.start}>New bot</Button>
+								)}
+								<Link
+									{...(bot ? botsLink() : projectsLink())}
+									className={buttonVariants({ variant: "secondary" })}
+								>
+									{bot ? "Browse bots" : "Browse projects"}
+								</Link>
+							</>
+						),
+					}}
 				>
-					Make a bot to start a chat with it.
-				</EmptyPage>
-				{newBot.dialog}
+					{newBot.dialog}
+				</Page>
 			</Panes>
 		);
 	}
+	if (opening.pending) return <Splash />;
 	return (
 		<Panes>
 			<NewChatPage
