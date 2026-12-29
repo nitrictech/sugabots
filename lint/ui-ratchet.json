@@ -185,9 +185,6 @@
 		"import MemberAvatar from @/screens/member-avatar.tsx": 1,
 		"import useRender from @base-ui/react/use-render": 1
 	},
-	"packages/web/src/shell/NotificationsPrompt.tsx": {
-		"import CloseButton from @/ui/patterns/close-button.tsx": 1
-	},
 	"packages/web/src/shell/SearchDialog.tsx": {
 		"Alert": 2,
 		"DialogContent": 5,
