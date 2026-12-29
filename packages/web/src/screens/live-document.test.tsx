@@ -10,6 +10,7 @@ import {
 	type OpenedFile,
 	type StreamEvent,
 	streamEvent,
+	type WorkspaceModelsResponse,
 	type WrittenFile,
 } from "@sugabots/contracts";
 import { fileImageAddress, fileImageIds, NotFound } from "@sugabots/contracts/http";
@@ -52,6 +53,7 @@ import {
 	expect,
 	it,
 	type MockInstance,
+	onTestFinished,
 	vi,
 } from "vitest";
 import { WebSocket as NodeWebSocket } from "ws";
@@ -67,6 +69,7 @@ import {
 	storyChatFor,
 	storyMember,
 	storyMessage,
+	storyModel,
 	storyWorkspace,
 } from "@/story-app.test-support.tsx";
 import { ToastProvider } from "@/ui/primitives/toast.tsx";
@@ -128,8 +131,19 @@ const DECK_OPENED_AS_DOCUMENT_ID = "0199a3a0-0000-7000-8000-0000000000d2";
 
 /** The chat a file was made in, and the automation's feed a run's file is asked about in. */
 const PLANNER_ID = "0199a3a0-0000-7000-8000-0000000001b1";
-const plannerIdentity = {
+/** Growth Desk as an editor is given it, with nothing holding a message to it back. */
+const askedGrowthDesk = {
 	...growthDesk,
+	repliesIn: () => ({
+		repliers: [],
+		model: undefined,
+		held: false,
+		loading: undefined,
+		hint: undefined,
+	}),
+} satisfies Partial<AskedBot>;
+const plannerIdentity = {
+	...askedGrowthDesk,
 	isCreator: true,
 	id: PLANNER_ID,
 	name: "Planner",
@@ -726,11 +740,18 @@ describe("the live document stage", () => {
 	};
 
 	beforeEach(() => {
-		vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([]));
+		vi.spyOn(client.api.workspaces, "list").mockReturnValue(Effect.succeed([storyWorkspace]));
+		serveModels([storyModel]);
 		vi.spyOn(client.api.chats, "get").mockReturnValue(Effect.succeed(chatDetails()));
 		// The stage follows the file's chat while the file is open, with the chat shown or not.
 		vi.spyOn(client.events, "chat").mockReturnValue(chatEvents().stream);
 	});
+
+	function serveModels(models: readonly { modelId: string; directChatsOnly?: true }[]) {
+		vi.spyOn(client.api.modelProviders, "listEnabledModels").mockReturnValue(
+			Effect.succeed({ models, defaultModel: null } as WorkspaceModelsResponse),
+		);
+	}
 
 	function projectChat(id: string): ChatDetails["chat"] {
 		return { ...storyChatFor(growthDesk), id, rootChatId: id, working: false };
@@ -738,7 +759,7 @@ describe("the live document stage", () => {
 
 	function withProjectChats(...chats: ReturnType<typeof storyChatFor>[]) {
 		const queries = new QueryClient();
-		queries.setQueryData(projectChatsKey(undefined, growthDesk.defaultProjectId), {
+		queries.setQueryData(projectChatsKey(storyWorkspace.id, growthDesk.defaultProjectId), {
 			chats: chats.map((chat) => listedChat(chat)),
 			automations: [],
 			runs: [],
@@ -1183,6 +1204,11 @@ describe("the live document stage", () => {
 			],
 			answers: accountManager,
 		},
+		{
+			creator: "has an unavailable model",
+			bots: [{ ...growthDesk, model: "retired-model" }, accountManager],
+			answers: accountManager,
+		},
 	])(
 		"names the answering bot and sends edits to the run's chat when the creator $creator",
 		async ({ bots, answers }) => {
@@ -1219,24 +1245,131 @@ describe("the live document stage", () => {
 		},
 	);
 
-	it("keeps an inline edit unsent when neither the creator nor the default has a model", async () => {
-		vi.spyOn(client.api.projects, "listBots").mockReturnValue(
-			Effect.succeed([
-				{ ...growthDesk, model: null },
-				{ ...accountManager, model: null },
-			]),
-		);
-		const send = vi.spyOn(client.api.files, "requestEdit");
-		openStage("0199a3a0-0000-7000-8000-0000000007e2", {
-			owner: { project: { ...revenue, leadBotId: accountManager.id } },
-		});
-		await screen.findByText("Ship on Friday.");
+	it("keeps an inline edit unsent until the creator or the default bot can reply", async () => {
+		// Only the check for models: the editor's menus and live syncing rely on the other timers.
+		vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setInterval", "clearInterval"] });
+		onTestFinished(() => void vi.useRealTimers());
+		const serveBots = (defaultBotModel: string) =>
+			vi.spyOn(client.api.projects, "listBots").mockReturnValue(
+				Effect.succeed([
+					{ ...growthDesk, model: null },
+					{ ...accountManager, model: defaultBotModel },
+				]),
+			);
+		serveBots("retired-model");
+		const send = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: CHAT_ID } as Message));
+		const openPlan = async () => {
+			const stage = openStage("0199a3a0-0000-7000-8000-0000000007e2", {
+				owner: { project: { ...revenue, leadBotId: accountManager.id } },
+			});
+			await screen.findByText("Ship on Friday.");
+			return stage;
+		};
+		const stage = await openPlan();
+		const instruction = "Move it to Monday";
 		const field = await openRequest("Friday", growthDesk);
-		fireEvent.change(field, { target: { value: "Move it to Monday" } });
-		expect(screen.getByText(`${growthDesk.name} has no model yet.`)).toBeDefined();
+		fireEvent.change(field, { target: { value: instruction } });
+		await screen.findByRole("textbox", {
+			description: `${growthDesk.name} has no model yet. Choose a model.`,
+		});
 		expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
 		fireEvent.keyDown(field, { key: "Enter" });
 		expect(send).not.toHaveBeenCalled();
+
+		fireEvent.pointerDown(document.body);
+		expect(field.isConnected).toBe(false);
+		expect(await openRequest("Ship", growthDesk)).toHaveProperty("value", instruction);
+
+		// As following the reason's link to the bot's settings does.
+		stage.unmount();
+		await openPlan();
+		expect(await openRequest("Ship", growthDesk)).toHaveProperty("value", instruction);
+
+		// An Admin moves the bots on a model they turned off to another.
+		serveBots("new-model");
+		serveModels([{ modelId: "new-model" }]);
+		await vi.advanceTimersByTimeAsync(30_000);
+		const sendable = await screen.findByRole("textbox", {
+			name: `What ${accountManager.name} should change`,
+			description: "",
+		});
+		const rewritten = "Move it to Tuesday";
+		fireEvent.change(sendable, { target: { value: "" } });
+		fireEvent.change(sendable, { target: { value: rewritten } });
+		fireEvent.pointerDown(document.body);
+		expect(await openRequest("Friday", accountManager)).toHaveProperty("value", rewritten);
+		fireEvent.click(screen.getByRole("button", { name: "Send" }));
+		await waitFor(() =>
+			expect(send.mock.calls[0]?.[0].payload).toMatchObject({
+				botId: accountManager.id,
+				instruction: rewritten,
+			}),
+		);
+	});
+
+	it("sends a kept edit to the chat it shows when the one the member chose was resolved meanwhile", async () => {
+		const chat = storyChatFor(growthDesk);
+		const launch = { ...chat, id: CHAT_ID, title: "Launch" };
+		const release = { ...chat, id: FEED_ID, title: "Release" };
+		const send = vi
+			.spyOn(client.api.files, "requestEdit")
+			.mockReturnValue(Effect.succeed({ id: "edit-request", chatId: CHAT_ID } as Message));
+		const openPlan = async (
+			bot: typeof growthDesk,
+			...chats: Parameters<typeof withProjectChats>
+		) => {
+			const stage = openStage("0199a3a0-0000-7000-8000-0000000007e4", {
+				owner: { bot },
+				chatId: null,
+				lastEditChatId: CHAT_ID,
+				queries: withProjectChats(...chats),
+			});
+			await screen.findByText("Ship on Friday.");
+			return stage;
+		};
+		const stage = await openPlan({ ...growthDesk, model: null }, launch, release);
+		const field = await openRequest("Friday", growthDesk);
+		fireEvent.change(screen.getByRole("combobox", { name: "Post in" }), {
+			target: { value: FEED_ID },
+		});
+		fireEvent.change(field, { target: { value: "Move it to Monday" } });
+		stage.unmount();
+
+		await openPlan(growthDesk, launch, { ...release, resolvedAt: at });
+		const again = await openRequest("Friday", growthDesk);
+		expect(again).toHaveProperty("value", "Move it to Monday");
+		expect(screen.getByRole("option", { name: "Launch", selected: true })).toBeDefined();
+		fireEvent.keyDown(again, { key: "Enter" });
+		await waitFor(() => expect(send.mock.calls[0]?.[0].payload.chatId).toBe(CHAT_ID));
+	});
+
+	it("holds a message to a run's chat while the bot's model only works in direct chats, but not to a new chat", async () => {
+		const bot = { ...growthDesk, model: "subscription-model" };
+		serveModels([{ modelId: bot.model, directChatsOnly: true }]);
+		vi.mocked(client.api.chats.get).mockReturnValue(
+			Effect.succeed(chatDetails({ chat: { kind: "run" } })),
+		);
+		vi.spyOn(client.api.events, "reportTyping").mockReturnValue(Effect.void);
+		openStage("0199a3a0-0000-7000-8000-0000000007e3", {
+			owner: { bot },
+			chatId: null,
+			lastEditChatId: CHAT_ID,
+		});
+		fireEvent.click(await screen.findByRole("button", { name: "Chat" }));
+		const composer = await screen.findByRole("textbox", {
+			description: `${bot.name}'s model only works in direct chats. Ask a workspace Admin to enable a model for projects and automations.`,
+		});
+		composer.textContent = "Shorten the introduction";
+		fireEvent.input(composer);
+		const submit = screen.getByRole("button", { name: "Send message" });
+		expect(submit).toHaveProperty("disabled", true);
+
+		fireEvent.click(screen.getByRole("button", { name: "Launch, switch chat" }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "New chat" }));
+		await waitFor(() => expect(submit).toHaveProperty("disabled", false));
+		expect(composer.textContent).toBe("Shorten the introduction");
 	});
 
 	it("leaves the chat it is open beside as that chat, and asks for edits from selected text there", async () => {
@@ -1687,7 +1820,7 @@ describe("the live document stage", () => {
 
 		it("keeps a chat chosen after the first request failed when that request is retried", async () => {
 			const queries = new QueryClient();
-			queries.setQueryData(projectChatsKey(undefined, growthDesk.defaultProjectId), {
+			queries.setQueryData(projectChatsKey(storyWorkspace.id, growthDesk.defaultProjectId), {
 				chats: [listedChat({ ...storyChatFor(growthDesk), id: FEED_ID, title: "Release" })],
 				automations: [],
 			});
@@ -2388,7 +2521,7 @@ describe("asking a bot for an edit from inside the document", () => {
 	it("mentions nobody when the bot that answers is the one the chat's floor picks", async () => {
 		const fileIdAsked = "0199a3a0-0000-7000-8000-0000000000a2";
 		const lead: AskedBot = {
-			...growthDesk,
+			...askedGrowthDesk,
 			chatId: CHAT_ID,
 		};
 		await editing(fileIdAsked, lead);

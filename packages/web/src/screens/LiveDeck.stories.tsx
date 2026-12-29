@@ -71,6 +71,13 @@ const askedBot: AskedBot = {
 	...growthDesk,
 	isCreator: true,
 	chatId: storyProjectChatFor(revenue).id,
+	repliesIn: () => ({
+		repliers: [],
+		model: undefined,
+		held: false,
+		loading: undefined,
+		hint: undefined,
+	}),
 };
 
 /** What the stage does with an office file's import, or with how to present: nothing, in a story. */

@@ -1,12 +1,20 @@
-import type { Bot, ListedChat, PlacedChat, WrittenFile } from "@sugabots/contracts";
+import {
+	type Bot,
+	botParticipantOf,
+	type ListedChat,
+	type PlacedChat,
+	type WrittenFile,
+} from "@sugabots/contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useFileChatDraft } from "@/lib/chat-draft.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { useProjectChats } from "@/lib/chats.ts";
 import { fileKey } from "@/lib/files.ts";
+import { modelProblem } from "@/lib/owner-pages.ts";
 import { ownerName, type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
-import { useChatBots } from "./chat-recipients.ts";
+import { isDirectChat, useChatBots } from "./chat-recipients.ts";
+import { composerReplies } from "./composer-replies.tsx";
 import type { FileChatPoint } from "./file-requests.ts";
 import type { Typer } from "./TypingIndicator.tsx";
 
@@ -15,6 +23,8 @@ export type AskedBot = Bot & {
 	/** Only the creator is mentioned in the request. Both destinations use the bot ID. */
 	isCreator?: boolean;
 	chatId: string | null;
+	/** What a composer shows for a message to it in that chat, or in a new one while null. */
+	repliesIn: (chatId: string | null) => ReturnType<typeof composerReplies>;
 	chats?: readonly ListedChat[];
 	projectName?: string;
 	onPosted?: (chatId: string) => void;
@@ -51,8 +61,8 @@ export type FileEditorAccess = "opening" | "view" | "edit" | "closed";
 export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: FileChatPlace) {
 	const projectId = resourceProjectId(owner);
 	const besideChatId = besideChat?.projectId === projectId ? besideChat.id : undefined;
-	const { lead: defaultBot, records } = useChatBots(owner);
-	const { data: origin } = useQuery(chatQuery(file.chatId ?? undefined));
+	const chatBots = useChatBots(owner);
+	const { lead: defaultBot, records } = chatBots;
 	const projectChats = useProjectChats(file.chatId === null ? projectId : undefined);
 	const chats = projectChats.data?.chats;
 	// A run's chat is absent from the project's list. It stays the default until the member picks another.
@@ -64,6 +74,8 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 		file.id,
 		file.chatId ?? besideChatId ?? (lastEditChatResolved ? null : file.lastEditChatId) ?? null,
 	);
+	const destinationId = file.chatId ?? fileDraft.chatId;
+	const { data: destination } = useQuery(chatQuery(destinationId ?? undefined));
 	const [compactChatOpen, setCompactChatOpen] = useState(false);
 	const [pointShown, setPointShown] = useState<string>();
 	if (chatPoint && chatPoint.messageId !== pointShown) {
@@ -89,8 +101,12 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 		(besideChatId !== undefined &&
 			(file.chatId === null ||
 				file.chatId === besideChatId ||
-				origin?.chat.rootChatId === besideChatId));
-	function recipient(): AskedBot | undefined {
+				destination?.chat.rootChatId === besideChatId));
+	function directChatIn(chatId: string | null) {
+		// Any other chat a member can choose is new or from the project's list, which has no automation feeds or runs.
+		return isDirectChat(owner, chatId === destinationId ? destination?.chat.kind : undefined);
+	}
+	function recipient(): Omit<AskedBot, "repliesIn"> | undefined {
 		if (!canRequestHere) return;
 		if (file.chatId === null) {
 			return (
@@ -102,18 +118,28 @@ export function useFileChat({ file, owner, memberId, besideChat, chatPoint }: Fi
 				}
 			);
 		}
-		if (!origin || origin.chat.rootChatId === null || !records) return;
+		if (!destination || destination.chat.rootChatId === null || !records) return;
 		const { createdBy, chatId } = file;
 		const creator =
 			createdBy &&
 			"botId" in createdBy &&
 			records.find((bot) => bot.id === createdBy.botId && !bot.deleted);
-		if (creator && (creator.model !== null || !defaultBot || defaultBot.model === null)) {
+		const canReply = (bot: Bot) =>
+			!modelProblem(bot, chatBots.models.data?.models, { directChat: directChatIn(chatId) });
+		if (creator && (!defaultBot || canReply(creator) || !canReply(defaultBot))) {
 			return { ...creator, chatId, isCreator: true };
 		}
 		return defaultBot && { ...defaultBot, chatId };
 	}
-	const bot = recipient();
+	const answering = recipient();
+	const bot: AskedBot | undefined = answering && {
+		...answering,
+		repliesIn: (chatId) =>
+			composerReplies(
+				{ kind: "bots", bots: [botParticipantOf(answering)] },
+				{ ...chatBots, directChat: directChatIn(chatId) },
+			),
+	};
 	return {
 		file,
 		owner,

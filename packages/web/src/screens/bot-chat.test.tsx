@@ -479,14 +479,15 @@ describe("a bot's chat", () => {
 		});
 	});
 
-	it("lets a held message go once the bot's model is back, though no event says so", async () => {
+	it("lets a held message go once an Admin turns on a model and the bot is given it, though no event says so", async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true });
 		onTestFinished(() => void vi.useRealTimers());
-		serveLinearWith({ model: "new-model" });
+		serveLinearWith({ model: null });
 		serveModels([]);
 		mount(chatPage);
 		await screen.findByRole("note");
 
+		serveLinearWith({ model: "new-model" });
 		serveModels([{ modelId: "new-model" }]);
 		await vi.advanceTimersByTimeAsync(30_000);
 

@@ -36,6 +36,7 @@ import {
 } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { compareRelativePositions, type RelativePosition } from "yjs";
+import { type EditRequestDraft, useEditRequestDraft } from "@/lib/chat-draft.ts";
 import { LAYOUT_NAMES } from "@/lib/deck.ts";
 import { SuggestionAuthor } from "@/lib/suggestion-author.ts";
 import type { DesignChanges, PendingSuggestion } from "@/lib/suggestions.ts";
@@ -109,11 +110,6 @@ export interface Asked extends AskedAbout {
 	instruction: string;
 }
 
-interface EditRequestDraft {
-	instruction: string;
-	chosenChat: string | null | undefined;
-}
-
 /** The box open for an instruction: what it is about, and where on the page it sits. */
 export interface Asking {
 	at: { top: number; left: number };
@@ -169,7 +165,7 @@ export function EditorOverlays({
 	const fullScreen = useContext(StageFullScreen);
 	const fileId = provider.configuration.name;
 	const submissions = useEditSubmissions(fileId, memberId, bot?.onPosted);
-	const [draftForReselection, setDraftForReselection] = useState<EditRequestDraft>();
+	const [unsent, setUnsent] = useEditRequestDraft(memberId, fileId);
 	useEffect(() => {
 		if (asking) return;
 		editor.view.dispatch(editor.state.tr.setMeta(editTarget, null));
@@ -210,8 +206,7 @@ export function EditorOverlays({
 			line.left - pageArea.left,
 		);
 	}
-	function stopAsking(draft?: EditRequestDraft) {
-		setDraftForReselection(draft);
+	function stopAsking() {
 		editor.view.dispatch(editor.state.tr.setMeta(editTarget, null));
 		onAskingChange(undefined);
 	}
@@ -222,6 +217,7 @@ export function EditorOverlays({
 		const message = editRequestMessage({ id: fileId, title }, bot, { ...about, instruction });
 		if (!message) return "Shorten your selection or instruction and try again.";
 		void submissions.send({ chatId, botId: bot.id, retryKey: uuidv4(), message, instruction });
+		setUnsent(undefined);
 		stopAsking();
 		return undefined;
 	}
@@ -248,19 +244,20 @@ export function EditorOverlays({
 			)}
 			{editable && asking && bot && (
 				<AskBox
+					page={page}
 					startingChat={submissions.startingChat}
-					draft={draftForReselection}
+					draft={unsent}
+					onUnsentChange={setUnsent}
 					at={asking.at}
 					bot={bot}
 					writing={"line" in asking.target}
 					onAsk={(chatId, instruction) => ask(bot, chatId, instruction)}
 					onCancel={() => {
+						setUnsent(undefined);
 						stopAsking();
 						editor.commands.focus();
 					}}
-					onClickAway={(target, draft) =>
-						stopAsking(editor.view.dom.contains(target) ? draft : undefined)
-					}
+					onClickAway={stopAsking}
 				/>
 			)}
 			{(!bot?.chatOpen || fullScreen) && (
@@ -874,34 +871,49 @@ function FileChatDestination({
  * back into the document as a suggestion.
  */
 function AskBox({
+	page,
 	startingChat,
 	draft,
 	at,
 	bot,
 	writing,
+	onUnsentChange,
 	onAsk,
 	onCancel,
 	onClickAway,
 }: {
+	page: RefObject<HTMLDivElement | null>;
 	startingChat: boolean;
 	draft: EditRequestDraft | undefined;
 	at: { top: number; left: number };
 	bot: AskedBot;
 	/** Asked from an empty line, for something to be written there, and not about selected text. */
 	writing: boolean;
+	/** What the member wrote, once something has kept it from being sent. */
+	onUnsentChange: (unsent: EditRequestDraft | undefined) => void;
 	onAsk: (chatId: string | null, instruction: string) => string | undefined;
 	/** The member pressed Escape in the box, and goes back to the text. */
 	onCancel: () => void;
 	/** The member pressed somewhere else, which is where they are now. */
-	onClickAway: (target: Element, retry: EditRequestDraft | undefined) => void;
+	onClickAway: () => void;
 }) {
 	const [instruction, setInstruction] = useState(draft?.instruction ?? "");
 	const [notSent, setNotSent] = useState<string>();
 	const [chosenChat, selectChat] = useState(draft?.chosenChat);
-	const chatId = chosenChat === undefined ? bot.chatId : chosenChat;
-	const unsendable =
-		bot.model === null || instruction.trim() === "" || (chatId === null && startingChat);
-	const feedback = bot.model === null ? `${bot.name} has no model yet.` : notSent;
+	// A chat resolved since the member chose it is no longer offered, as if they had not chosen.
+	const chosenIsGone = !!chosenChat && bot.chats?.every(({ chat }) => chat.id !== chosenChat);
+	const chatId = chosenChat === undefined || chosenIsGone ? bot.chatId : chosenChat;
+	const { held, loading } = bot.repliesIn(chatId);
+	const heldBack = !!(held || loading);
+	const unsendable = heldBack || instruction.trim() === "" || (chatId === null && startingChat);
+	const feedback =
+		held ||
+		(loading && (
+			<Text size="xs" tone="muted">
+				{loading}
+			</Text>
+		)) ||
+		(notSent && <FieldError>{notSent}</FieldError>);
 	const sendLabel = chatId === null ? "Start chat and send" : "Send";
 	const newChatProject = chatId === null && bot.projectName;
 	const hintId = useId();
@@ -917,17 +929,24 @@ function AskBox({
 			form.scrollIntoView({ block: "nearest", inline: "nearest" });
 		});
 		resized.observe(form);
+		// A phone's keyboard opens after the box does, and leaves the page less room for it.
+		if (page.current) resized.observe(page.current);
 		return () => resized.disconnect();
-	}, []);
+	}, [page]);
 	useEffect(() => {
 		const pressed = (event: PointerEvent) => {
 			if (event.target instanceof Element && !box.current?.contains(event.target)) {
-				onClickAway(event.target, notSent ? { instruction, chosenChat } : undefined);
+				onClickAway();
 			}
 		};
 		document.addEventListener("pointerdown", pressed);
 		return () => document.removeEventListener("pointerdown", pressed);
-	}, [onClickAway, notSent, instruction, chosenChat]);
+	}, [onClickAway]);
+	// Once kept, it stays kept until it is sent or the member presses Escape.
+	const keepsUnsent = draft !== undefined || !!notSent || (heldBack && instruction !== "");
+	useEffect(() => {
+		onUnsentChange(keepsUnsent ? { instruction, chosenChat } : undefined);
+	}, [onUnsentChange, keepsUnsent, instruction, chosenChat]);
 	function send() {
 		if (!unsendable) setNotSent(onAsk(chatId, instruction.trim()));
 	}
@@ -981,7 +1000,10 @@ function AskBox({
 								}
 							}}
 						/>
-						<FieldError id={feedbackId}>{feedback}</FieldError>
+						{/* Always here, as a live region added along with its words may not be read out. Empty, it takes no gap. */}
+						<div id={feedbackId} aria-live="polite" aria-atomic="true" className="empty:-mt-3">
+							{feedback}
+						</div>
 						<Row gap={2} className="shrink-0">
 							<BotAvatar {...bot} size={20} className="shrink-0" />
 							<Text size="sm" weight="medium" className="min-w-0 flex-1 truncate">
