@@ -117,7 +117,7 @@ function NewChat({
 	// A second handle can need an access decision even when a named bot already has the floor.
 	const needsMembers =
 		!membersQuery.data &&
-		(project || floor.kind === "lead") &&
+		(floor.kind === "lead" || (project && membersQuery.isPending)) &&
 		mentionedHandles(draft).some(
 			(handle) =>
 				!isReservedGroupHandle(handle) && !projectBots.some((bot) => bot.handle === handle),
