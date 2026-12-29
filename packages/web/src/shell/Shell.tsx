@@ -24,6 +24,7 @@ import { PageTitle, WorkspaceTitle } from "@/shell/PageTitle.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
 import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
 import { useSidebarOverPage } from "@/shell/sidebar-over-page.ts";
+import { You } from "@/shell/You.tsx";
 import { keepFocusedFieldInView } from "@/ui/primitives/phone-fields.ts";
 import {
 	ResizableHandle,
@@ -61,10 +62,14 @@ export function Shell() {
 	const settingsOverColumn = settings !== undefined && phone;
 	const settingsPage = settings && (
 		<WorkspaceTitle value={title}>
-			<SettingsLayout
-				page={settings}
-				dialog={phone ? undefined : { container: settingsContainer, finalFocus }}
-			/>
+			{phone && settings.kind === "sections" ? (
+				<You overPage />
+			) : (
+				<SettingsLayout
+					page={settings}
+					dialog={phone ? undefined : { container: settingsContainer, finalFocus }}
+				/>
+			)}
 		</WorkspaceTitle>
 	);
 	return (
@@ -111,7 +116,9 @@ export function Shell() {
 										</Suspense>
 									</WorkspaceTitle>
 								</div>
-								{settingsOverColumn && settingsPage}
+								{settingsOverColumn && (
+									<Surface className="absolute inset-0 z-10 flex">{settingsPage}</Surface>
+								)}
 							</div>
 							<MobileTabBar />
 						</div>

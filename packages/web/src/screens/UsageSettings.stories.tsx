@@ -290,6 +290,7 @@ export const NoUsage = meta.story({
 
 /** At the same instant, the current month is September in New York and October in Sydney. */
 export const ReportTimeZone = meta.story({
+	tags: ["ai-generated"],
 	args: { now: new Date("2026-09-30T20:00:00Z") },
 	beforeEach({ msw }) {
 		msw.use(
@@ -304,20 +305,23 @@ export const ReportTimeZone = meta.story({
 		);
 	},
 	play: async ({ canvas, userEvent }) => {
-		const choose = async (query: string, zone: string) => {
+		const filterZones = async (query: string) => {
 			await userEvent.click(
 				await canvas.findByRole("combobox", { name: /Change report time zone/ }),
 			);
-			const search = await screen.findByRole("combobox", { name: "Search time zones" });
-			await userEvent.type(search, query);
-			await userEvent.click(await screen.findByRole("option", { name: zone }));
-			// While the picker closes, its search field is still present but ignores clicks.
-			await waitFor(() => expect(search).not.toBeInTheDocument());
+			const input = await screen.findByRole("combobox", { name: "Search time zones" });
+			await waitFor(() => expect(input).toHaveFocus());
+			await userEvent.keyboard(query);
+			return input;
 		};
 		await userEvent.click(await canvas.findByRole("tab", { name: "Day" }));
-		await choose("new york", "America/New_York");
+		const search = await filterZones("new york");
+		await userEvent.click(await screen.findByRole("option", { name: "America/New_York" }));
+		// While the picker closes, its search field is still present but ignores clicks.
+		await waitFor(() => expect(search).not.toBeInTheDocument());
 		await expect(await canvas.findByText("$94.20")).toBeVisible();
-		await choose("sydney", "Australia/Sydney");
+		await filterZones("sydney");
+		await userEvent.keyboard("{Enter}");
 		await expect(await canvas.findByText("No model requests in October 2026.")).toBeVisible();
 		await expect(canvas.getByRole("tabpanel", { name: "Day" })).toBeVisible();
 		await userEvent.click(canvas.getByRole("button", { name: "Previous month" }));

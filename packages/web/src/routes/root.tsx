@@ -1,7 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, type ParsedLocation, redirect } from "@tanstack/react-router";
+import {
+	createRootRouteWithContext,
+	Link,
+	type ParsedLocation,
+	redirect,
+} from "@tanstack/react-router";
 import type { Session } from "@/lib/session.ts";
 import { EmptyPage } from "@/shell/Page.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
@@ -17,13 +23,28 @@ export interface RouterContext {
 
 export const rootRoute = createRootRouteWithContext<RouterContext>()({
 	notFoundComponent: () => (
-		<Surface variant="muted" className="grid h-full place-items-center">
-			<EmptyPage title="Page not found">
-				The link may be old, or the workspace may have moved on.
-			</EmptyPage>
-		</Surface>
+		<MissingPage title="Page not found">This link may be out of date.</MissingPage>
 	),
 });
+
+/** An unrecognized address has no workspace navigation. The index opens a workspace the member can use. */
+export function MissingPage({ title, children }: { title: string; children: string }) {
+	return (
+		<Surface as="main" variant="muted" className="flex min-h-full flex-col">
+			<EmptyPage
+				page="directory"
+				title={title}
+				actions={
+					<Link to="/" className={buttonVariants({ size: "lg", className: "max-md:min-h-11" })}>
+						Go to Home
+					</Link>
+				}
+			>
+				{children}
+			</EmptyPage>
+		</Surface>
+	);
+}
 
 /**
  * Signed out means the sign-in page. `undefined` cannot reach here: `main.tsx`

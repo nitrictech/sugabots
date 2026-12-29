@@ -121,10 +121,10 @@ export function Page({
 		<section
 			aria-label={label ?? header.title}
 			hidden={hidden}
-			className="flex min-h-0 min-w-0 flex-1 flex-col"
+			className="tab-bar-clearance flex min-h-0 min-w-0 flex-1 flex-col"
 		>
 			{!hidden && <PageHeader {...header} />}
-			<div className="tab-bar-clearance min-h-0 flex-1 overflow-y-auto md:scroll-gutter-centered">
+			<div className="min-h-0 flex-1 overflow-y-auto md:scroll-gutter-centered">
 				{loadingLabel && (
 					<Text
 						as="div"
@@ -133,16 +133,13 @@ export function Page({
 						aria-label={loadingLabel}
 						size="xs"
 						tone="muted"
-						className="grid min-h-above-tab-bar place-items-center"
+						className="grid min-h-full place-items-center"
 					>
 						{loadingLabel}…
 					</Text>
 				)}
 				{/* Keep the lists mounted so their requests can finish in parallel. */}
-				<div
-					hidden={loading}
-					className="mx-auto flex min-h-above-tab-bar w-full max-w-3xl flex-col pt-6"
-				>
+				<div hidden={loading} className="mx-auto flex min-h-full w-full max-w-3xl flex-col pt-6">
 					{!empty && (
 						<div className="px-4">
 							<Heading level={1} variant="page" className="wrap-anywhere">

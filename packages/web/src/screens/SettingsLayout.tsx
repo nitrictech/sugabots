@@ -93,7 +93,6 @@ export function SettingsLayout({
 	const popup = useRef<HTMLDivElement>(null);
 	const standing = useWorkspaceStanding();
 	const index = page.kind === "sections";
-	if (index && !dialog) return <Navigate from="/$workspace" to="./you" replace />;
 	const section = workspaceSettingSection(sectionOf(page));
 	if (section && "needs" in section) {
 		if (standing.isPending) return null;
@@ -134,7 +133,7 @@ export function SettingsLayout({
 				 */}
 				<div
 					data-scroll-restoration-id="settings"
-					className="tab-bar-clearance relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered lg:px-6"
+					className="max-md:mb-(--tab-bar-space) relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered lg:px-6"
 				>
 					{/*
 					 * A page that fails to load fails inside the dialog, which still
@@ -153,8 +152,7 @@ export function SettingsLayout({
 			</section>
 		</div>
 	);
-	// The shell's column holds the page beneath, so this covers it there, and the tabs stay over it.
-	if (!dialog) return <div className="absolute inset-0 z-10 flex bg-background">{frame}</div>;
+	if (!dialog) return frame;
 	return (
 		<Dialog
 			open
@@ -177,7 +175,8 @@ export function SettingsLayout({
 	);
 }
 
-function SettingsClose({ close }: { close: () => void }) {
+/** Return to the page beneath settings, including its place in history. */
+export function SettingsClose({ close }: { close: () => void }) {
 	const to = (
 		<Link
 			{...closeSettingsLink()}
@@ -234,7 +233,7 @@ function parentSection(
 function phoneParentPage(page: SettingsLocation): BackTarget {
 	// Opened from a row on your account.
 	if (page.kind === "section" && page.section === "notifications") {
-		return { label: "You", render: <Link {...settingsSectionLink("account")} /> };
+		return { label: "Back to your settings", render: <Link {...settingsSectionLink("account")} /> };
 	}
 	return parentSection(page) ?? { label: "Back", render: <Link {...closeSettingsLink()} /> };
 }

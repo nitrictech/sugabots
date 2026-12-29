@@ -20,7 +20,7 @@ import { Splash } from "@/shell/Splash.tsx";
 import { You } from "@/shell/You.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import { NewChatPage, preloadChatScreensForWideLayout } from "./chat.tsx";
-import { requireSignedIn, rootRoute } from "./root.tsx";
+import { MissingPage, requireSignedIn, rootRoute } from "./root.tsx";
 
 export const indexRoute = createRoute({
 	getParentRoute: () => rootRoute,
@@ -178,9 +178,9 @@ function ShellRoute() {
 		return workspaces.data?.length === 0 ? (
 			<Navigate to="/workspace-setup" replace />
 		) : (
-			<EmptyPage title="Workspace not found">
+			<MissingPage title="Workspace not found">
 				It may have been deleted, or you're not a member of it.
-			</EmptyPage>
+			</MissingPage>
 		);
 	}
 	if (workspace.workspace.setUpAt === null) {

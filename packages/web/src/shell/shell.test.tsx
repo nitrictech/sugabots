@@ -3102,7 +3102,9 @@ describe("settings on a phone", () => {
 		mount("/suga/settings/notifications");
 		const notifications = await screen.findByRole("region", { name: "Settings" });
 		expect(
-			(await within(notifications).findByRole("link", { name: "You" })).getAttribute("href"),
+			(
+				await within(notifications).findByRole("link", { name: "Back to your settings" })
+			).getAttribute("href"),
 		).toBe("/suga/you?settings=account");
 	});
 

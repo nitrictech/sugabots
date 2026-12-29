@@ -124,6 +124,7 @@ function ReportTimeZone({
 	return (
 		<Combobox
 			items={zones}
+			autoHighlight
 			value={timeZone}
 			filter={(zone, query) =>
 				zone.toLowerCase().includes(query.trim().toLowerCase().replaceAll(" ", "_"))

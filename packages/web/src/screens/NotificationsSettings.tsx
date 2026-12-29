@@ -5,6 +5,7 @@ import type {
 } from "@sugabots/contracts";
 import { useId } from "react";
 import { failureMessage } from "@/lib/failure.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
 	DEFAULT_QUIET_HOURS,
 	NOTIFICATION_LEVEL_LABELS,
@@ -280,11 +281,16 @@ function TimeInput({
 /** A level for each project, in place of the member's own. */
 function ProjectLevels({ settings }: { settings: NotificationSettings }) {
 	const { data: projects } = useProjects();
+	const hasPointerSidebar = useMediaQuery(`${SIDE_BY_SIDE} and (hover: hover)`);
 	if (!projects || projects.length === 0) return null;
 	return (
 		<SettingsGroup
 			label="Projects"
-			note="A project or bot set to Default follows what you chose above. Right-click a project or a bot in the sidebar to change it there."
+			note={
+				hasPointerSidebar
+					? "Default uses your choices above. You can also right-click a project or bot in the sidebar to change its notifications."
+					: "Projects set to Default use your choices above."
+			}
 		>
 			{projects.map((project) => (
 				<NotificationLevelRow

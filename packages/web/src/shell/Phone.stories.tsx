@@ -160,7 +160,7 @@ const plan: ListedWrittenFile = {
 	updatedAt: "2026-09-29T07:00:00.000Z",
 };
 
-/** A file opened from the project's Files takes the whole screen. */
+/** A file opened from the project's Files stays in place under phone settings. */
 export const OpenFile = meta.story({
 	beforeEach({ msw }) {
 		msw.use(
@@ -181,12 +181,21 @@ export const OpenFile = meta.story({
 	render: () => (
 		<StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/files/${plan.id}`} />
 	),
-	play: async ({ canvas }) => {
+	play: async ({ canvas, userEvent }) => {
 		const paragraph = await canvas.findByText("Book 40 discovery calls with mid-market accounts.");
 		const file = canvas.getByRole("region", { name: plan.title });
 		await expect(file).toContainElement(paragraph);
 		await expect(paragraph).toBeVisible();
 		await expect(file.getBoundingClientRect().width).toBeGreaterThan(300);
+		const tabs = within(canvas.getByRole("navigation", { name: "Tabs" }));
+		await userEvent.click(tabs.getByRole("link", { name: "You" }));
+		const settings = await canvas.findByRole("region", { name: "Settings" });
+		await expect(canvas.queryByRole("region", { name: plan.title })).toBeNull();
+		await userEvent.click(within(settings).getByRole("link", { name: "Close settings" }));
+		await waitFor(() => expect(paragraph).toBeVisible());
+		await expect(await canvas.findByRole("region", { name: plan.title })).toContainElement(
+			paragraph,
+		);
 	},
 });
 
