@@ -9,24 +9,28 @@ const MAX_ADVERTISEMENT_BYTES = 8 * 1024 * 1024;
 /** The provider accepts whole files. Stage a large pack in parts to bound server memory. */
 const PART_BYTES = 4 * 1024 * 1024;
 
+const ANSWER = /^(0008NAK\n|0031ACK [0-9a-f]{40}\n)PACK/;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export interface Transfer<E, R> {
+	/** Commits the checkout already has with their full history. GitHub leaves them out of the pack. */
+	readonly haves: readonly string[];
 	readonly checkAccess: Effect.Effect<void, E, R>;
 	readonly write: (part: Uint8Array, first: boolean) => Effect.Effect<void, E, R>;
 }
 
 /**
- * Git smart HTTP, version 0. Request branches and tags without haves, thin
- * packs or side bands. The reply is a self-contained pack that Git can
- * clone or fetch from a bundle. The computer supplies no request data.
+ * Git smart HTTP, version 0. Request branches and tags without thin packs or
+ * side bands. The reply is a pack that Git can clone or fetch from a bundle.
+ * The computer supplies only the hashes of the commits it has.
  */
 export function fetchBundle<E, R>(
 	http: EgressHttpClient,
 	repository: string,
 	credential: GitCredential,
-	{ checkAccess, write }: Transfer<E, R>,
+	{ haves, checkAccess, write }: Transfer<E, R>,
 ) {
 	const url = `${WEB_URL}/${repository}.git`;
 	const request = (path: string, body?: string) =>
@@ -81,7 +85,7 @@ export function fetchBundle<E, R>(
 			return Effect.void;
 		});
 		const { refs, branch, wants } = yield* Effect.try({
-			try: () => advertisedRefs(concat(chunks)),
+			try: () => advertisedRefs(concat(chunks), haves),
 			catch: fetchFailed,
 		});
 		if (!refs.length)
@@ -90,7 +94,8 @@ export function fetchBundle<E, R>(
 				reason: userText`The repository has no branches or tags to fetch yet.`,
 			});
 
-		const header = encoder.encode(`# v2 git bundle\n${refs.join("\n")}\n\n`);
+		const prerequisites = haves.map((id) => `-${id}`);
+		const header = encoder.encode(`# v2 git bundle\n${[...prerequisites, ...refs].join("\n")}\n\n`);
 		const pack = yield* request("git-upload-pack", wants);
 		let first = true;
 		let pending: Uint8Array[] = [];
@@ -100,11 +105,10 @@ export function fetchBundle<E, R>(
 			pending = [];
 			length = 0;
 			if (first) {
-				// Without haves, Git starts the response with one negative acknowledgement.
-				const nak = "0008NAK\n";
-				if (decoder.decode(bytes.subarray(0, nak.length + 4)) !== `${nak}PACK`)
-					return yield* fetchFailed();
-				bytes = concat([header, bytes.subarray(nak.length)]);
+				// Git starts with one line saying whether it recognized any of the haves.
+				const [, answer] = ANSWER.exec(decoder.decode(bytes.subarray(0, 64))) ?? [];
+				if (!answer) return yield* fetchFailed();
+				bytes = concat([header, bytes.subarray(answer.length)]);
 			}
 			yield* checkAccess;
 			yield* write(bytes, first);
@@ -116,7 +120,7 @@ export function fetchBundle<E, R>(
 			return length >= PART_BYTES ? flush : Effect.void;
 		});
 		if (first || length > 0) yield* flush;
-		return { branch, url };
+		return branch;
 	});
 }
 
@@ -137,7 +141,7 @@ function fetchFailed() {
 	});
 }
 
-function advertisedRefs(bytes: Uint8Array) {
+function advertisedRefs(bytes: Uint8Array, haves: readonly string[]) {
 	const service = "001e# service=git-upload-pack\n0000";
 	if (decoder.decode(bytes.subarray(0, service.length)) !== service) throw new Error();
 	const refs = [];
@@ -158,7 +162,9 @@ function advertisedRefs(bytes: Uint8Array) {
 		refs.push(ref);
 		objects.add(match[1]);
 	}
-	// Each SHA-1 want line occupies 0x32 bytes including its four length digits.
-	const wants = `${Array.from(objects, (id) => `0032want ${id}\n`).join("")}00000009done\n`;
+	// Each line holding a SHA-1 occupies 0x32 bytes including its four length digits.
+	const lines = (kind: "want" | "have", ids: Iterable<string>) =>
+		Array.from(ids, (id) => `0032${kind} ${id}\n`).join("");
+	const wants = `${lines("want", objects)}0000${lines("have", haves)}0009done\n`;
 	return { refs, branch, wants };
 }
