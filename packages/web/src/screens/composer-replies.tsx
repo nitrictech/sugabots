@@ -18,7 +18,7 @@ export function composerReplies(
 
 	const { hint, repliers, model, withoutModel } = replies;
 	const { models } = chatBots;
-	if (repliers.length > 0 && !models.data) {
+	if (replies.needsModelList && !models.data) {
 		return waitForList("models", { pending: models.isPending, retry: () => void models.refetch() });
 	}
 	const first = repliers[0];

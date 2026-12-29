@@ -811,6 +811,18 @@ describe("a project's new chat", () => {
 		expect(screen.queryByText(/will reply here/)).toBeNull();
 	});
 
+	it("allows sending to a bot with a hidden model when the model list fails to load", async () => {
+		servePrivateBots();
+		client.api.modelProviders.listEnabledModels.mockReturnValue(
+			Effect.fail(new NotFound({ message: userText`Models not found` })),
+		);
+		mount(path);
+		writeDraft(await screen.findByLabelText(label), "Check the prices");
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Start chat" })).toHaveProperty("disabled", false),
+		);
+	});
+
 	it("enables member messages when the project has no bots", async () => {
 		client.api.projects.list.mockReturnValue(
 			Effect.succeed([{ ...project, leadBotId: null, botCount: 0 }]),

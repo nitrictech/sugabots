@@ -264,6 +264,7 @@ export function draftReplies(floor: DraftFloor, { records: roster, directChat, m
 	return {
 		repliers,
 		withoutModel,
+		needsModelList: records.some((bot) => bot.model !== undefined),
 		model: records[0]?.model ?? undefined,
 		hint: withoutModel.length === 0 ? replyHint(floor, repliers) : undefined,
 	};
