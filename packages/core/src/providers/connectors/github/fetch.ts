@@ -9,7 +9,8 @@ const MAX_ADVERTISEMENT_BYTES = 8 * 1024 * 1024;
 /** The provider accepts whole files. Stage a large pack in parts to bound server memory. */
 const PART_BYTES = 4 * 1024 * 1024;
 
-const ANSWER = /^(0008NAK\n|0031ACK [0-9a-f]{40}\n)PACK/;
+/** Git says NAK, or acknowledges some of the haves, before the pack. */
+const ANSWER = /^(0008NAK\n|(?:0031ACK [0-9a-f]{40}\n)+)PACK/;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -105,8 +106,8 @@ export function fetchBundle<E, R>(
 			pending = [];
 			length = 0;
 			if (first) {
-				// Git starts with one line saying whether it recognized any of the haves.
-				const [, answer] = ANSWER.exec(decoder.decode(bytes.subarray(0, 64))) ?? [];
+				const longestAnswer = (haves.length + 1) * 0x31 + "PACK".length;
+				const [, answer] = ANSWER.exec(decoder.decode(bytes.subarray(0, longestAnswer))) ?? [];
 				if (!answer) return yield* fetchFailed();
 				bytes = concat([header, bytes.subarray(answer.length)]);
 			}
@@ -156,9 +157,9 @@ function advertisedRefs(bytes: Uint8Array, haves: readonly string[]) {
 		const line = decoder.decode(bytes.subarray(at + 4, at + length)).replace(/\n$/, "");
 		at += length;
 		const [ref = "", capabilities] = line.split("\0");
-		const match = /^([0-9a-f]{40}) (HEAD|refs\/(?:heads|tags)\/[^\s^]+)$/.exec(ref);
+		const match = /^([0-9a-f]{40}) (HEAD|refs\/(?:heads|tags)\/[^ ^]+)$/.exec(ref);
 		if (!match?.[1]) continue;
-		if (capabilities) branch = /(?:^| )symref=HEAD:refs\/heads\/(\S+)/.exec(capabilities)?.[1];
+		if (capabilities) branch = /(?:^| )symref=HEAD:refs\/heads\/([^ ]+)/.exec(capabilities)?.[1];
 		refs.push(ref);
 		objects.add(match[1]);
 	}

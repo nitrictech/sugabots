@@ -72,6 +72,9 @@ describe.skipIf(!process.env.DATABASE_URL)("private GitHub fetches on a shared c
 		expect(git(checkout, "show", "origin/another/sub:content")).toBe("second");
 		expect(git(checkout, "show", "moving:content")).toBe("private");
 		expect(git(checkout, "rev-parse", "published")).toBe(git(source, "rev-parse", "HEAD"));
+		// Git acknowledges a branch and another on its parent separately.
+		git(source, "branch", "previous", "HEAD~1");
+		expect(await scout.fetch()).toMatchObject({ status: "fetched" });
 		git(source, "commit", "--allow-empty", "-qm", "Small change");
 		const uploaded = () =>
 			provider
