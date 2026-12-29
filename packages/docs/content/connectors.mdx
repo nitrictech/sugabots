@@ -117,7 +117,8 @@ clones a selected repository or updates its remote branches and follows new
 tags in an existing checkout. Fetching leaves local branches, existing tags
 and working files alone.
 Sugabots checks the bot's access on each fetch and keeps the GitHub
-credential outside the computer. Plain Git commands run without that sign-in.
+credential outside the computer. Plain Git commands run without that sign-in,
+so `git pull`, Git LFS files and submodules don't work for private repositories.
 
 Any bot with computer access can read copies left there. For example, if
 Scout has both permissions and Fig has only computer access, Fig can read

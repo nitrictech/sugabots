@@ -4,6 +4,7 @@ import { Effect, Schema } from "effect";
 import { blockedHostsOf, blockOn } from "../../../computers/allowed-hosts.ts";
 import { Computers } from "../../../computers/computers.ts";
 import { ConnectorCallNotMade } from "../../../providers/connectors/call-not-made.ts";
+import { WEB_URL } from "../../../providers/connectors/github/github.ts";
 import {
 	type ComputerAtPlace,
 	ComputerCallContext,
@@ -94,14 +95,29 @@ function fetchToComputer(
 				: Effect.flatMap(stagingPath, (path) => appendPart(computer, bundle, path, part));
 		// Save remote refs before talking to GitHub. A slower fetch must not
 		// replace a newer one that finished while the bundle was in transit.
+		const url = `${WEB_URL}/${repository}.git`;
 		const before = yield* git(
+			`url=${Computers.shellQuoted(url)}`,
 			'if [ -e "$directory/.git" ]; then',
-			`  git -C "$directory" for-each-ref refs/remotes/origin > ${snapshot}`,
+			'  cd -- "$directory"',
+			`  origin=$(git config --local --get remote.origin.url) || exit ${WRONG_REPOSITORY}`,
+			`  [ "\${origin%.git}" = "\${url%.git}" ] || exit ${WRONG_REPOSITORY}`,
+			`  git for-each-ref refs/remotes/origin > ${snapshot}`,
+			// A shallow checkout lacks its commits' history, so it needs everything.
+			`  if [ "$(git rev-parse --is-shallow-repository)" = false ]; then`,
+			`    git for-each-ref --count=${MAX_HAVES} --sort=-committerdate --format='%(objectname)' refs/remotes/origin`,
+			"  fi",
 			"fi",
 		);
+		if (before.exitCode === WRONG_REPOSITORY) return checkoutResult(before.exitCode, directory);
 		if (before.exitCode !== 0) return failed(userText`Git couldn't read that checkout.`);
+		const haves = [...new Set(before.stdout.text.match(/^[0-9a-f]{40}$/gm))];
 		yield* checkAccess;
-		const { branch, url } = yield* connected.fetchRepository(repository, { checkAccess, write });
+		const branch = yield* connected.fetchRepository(repository, {
+			haves,
+			checkAccess,
+			write,
+		});
 		yield* checkAccess;
 		const result = yield* git(
 			`url=${Computers.shellQuoted(url)}`,
@@ -110,13 +126,8 @@ function fetchToComputer(
 			'  exec 9<"$(git rev-parse --git-common-dir)"',
 			`  flock -n 9 || exit ${CHECKOUT_CHANGED}`,
 			`  git for-each-ref refs/remotes/origin | cmp -s - ${snapshot} || exit ${CHECKOUT_CHANGED}`,
-			`  origin=$(git config --local --get remote.origin.url) || exit ${WRONG_REPOSITORY}`,
-			`  [ "\${origin%.git}" = "\${url%.git}" ] || exit ${WRONG_REPOSITORY}`,
-			`  git fetch --quiet --no-auto-maintenance --no-recurse-submodules --prune --no-prune-tags ${bundle} '+refs/heads/*:refs/remotes/origin/*'`,
-			"  exec 9<&-",
-			// Every bundle has the full history. Combine duplicate packs early,
-			// without holding the lock or failing a completed fetch if cleanup stalls.
-			"  timeout 60 git -c gc.autoPackLimit=2 -c gc.autoDetach=false gc --auto --quiet --no-prune || true",
+			// Git's background maintenance must not inherit the lock.
+			`  git fetch --quiet --no-recurse-submodules --prune --no-prune-tags ${bundle} '+refs/heads/*:refs/remotes/origin/*' 9<&-`,
 			"else",
 			`  git clone --quiet --origin=origin --no-checkout ${branch ? `--branch=${Computers.shellQuoted(branch)}` : ""} -- ${bundle} "$directory"`,
 			'  git -C "$directory" remote set-url origin "$url"',
@@ -156,6 +167,9 @@ const copyFailed = (cause: unknown) =>
 		reason: userText`Couldn't copy the repository to the computer. Check its free space and try again.`,
 	});
 
+/** Enough recent branches to share almost all history. */
+const MAX_HAVES = 200;
+
 const WRONG_REPOSITORY = 3;
 const CHECKOUT_FAILED = 4;
 const CHECKOUT_CHANGED = 5;
@@ -178,7 +192,7 @@ function gitIn(computer: Computers.Computer, place: Place, directory: string) {
 				GIT_CONFIG_VALUE_0: "/dev/null",
 			},
 			timeout: "5 minutes",
-			maxOutputCharacters: 2_000,
+			maxOutputCharacters: MAX_HAVES * 41 + 2_000,
 		});
 	};
 }

@@ -72,11 +72,15 @@ describe.skipIf(!process.env.DATABASE_URL)("private GitHub fetches on a shared c
 		expect(git(checkout, "show", "origin/another/sub:content")).toBe("second");
 		expect(git(checkout, "show", "moving:content")).toBe("private");
 		expect(git(checkout, "rev-parse", "published")).toBe(git(source, "rev-parse", "HEAD"));
-		// A small change used to leave a second copy of the entire binary on disk.
 		git(source, "commit", "--allow-empty", "-qm", "Small change");
+		const uploaded = () =>
+			provider
+				.computers()
+				.flatMap(({ uploads }) => [...uploads.values()])
+				.reduce((sum, part) => sum + part.length, 0);
+		const before = uploaded();
 		expect(await scout.fetch()).toMatchObject({ status: "fetched" });
-		const sizeKiB = /^size-pack: (\d+)$/m.exec(git(checkout, "count-objects", "-v"))?.[1];
-		expect(Number(sizeKiB) * 1024).toBeLessThan(2 * BINARY_BYTES);
+		expect(uploaded() - before).toBeLessThan(BINARY_BYTES / 100);
 		expect((await readdir(root)).filter((name) => name.startsWith("sugabots-"))).toEqual([]);
 		expect(await readFile(join(checkout, "content"), "utf8")).toBe("local change");
 
@@ -307,17 +311,11 @@ async function sharedComputer() {
 	await grants(true);
 	const { provider, computers } = await inMemoryTurnComputers(workspaceId, adminId);
 	const workspace = join(root, "computer");
-	// The test computer runs commands on the host. macOS has the system
-	// calls the Debian image uses, but lacks these two shell commands.
+	// The test computer runs commands on the host, and macOS lacks flock.
 	if (process.platform === "darwin") {
 		writeFileSync(
 			join(root, "flock"),
 			"#!/usr/bin/python3 -I\nimport fcntl, sys\nfcntl.flock(int(sys.argv[2]), fcntl.LOCK_EX | fcntl.LOCK_NB)\n",
-			{ mode: 0o700 },
-		);
-		writeFileSync(
-			join(root, "timeout"),
-			"#!/usr/bin/python3 -I\nimport os, signal, sys\nsignal.alarm(int(sys.argv[1]))\nos.execvp(sys.argv[2], sys.argv[2:])\n",
 			{ mode: 0o700 },
 		);
 	}
@@ -338,12 +336,12 @@ async function sharedComputer() {
 			expect(JSON.stringify({ command, env, network: machine?.networks })).not.toContain(
 				credential,
 			);
-		return (
-			spawnSync("bash", ["-c", local(command)], {
-				cwd: cwd && local(cwd),
-				env: { PATH: `${root}:${process.env.PATH}`, ...env, HOME: local(env?.HOME ?? root) },
-			}).status ?? 1
-		);
+		const { status, stdout } = spawnSync("bash", ["-c", local(command)], {
+			cwd: cwd && local(cwd),
+			env: { PATH: `${root}:${process.env.PATH}`, ...env, HOME: local(env?.HOME ?? root) },
+			encoding: "utf8",
+		});
+		return { exitCode: status ?? 1, stdout };
 	});
 	const calls = await runOnPostgres(
 		Effect.provide(

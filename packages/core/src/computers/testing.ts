@@ -172,7 +172,7 @@ export function inMemoryComputers(
 		_computerId: Computers.ComputerId,
 		_command: string,
 		_options: Computers.ExecOptions,
-	) => 0;
+	): number | { exitCode: number; stdout: string } => 0;
 	let destroyFailures = 0;
 	let networkFailures = 0;
 	const missing = (id: Computers.ComputerId) =>
@@ -188,8 +188,14 @@ export function inMemoryComputers(
 		id,
 		exec: (command, options) =>
 			Effect.sync(() => {
-				const none = { text: "", truncated: false };
-				return { exitCode: answerCommand(id, command, options), stdout: none, stderr: none };
+				const answer = answerCommand(id, command, options);
+				const { exitCode, stdout } =
+					typeof answer === "number" ? { exitCode: answer, stdout: "" } : answer;
+				return {
+					exitCode,
+					stdout: { text: stdout, truncated: false },
+					stderr: { text: "", truncated: false },
+				};
 			}),
 		readFile: unsupported("readFile"),
 		writeFile: unsupported("writeFile"),
@@ -344,7 +350,7 @@ export function inMemoryComputers(
 		},
 		/** How many computers the provider has made, at every endpoint, those it no longer has included. */
 		made: () => created,
-		/** The exit code of each command run in the computer with this id from now on; success by default. */
+		/** The exit code, and any output, of each command run from now on; success by default. */
 		answerCommandsWith: (answer: typeof answerCommand) => {
 			answerCommand = answer;
 		},
