@@ -1,9 +1,4 @@
 {
-	"packages/web/src/screens/AuthLayout.tsx": {
-		"<div> classes": 5,
-		"<label> classes": 2,
-		"<p> classes": 3
-	},
 	"packages/web/src/screens/BotStartedChatLine.tsx": {
 		"<span> classes": 12
 	},

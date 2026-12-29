@@ -2,13 +2,13 @@ import { ChevronLeft } from "@nitric/suga-icons";
 import type { ReactNode } from "react";
 import { PageTitle } from "@/shell/PageTitle.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
-import { Heading } from "@/ui/primitives/typography.tsx";
+import { Label } from "@/ui/primitives/label.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
+import { ListRow } from "@/ui/primitives/list-row.tsx";
+import { Surface } from "@/ui/primitives/surface.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 
-/**
- * The centred card the pages outside the shell sit on: sign in, accept an
- * invitation, set a workspace up. There is no sidebar to be had on any of them
- * — you are not in a workspace yet — so they get their own frame.
- */
+/** Centers a page outside the shell, such as signing in or accepting an invitation. */
 export function AuthLayout({
 	title,
 	subtitle,
@@ -22,59 +22,45 @@ export function AuthLayout({
 	children: ReactNode;
 }) {
 	return (
-		<div className="flex h-full flex-col overflow-auto bg-background text-foreground">
+		<Surface as="main" className="flex h-full flex-col overflow-auto">
 			<header className="shrink-0 px-8 pt-7 max-md:px-4">
-				{onBack && <AuthBackButton onClick={onBack} />}
+				{onBack && (
+					<Button variant="link" onClick={onBack}>
+						<ChevronLeft aria-hidden data-icon="inline-start" />
+						Back
+					</Button>
+				)}
 			</header>
 			<div className="grid flex-1 place-items-center px-4 py-10">
-				<div className="flex w-full max-w-md flex-col gap-3.5">
-					<div className="flex flex-col gap-2.5 pb-2">
+				<Stack gap={3.5} className="@container w-full min-w-0 max-w-md">
+					<Stack gap={2.5} className="mb-2">
 						<AuthHeading title={title}>{subtitle}</AuthHeading>
-					</div>
+					</Stack>
 					{children}
-				</div>
+				</Stack>
 			</div>
-		</div>
+		</Surface>
 	);
 }
 
-/** A page's title, and the line under it, centred, as every page outside the shell opens. */
+/** The centered title of a page outside the shell, with an optional line under it. */
 export function AuthHeading({ title, children }: { title: string; children?: ReactNode }) {
 	return (
 		<>
 			<PageTitle title={title} />
-			<Heading level={1} size="3xl" align="center" className="text-balance">
+			<Heading level={1} size="3xl" align="center" className="text-balance wrap-anywhere">
 				{title}
 			</Heading>
 			{children !== undefined && (
-				<p className="m-0 text-pretty text-center text-sm text-muted-foreground leading-normal">
+				<Text as="p" size="sm" tone="muted" align="center" className="text-pretty wrap-anywhere">
 					{children}
-				</p>
+				</Text>
 			)}
 		</>
 	);
 }
 
-/** Back, at a page's top left, to the page or step before. */
-export function AuthBackButton({ onClick }: { onClick: () => void }) {
-	return (
-		<Button variant="link" size="xs" onClick={onClick} className="gap-0.5 text-sm">
-			<ChevronLeft aria-hidden />
-			Back
-		</Button>
-	);
-}
-
-/** A quieter way on, under a form: Forgot password, Skip for now. */
-export function QuietLink({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-	return (
-		<Button variant="ghost" size="xs" onClick={onClick} className="self-center p-1.5 text-sm">
-			{children}
-		</Button>
-	);
-}
-
-/** One labelled field in the form's card, as every form in the app lays them out. */
+/** The label sits beside the input at full form width and above it in narrower forms. */
 export function FormRow({
 	id,
 	label,
@@ -85,11 +71,13 @@ export function FormRow({
 	children: ReactNode;
 }) {
 	return (
-		<div className="flex items-center gap-3 border-border border-b px-4 py-3.5 last:border-b-0">
-			<label htmlFor={id} className="w-24 shrink-0 text-sm text-muted-foreground">
-				{label}
-			</label>
+		<ListRow variant="field" className="@max-md:grid @max-md:gap-2">
+			<Label htmlFor={id} className="shrink-0 @md:w-24">
+				<Text tone="muted" weight="normal">
+					{label}
+				</Text>
+			</Label>
 			{children}
-		</div>
+		</ListRow>
 	);
 }
