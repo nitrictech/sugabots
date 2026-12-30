@@ -5,6 +5,7 @@ import { serviceOperations, transaction } from "../../database/database.ts";
 import { processLayer, Tier } from "../../tiers.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
+import { ChatStore } from "../store/store.ts";
 import { type OpenedTurn, TurnExecution, type TurnRun } from "./execution.ts";
 import type { TurnRequest } from "./requests.ts";
 import { type Abandonment, type NotRunnable, type TurnStanding, TurnStore } from "./store.ts";
@@ -33,7 +34,8 @@ export interface Interface {
 	readonly standing: (turnId: string) => Effect.Effect<TurnStanding>;
 	/**
 	 * Announces that the turn's lane is free. An automation run cannot settle
-	 * while any of its lanes is busy, so this may let it.
+	 * while any of its lanes is busy, so this may let it. A member's queue
+	 * may also release its next message.
 	 */
 	readonly announceReleased: (request: TurnRequest) => Effect.Effect<void>;
 }
@@ -77,14 +79,20 @@ export const make = Effect.gen(function* () {
 			operation(
 				"announceReleased",
 				transaction(
-					emit([
-						ChatEvent.LaneReleased({
-							chatId: request.chatId,
-							botId: request.botId,
-							triggerMessageId: request.triggerMessageId,
-							reason: request.reason,
-						}),
-					]),
+					Effect.gen(function* () {
+						// Serialize with sends before floor control can lock a helper's
+						// asking message or lane. A concurrent enqueue must see either
+						// the running turn or its release, never miss both.
+						yield* ChatStore.holdForQueue(request.chatId);
+						yield* emit([
+							ChatEvent.LaneReleased({
+								chatId: request.chatId,
+								botId: request.botId,
+								triggerMessageId: request.triggerMessageId,
+								reason: request.reason,
+							}),
+						]);
+					}),
 				),
 			),
 	});

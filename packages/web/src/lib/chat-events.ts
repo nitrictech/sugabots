@@ -358,7 +358,14 @@ async function applyChatEvent(
 		addWaitingDeltas(queries, chatId, waiting);
 		return;
 	}
-	await queries.cancelQueries({ queryKey: ["chat", chatId] });
+	// Text and thinking are merged by chatQuery. Keep an in-flight refresh
+	// of the member's queue alive while the reply streams.
+	if (update.type !== "message.delta" && update.type !== "message.thinking_delta") {
+		await queries
+			.getQueryCache()
+			.find({ queryKey: ["chat", chatId] })
+			?.promise?.catch(() => {});
+	}
 	const current = queries.getQueryData<ChatDetails>(["chat", chatId]);
 	if (!current) {
 		await queries.invalidateQueries({ queryKey: ["chat", chatId] });
@@ -499,6 +506,8 @@ async function applyChatEvent(
 
 	updateCachedMessage(queries, { id: messageId, chatId }, applyMessage);
 	if (update.type === "message.execution_started") addWaitingDeltas(queries, chatId, waiting);
+	if (update.type === "message.failed" && current.pendingReplies?.length)
+		await queries.invalidateQueries({ queryKey: ["chat", chatId] });
 }
 
 /**

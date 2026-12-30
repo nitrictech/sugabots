@@ -2094,7 +2094,8 @@ function stateOf(row: {
  * 0. The chat's row, before its resolution (`project_chat` or the run's row):
  *    posting, deleting, resolving or reopening a chat all use NO KEY UPDATE
  *    so a bot holding its turn's fence can still reference the chat. Deletion
- *    already holds the workspace lock, which a post never needs. Settling a
+ *    and release of saved messages already hold the workspace lock, so
+ *    membership cannot change during delivery. Settling a
  *    run takes the feed's row last, holding only the run's own turns and
  *    lanes, which a post in the feed never takes.
  * 1. An automation run's settlement lock (`lockAutomationSettlement`), which

@@ -12,6 +12,7 @@ import { AutomationSettlement } from "./automations/settlement.ts";
 import { AutomationWorkAdmission } from "./automations/work-admission.ts";
 import { ChatEventStream } from "./chat-event-stream.ts";
 import { ChatEvents } from "./chat-events.ts";
+import { Chats } from "./chats/chats.ts";
 import { Compactions } from "./compaction/compactions.ts";
 import type { ChatEvent } from "./events.ts";
 import { FloorControl } from "./floor/floor-control.ts";
@@ -23,7 +24,7 @@ import { Turns } from "./turns/turns.ts";
  * turns and reads what they wrote, so a service providing it itself would load
  * it before it exists.
  */
-const services = Layer.mergeAll(
+const turnsAndFloor = Layer.mergeAll(
 	Automations.connectorEventsLayer,
 	AutomationRunner.layer,
 	Compactions.layer,
@@ -33,6 +34,7 @@ const services = Layer.mergeAll(
 	Layer.provideMerge(Layer.merge(Turns.layer, Turns.controlsLayer)),
 	Layer.provideMerge(AutomationWorkAdmission.layer),
 );
+const services = Chats.layer.pipe(Layer.provideMerge(turnsAndFloor));
 
 /** Everything `layer` provides. */
 export type Services = Layer.Success<typeof services> | ChatEvents.Service;
@@ -42,7 +44,8 @@ export type Services = Layer.Success<typeof services> | ChatEvents.Service;
  * emit to its handlers, in order: the chat event stream tells watching clients what
  * happened, automation settlement ends the runs that work finished, the floor
  * passes to the bots a completed reply asks for help and back to the asking
- * bot once they are done, a reply past the compaction line asks for
+ * bot once they are done, the next queued message can be posted after
+ * the reply's final release, a reply past the compaction line asks for
  * its chat's compaction once it commits, and
  * members are notified of finished messages and approvals waiting on them.
  */
@@ -63,6 +66,7 @@ export const layer = Layer.effectContext(
 			ChatEventStream.approvalHandler(outbox),
 			Context.get(built, AutomationSettlement.Service).handler,
 			Context.get(built, FloorControl.Service).handler,
+			Context.get(built, Chats.Service).handler,
 			Context.get(built, Compactions.Service).handler,
 			notifications.handler,
 			live.settleEditRequests,

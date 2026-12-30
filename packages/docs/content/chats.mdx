@@ -1,6 +1,6 @@
 ---
 title: Chats
-description: Chats in projects and with bots, who answers, how bots ask each other for help, and steering or interrupting a bot while it works.
+description: Chats in projects and with bots, who answers, how bots ask each other for help, and how to queue messages, steer a bot or interrupt a reply.
 ---
 
 There are two places to chat:
@@ -88,15 +88,27 @@ A few rules keep this from getting out of hand:
 - When the first bot picks up again, it can ask bots it hasn't asked yet, but
   not the same ones again.
 
+## Queueing messages
+
+While a bot is answering you, press **Enter** or choose **Queue** to send
+your next message after the reply finishes. You can include files or send
+a file on its own. The current reply keeps going, including any requests
+for approval.
+
+Only you can see your queued messages. They stay above the message box
+even if you close the chat. You can edit or remove them while they wait.
+The bot answers them one at a time, in order.
+
+If the reply fails or someone interrupts it, the queue pauses. Choose
+**Resume queue** to continue with the oldest message. Sending a new message
+starts a reply first, then the queue continues.
+
 ## Steering a bot while it works
 
-A bot's reply takes one or more steps: it thinks, uses a tool, reads what came
-back, and goes on. If you asked for the reply, a message you send the bot while
-it's still working joins that reply instead of starting a new one. The bot reads
-it before its next step, so you can correct it or add something it missed
-without waiting for it to finish. If the bot was waiting for you to approve a
-tool call, your message withdraws that request, and the bot carries on with
-what you said.
+To correct the bot while it works, choose **Steer** on your draft or a
+queued message. From the message box, you can also press **Ctrl+Enter**
+or **⌘+Enter** on a Mac. The bot reads the message before its next step.
+Steering withdraws any pending approval requests for that reply.
 
 A message from another member starts a separate request. The bot answers
 using that member's permissions.

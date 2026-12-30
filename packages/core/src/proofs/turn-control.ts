@@ -15,7 +15,7 @@ import { proveReachesProject } from "./reaches-project.ts";
 import { proveSignedInUser, type SignedInUser } from "./signed-in-user.ts";
 import type { HoldsWorkspaceLock } from "./workspace-lock.ts";
 
-/** P is the turn T's asker, so a message P writes there steers it. */
+/** P is the turn T's asker, so P can choose to steer it. */
 export interface CanSteer<P, T> extends Proof<"CanSteer", [P, T]> {
 	readonly principal: Named<P, Principal>;
 	readonly turn: Named<T, string>;

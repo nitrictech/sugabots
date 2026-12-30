@@ -166,7 +166,12 @@ export {
 	ToolApprovalNotFound,
 } from "@sugabots/contracts/errors/approvals";
 export { ApprovalWithdrawals, dueApprovals } from "./approval-withdrawals.ts";
-export { botsAskedBefore, earliestAnsweredByTurnToCome, handBackOwed } from "./collaboration.ts";
+export {
+	botsAskedBefore,
+	earliestAnsweredByTurnToCome,
+	followUpQuestions,
+	handBackOwed,
+} from "./collaboration.ts";
 export {
 	contextWindowTokens,
 	estimatedTokens,

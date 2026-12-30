@@ -556,15 +556,36 @@ export function useChatMessages(chatId: string | undefined, target?: ChatPageTar
  * attaches, so it shows both before the API answers.
  */
 type MessageToSend = Omit<NewMessage, "replyTo" | "attachments"> & {
+	/** A private follow-up should never flash in the shared timeline. */
+	expectQueued?: boolean;
 	replyTo?: MessageReplyTo;
 	files?: readonly FilePart[];
 };
+
+export function useChangeQueuedMessage(chatId: string) {
+	const queries = useQueryClient();
+	return useMutation({
+		mutationFn: ({ messageId, change }: Omit<InputOf<"chats.changeQueuedMessage">, "chatId">) =>
+			Effect.runPromise(
+				client.api.chats.changeQueuedMessage({
+					params: { chatId, messageId },
+					payload: { change },
+				}),
+			),
+		onSettled: () => queries.invalidateQueries({ queryKey: chatQuery(chatId).queryKey }),
+	});
+}
 
 export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
 	return useMutation({
-		mutationFn: async ({ replyTo, files = [], ...message }: MessageToSend) => {
+		mutationFn: async ({
+			replyTo,
+			files = [],
+			expectQueued: _expectQueued,
+			...message
+		}: MessageToSend) => {
 			const payload: NewMessage = {
 				...message,
 				timeZone: browserTimeZone(),
@@ -574,6 +595,7 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 			return Effect.runPromise(client.api.chats.send({ params: { chatId }, payload }));
 		},
 		onMutate: async (input) => {
+			if (input.expectQueued) return;
 			await queries.cancelQueries({ queryKey: chatMessagesKey(chatId) });
 			const details = queries.getQueryData<ChatDetails>(chatQuery(chatId).queryKey);
 			const author = details?.membersReachingProject.find((member) => member.id === signedIn.id);
@@ -606,10 +628,12 @@ export function useSendMessage(chatId: string, signedIn: CurrentUser) {
 				optimistic,
 			]);
 		},
-		onSettled: async (_result, _error, input) => {
+		onSettled: async (result, _error, input) => {
 			queries.setQueryData<ChatMessageItem[]>(optimisticMessagesKey(chatId), (items) =>
 				items?.filter((item) => item.kind !== "message" || item.message.id !== input.retryKey),
 			);
+			if (result?.queued)
+				return queries.invalidateQueries({ queryKey: chatQuery(chatId).queryKey });
 			// Posting reopens a resolved run's chat, which moves it among its project's runs.
 			const details = queries.getQueryData<ChatDetails>(chatQuery(chatId).queryKey);
 			const runProjectId = details?.automationRun ? details.chat.projectId : null;

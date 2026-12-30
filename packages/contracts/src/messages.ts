@@ -704,6 +704,8 @@ export const stepThinkingSchema = Schema.Struct({
 export type StepThinking = typeof stepThinkingSchema.Type;
 
 export const messageSchema = Schema.Struct({
+	/** Only on a send receipt while this message is in its author's private queue. */
+	queued: Schema.optionalKey(Schema.Literal(true)),
 	id: uuidSchema,
 	/**
 	 * Set on a member's edit request: the file it asks to change, the bot it
@@ -772,6 +774,24 @@ export type ChatRead = typeof chatReadSchema.Type;
 
 /** A chat as it is read: where it is, a page of its messages, and who is in it. */
 export const chatDetailsSchema = Schema.Struct({
+	/** Bots still answering the signed-in member, even across approvals,
+	 * retries or collaboration. Only a reply with a turn id can be steered. */
+	pendingReplies: Schema.optional(
+		Schema.Array(Schema.Struct({ botId: uuidSchema, steerTurnId: Schema.optional(uuidSchema) })),
+	),
+	/** Only the signed-in author's unsent follow-ups, in delivery order. */
+	queuedMessages: Schema.optional(
+		Schema.Array(
+			Schema.Struct({
+				id: uuidSchema,
+				content: Schema.String,
+				revision: Schema.Int,
+				files: Schema.Array(filePartSchema),
+				botIds: Schema.Array(uuidSchema),
+				paused: Schema.Boolean,
+			}),
+		),
+	),
 	chat: placedChatSchema,
 	/** What this member may decide of the approvals the chat raises, and which turns they may interrupt. */
 	permissions: Schema.optional(
@@ -887,6 +907,8 @@ export const messageHasTextOrFile = Schema.makeFilter(
 );
 
 export const newMessageSchema = Schema.Struct({
+	/** Only an explicit steer may redirect this particular reply. */
+	steerTurnId: Schema.optional(uuidSchema),
 	retryKey: uuidSchema,
 	/** The asker's local calendar for relative dates in this message. */
 	timeZone: Schema.optional(timeZoneSchema),

@@ -7,7 +7,7 @@ import {
 	mentionedHandles,
 	mentionsOnlyMembers,
 } from "@sugabots/contracts";
-import { and, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { membersReachingProject } from "../../authorization/access.ts";
 import type { Executor, QueryFailure } from "../../database/database.ts";
@@ -17,7 +17,6 @@ import {
 	bot,
 	chatParticipant,
 	memberHandle,
-	message,
 	placedChat,
 	project,
 	type TurnReason,
@@ -80,8 +79,10 @@ export type FloorMessage = Pick<Message, "id" | "chatId" | "content" | "replyTo"
  */
 export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 	db: Executor,
-	committed: FloorMessage,
+	draft: Omit<FloorMessage, "id">,
 ): Effect.fn.Return<FloorInput, QueryFailure> {
+	// The post and this query share a transaction, so now() is the createdAt
+	// the message will receive, even if a handle changes while we are posting.
 	// One round trip: the project's bots and the members ride along as JSON beside the chat.
 	const [scope] = yield* db
 		.select({
@@ -91,7 +92,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 			`,
 			projectBots: sql<FloorInput["projectBots"]>`(
 				select coalesce(json_agg(json_build_object('id', ${bot.id}, 'hasModel', ${bot.model} is not null,
-					'handle', case when ${bot.handleSince} <= ${message.createdAt} then ${bot.handle} end)), '[]'::json)
+					'handle', case when ${bot.handleSince} <= now() then ${bot.handle} end)), '[]'::json)
 				from ${bot}
 				where ${inProject(placedChat.projectId)} and not ${bot.deleted}
 			)`,
@@ -101,7 +102,7 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 				select coalesce(json_agg(${memberHandle.handle}), '[]'::json)
 				from ${memberHandle}
 				where ${memberHandle.workspaceId} = ${placedChat.workspaceId}
-					and ${memberHandle.assignedAt} <= ${message.createdAt} and ${memberHandle.userId} in (
+					and ${memberHandle.assignedAt} <= now() and ${memberHandle.userId} in (
 					${membersReachingProject(placedChat.projectId)}
 					union
 					select ${chatParticipant.memberId} from ${chatParticipant} where ${chatParticipant.chatId} = ${placedChat.id}
@@ -109,19 +110,18 @@ export const loadFloorScope = Effect.fn("Floor.loadFloorScope")(function* (
 			)`,
 		})
 		.from(placedChat)
-		.innerJoin(message, and(eq(message.id, committed.id), eq(message.chatId, placedChat.id)))
 		.leftJoin(project, eq(project.id, placedChat.projectId))
 		.leftJoin(automation, eq(automation.id, placedChat.automationId))
 		.leftJoin(automationRun, eq(automationRun.chatId, placedChat.id))
-		.where(eq(placedChat.id, committed.chatId))
+		.where(eq(placedChat.id, draft.chatId))
 		.limit(1);
 	if (!scope) {
 		return yield* Effect.die(new Error("The chat this message is in no longer exists"));
 	}
 
-	const author = committed.replyTo?.author;
+	const author = draft.replyTo?.author;
 	return {
-		content: committed.content,
+		content: draft.content,
 		chatKind: scope.chatKind,
 		leadBotId: scope.leadBotId,
 		projectBots: scope.projectBots,

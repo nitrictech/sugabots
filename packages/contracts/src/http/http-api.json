@@ -550,6 +550,29 @@
 				"ResourceHidden": 404
 			}
 		},
+		"chats.changeQueuedMessage": {
+			"route": "POST /chats/:chatId/queue/:messageId",
+			"answers": [
+				204
+			],
+			"params": {
+				"chatId": "string",
+				"messageId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"change": "{ kind: \"remove\" } | { kind: \"resume\" } | { kind: \"steer\"; turnId: uuid } | { kind: \"edit\"; revision: integer; message: string; attachments?: Array<uuid> | null }"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"BotHasNoModel": 409,
+				"MessageRetryKeyConflict": 409,
+				"ReplyTargetNotFound": 400,
+				"ResourceHidden": 404,
+				"UnsentAttachmentsNotFound": 400
+			}
+		},
 		"chats.context": {
 			"route": "GET /chats/:chatId/context",
 			"answers": [
@@ -749,6 +772,7 @@
 			},
 			"query": {},
 			"body": {
+				"steerTurnId": "optional uuid | null",
 				"retryKey": "uuid",
 				"timeZone": "optional string | null",
 				"message": "string",

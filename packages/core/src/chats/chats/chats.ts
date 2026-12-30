@@ -24,14 +24,17 @@ import {
 	ResourceHidden,
 } from "@sugabots/contracts/errors/proofs";
 import type { InputOf } from "@sugabots/contracts/operations";
-import { and, asc, eq, isNotNull, isNull, notExists, or } from "drizzle-orm";
+import { and, asc, eq, getColumns, isNotNull, isNull, notExists, or } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
+import { reachesChatFor } from "../../authorization/access.ts";
 import {
+	afterCommit,
 	query,
 	serviceOperations,
 	type Transaction,
 	transaction,
 } from "../../database/database.ts";
+import type { DomainEvents } from "../../database/events/domain-events.ts";
 import {
 	automation,
 	bot,
@@ -45,7 +48,9 @@ import {
 	placedChat,
 	project,
 	projectChat,
+	type QueuedMessageRow,
 } from "../../database/schema.ts";
+import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { Files } from "../../files/files.ts";
 import { LiveDocuments } from "../../files/live-documents/live-documents.ts";
 import { Ids } from "../../ids/ids.ts";
@@ -71,8 +76,9 @@ import { ProjectStore } from "../../workspaces/projects/project-store.ts";
 import { AutomationStore } from "../automations/store.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
-import { FloorControl } from "../floor/floor-control.ts";
+import { FloorControl, planFloor } from "../floor/floor-control.ts";
 import { memberColumns } from "../store/participants.ts";
+import { QueuedMessages } from "../store/queued-messages.ts";
 import { ChatStore } from "../store/store.ts";
 import { type FenceRefusal, holdTurnOf, Turns } from "../turns/turns.ts";
 import { toAutomationFeed, toProjectChat } from "./chat.ts";
@@ -136,26 +142,28 @@ export interface Interface {
 		reach: ReachesAutomation<P, A>,
 	) => Effect.Effect<AutomationFeed, ResourceHidden>;
 	/**
-	 * Posts the member's message in the chat `canTakePart` is about, with the
-	 * files they uploaded to it, and gives the floor. Posting the same message
-	 * again returns it unchanged. A project's chat, an automation feed or a
-	 * run takes messages.
+	 * Posts the member's message and files or queues them privately behind
+	 * work already answering the member. A retry returns the same id before
+	 * and after delivery. Only an explicit steer can redirect a running turn.
 	 */
 	readonly post: <P, C>(
 		signedIn: SignedInUser<P>,
 		canTakePart: CanTakePart<P, C>,
 		posted: MemberPost & {
+			steerTurnId?: string;
 			/** The id of the message in the chat that this one quotes and answers. */
 			replyTo?: string;
 		},
-	) => Effect.Effect<
-		Message,
-		| ResourceHidden
-		| MessageRetryKeyConflict
-		| ReplyTargetNotFound
-		| UnsentAttachmentsNotFound
-		| BotHasNoModel
-	>;
+	) => Effect.Effect<Message, PostRefusal>;
+	/** Only the author can edit, remove, steer with or resume a queued message. */
+	readonly changeQueuedMessage: <P, C>(
+		signedIn: SignedInUser<P>,
+		canTakePart: CanTakePart<P, C>,
+		messageId: string,
+		change: InputOf<"chats.changeQueuedMessage">["change"],
+	) => Effect.Effect<void, PostRefusal>;
+	/** Advances a member's queue on final release of a turn's lane. */
+	readonly handler: DomainEvents.Handler<ChatEvent>;
 	readonly requestEdit: <P, C, F>(
 		member: SignedInUser<P>,
 		takePart: CanTakePart<P, C> | null,
@@ -170,7 +178,8 @@ export interface Interface {
 		| MessageRetryKeyConflict
 		| BotHasNoModel
 		| DeckHtmlUnreadable
-		| UnsentAttachmentsNotFound
+		| UnsentAttachmentsNotFound,
+		LiveDocuments.Service
 	>;
 	/**
 	 * Marks the project's chat or run's chat `reach` is about resolved, or
@@ -221,9 +230,9 @@ export class Service extends Context.Service<Service, Interface>()("@sugabots/co
 export const make = Effect.gen(function* () {
 	const operation = yield* serviceOperations<Interface>("Chats");
 	const chats = yield* ChatStore.Service;
+	const files = yield* ChatFileStore.Service;
 	const { emit } = yield* ChatEvents.Service;
 	const floor = yield* FloorControl.Service;
-	const live = yield* LiveDocuments.Service;
 	const turns = yield* Turns.Service;
 	const ids = yield* Ids.Service;
 	const automations = yield* AutomationStore.Service;
@@ -269,9 +278,8 @@ export const make = Effect.gen(function* () {
 		);
 
 	/**
-	 * Posts `memberId`'s message in `chat`, which they have been found to
-	 * reach, and gives the floor. Posting the same message again returns it
-	 * unchanged.
+	 * Sends a member's message to a chat they reach. Starting a chat or
+	 * releasing a queued message has no active poster who could steer a reply.
 	 */
 	const postIn = <P, C, F>(
 		chat: PlacedChatRow,
@@ -279,12 +287,20 @@ export const make = Effect.gen(function* () {
 		poster: ReachesChat<P, C> | undefined,
 		input: MemberPost & {
 			replyTo?: string;
+			steerTurnId?: string;
+			fromQueue?: QueuedMessageRow;
 			writtenFiles?: readonly WrittenFilePart[];
-			edit?: { file: CanEditFile<P, F>; botId: string; instruction: string };
+			edit?: {
+				file: CanEditFile<P, F>;
+				botId: string;
+				instruction: string;
+				live: LiveDocuments.Interface;
+			};
 		},
 	) =>
 		Effect.gen(function* () {
-			const posted = yield* chats.insertMemberPost({
+			const prepared = yield* ChatStore.prepareMemberPost({
+				id: input.fromQueue?.id,
 				retryKey: input.retryKey,
 				timeZone: input.timeZone,
 				chatId: chat.id,
@@ -295,27 +311,33 @@ export const make = Effect.gen(function* () {
 				writtenFiles: input.writtenFiles,
 			});
 			const edit = input.edit;
-			if (posted._tag === "AlreadyPosted") {
-				const [original] = yield* query((db) =>
-					db.select().from(fileEditRequest).where(eq(fileEditRequest.messageId, posted.message.id)),
-				);
+			if (prepared._tag === "Receipt") {
+				const original = prepared.message.fileEdit;
 				if (
 					original?.fileId !== edit?.file.reach.file.value ||
 					original?.botId !== edit?.botId ||
 					original?.instruction !== edit?.instruction
 				)
 					return yield* new MessageRetryKeyConflict();
-				return original
-					? {
-							...posted.message,
-							fileEdit: {
-								fileId: original.fileId,
-								botId: original.botId,
-								instruction: original.instruction,
-							},
-						}
-					: posted.message;
+				return prepared.message;
 			}
+			const decision = yield* planFloor(prepared, { requestedBotId: edit?.botId });
+			const botIds = decision.kind === "turns" ? decision.bots.map(({ botId }) => botId) : [];
+			const owner = { chatId: chat.id, authorMemberId: memberId };
+			const queued = input.fromQueue;
+			if (queued && !ChatStore.sameIds(queued.botIds, botIds))
+				return yield* new ResourceHidden({ resource: "bot" });
+			const delivery = edit
+				? ({ kind: "edit" } as const)
+				: poster && botIds.length
+					? yield* QueuedMessages.admit(files, prepared, botIds, input.steerTurnId)
+					: ({ kind: queued ? "separate" : "post" } as const);
+			if (delivery.kind === "queued") {
+				yield* emit([ChatEvent.MessageQueueChanged({ chatId: chat.id, memberId })]);
+				return delivery.message;
+			}
+			const posted = yield* chats.insertMemberPost(prepared);
+			if (queued) yield* QueuedMessages.remove(queued);
 			if (edit) {
 				const [source] = yield* query((db) =>
 					db
@@ -341,7 +363,7 @@ export const make = Effect.gen(function* () {
 				botId: edit.botId,
 				instruction: edit.instruction,
 			};
-			const message = fileEdit ? { ...posted.message, fileEdit } : posted.message;
+			const message = fileEdit ? { ...posted, fileEdit } : posted;
 			yield* emit([
 				ChatEvent.MessagePosted({
 					chatId: chat.id,
@@ -356,14 +378,80 @@ export const make = Effect.gen(function* () {
 			yield* setChatResolved(chat, false);
 			// Given once the message is known to be new, so sending it again
 			// still returns it; a refusal rolls the post back.
-			yield* floor.giveFloor(message, poster, edit?.botId);
+			yield* floor.giveFloor(message, poster, { decision, delivery });
+			if (delivery.kind === "separate") {
+				yield* emit([ChatEvent.MessageQueueChanged({ chatId: chat.id, memberId })]);
+				yield* QueuedMessages.waitFor(
+					owner,
+					botIds.map((botId) =>
+						Turns.TurnRequests.executionKey({
+							chatId: chat.id,
+							botId,
+							triggerMessageId: message.id,
+						}),
+					),
+				);
+			}
 			if (edit && fileEdit) {
-				yield* live.showEditRequest(edit.file, posted.message.id, edit.botId, edit.instruction);
+				yield* edit.live.showEditRequest(edit.file, posted.id, edit.botId, edit.instruction);
 				yield* query((db) =>
-					db.insert(fileEditRequest).values({ messageId: posted.message.id, ...fileEdit }),
+					db.insert(fileEditRequest).values({ messageId: posted.id, ...fileEdit }),
 				);
 			}
 			return message;
+		});
+
+	/** Recheck the member's access under the workspace lock before using saved work. */
+	const chatForQueue = ({ chatId, authorMemberId }: { chatId: string; authorMemberId: string }) =>
+		query((db) =>
+			db
+				.select(getColumns(placedChat))
+				.from(placedChat)
+				.innerJoin(project, eq(project.id, placedChat.projectId))
+				.leftJoin(bot, eq(bot.id, project.defaultOfBotId))
+				.where(
+					and(
+						eq(placedChat.id, chatId),
+						reachesChatFor(placedChat, authorMemberId),
+						or(isNull(project.defaultOfBotId), eq(bot.deleted, false)),
+					),
+				),
+		).pipe(Effect.map(([chat]) => chat));
+
+	const deliver = <P, C>(
+		chat: PlacedChatRow,
+		entry: QueuedMessages.Entry,
+		steer?: { poster: ReachesChat<P, C>; turnId: string },
+	) =>
+		postIn(chat, entry.authorMemberId, steer?.poster, {
+			fromQueue: entry,
+			steerTurnId: steer?.turnId,
+			retryKey: entry.retryKey,
+			content: entry.content,
+			timeZone: entry.timeZone ?? undefined,
+			replyTo: entry.replyToMessageId ?? undefined,
+			attachments: entry.files.map(({ id }) => id),
+		}).pipe(Effect.asVoid, Effect.catchTag("DeckHtmlUnreadable", Effect.die));
+
+	/** The final lane release is replayable and runs after the turn's locks are gone.
+	 * Suspending for approval is not a final release. */
+	const advanceQueue = (released: QueuedMessages.ReplyEnd) =>
+		Effect.gen(function* () {
+			const { chatId } = released;
+			const next = yield* QueuedMessages.firstWaitingFor(released);
+			if (!next) return;
+			const pause = Effect.gen(function* () {
+				yield* QueuedMessages.waitFor(next, []);
+				yield* emit([ChatEvent.MessageQueueChanged({ chatId, memberId: next.authorMemberId })]);
+			});
+			if (released._tag === "TurnAbandoned") return yield* pause;
+			const waitingFor = yield* QueuedMessages.afterRelease(next, released);
+			if (!waitingFor) return yield* pause;
+			if (waitingFor.length) return yield* QueuedMessages.waitFor(next, waitingFor);
+			const chat = yield* chatForQueue(next);
+			if (!chat) return yield* pause;
+			// A refusal leaves both the follow-up and its uploads intact for the member to fix.
+			yield* transaction(deliver(chat, next)).pipe(Effect.catch(() => pause));
 		});
 
 	const startForMessage = (
@@ -543,6 +631,87 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
+		handler: (events) =>
+			Effect.forEach(
+				events,
+				(event) => {
+					if (event._tag === "LaneReleased") return operation("handler", advanceQueue(event));
+					if (event._tag !== "TurnAbandoned" || !Turns.TurnRequests.answersAlone(event.reason))
+						return Effect.void;
+					// An unopened helper leaves no turn row. Pause after its opening
+					// locks are gone, before releasing the only record of its request.
+					return afterCommit(
+						operation(
+							"handler",
+							transaction(
+								Effect.andThen(ChatStore.holdForQueue(event.chatId), advanceQueue(event)),
+							),
+						),
+					);
+				},
+				{ discard: true },
+			),
+
+		changeQueuedMessage: (signedIn, canTakePart, messageId, change) =>
+			operation(
+				"changeQueuedMessage",
+				transaction(
+					Effect.gen(function* () {
+						const owner = { chatId: canTakePart.reach.chat.value, authorMemberId: signedIn.userId };
+						yield* ChatStore.holdForQueue(owner.chatId);
+						const chat = yield* chatForQueue(owner);
+						if (!chat) return yield* new ResourceHidden({ resource: "chat" });
+						const entry = yield* QueuedMessages.find(owner, messageId);
+						if (!entry) {
+							if (change.kind === "remove") return;
+							return yield* new ResourceHidden({ resource: "message" });
+						}
+						switch (change.kind) {
+							case "remove":
+								yield* QueuedMessages.remove(entry);
+								break;
+							case "resume": {
+								const first = yield* QueuedMessages.first(owner);
+								if (entry.waitingFor.length || first?.id !== entry.id) return;
+								const waiting = yield* QueuedMessages.pendingFor(entry);
+								if (!waiting.length) return yield* deliver(chat, entry);
+								yield* QueuedMessages.waitFor(owner, waiting);
+								break;
+							}
+							case "steer":
+								yield* deliver(chat, entry, { poster: canTakePart.reach, turnId: change.turnId });
+								break;
+							case "edit": {
+								if (change.revision !== entry.revision)
+									return yield* new ResourceHidden({ resource: "message" });
+								const replyTo = yield* ChatStore.quotedIn(chat.id, entry.replyToMessageId);
+								const floor = yield* planFloor(
+									{ chatId: chat.id, content: change.message, replyTo },
+									{ editing: entry },
+								);
+								if (floor.kind !== "turns") return yield* new ResourceHidden({ resource: "bot" });
+								const botIds = floor.bots.map(({ botId }) => botId);
+								yield* QueuedMessages.edit(
+									files,
+									entry,
+									change.message,
+									change.attachments,
+									botIds,
+								);
+								break;
+							}
+						}
+						// Removing or steering with the oldest entry leaves the next
+						// one waiting for the same reply. Editing keeps its place.
+						if (change.kind !== "edit" && entry.waitingFor.length)
+							yield* QueuedMessages.waitFor(owner, entry.waitingFor);
+						yield* emit([
+							ChatEvent.MessageQueueChanged({ chatId: chat.id, memberId: signedIn.userId }),
+						]);
+					}),
+				),
+			),
+
 		requestEdit: (member, takePart, file, request) =>
 			operation(
 				"requestEdit",
@@ -563,7 +732,12 @@ export const make = Effect.gen(function* () {
 							timeZone: request.timeZone,
 							content: request.content,
 							attachments: request.attachments,
-							edit: { file, botId: request.botId, instruction: request.instruction },
+							edit: {
+								file,
+								botId: request.botId,
+								instruction: request.instruction,
+								live: yield* LiveDocuments.Service,
+							},
 						}).pipe(Effect.catchTag("ReplyTargetNotFound", Effect.die));
 					}),
 				),
@@ -651,8 +825,15 @@ export const layerNoDeps = processLayer(Layer.effect(Service, make));
  * `ChatServices.layer` composes with the events they emit.
  */
 export const layer = layerNoDeps.pipe(
-	Layer.provide([ChatStore.layer, LiveDocuments.layer, AutomationStore.layer]),
+	Layer.provide([ChatStore.layer, ChatFileStore.layer, AutomationStore.layer]),
 );
+
+type PostRefusal =
+	| ResourceHidden
+	| MessageRetryKeyConflict
+	| ReplyTargetNotFound
+	| UnsentAttachmentsNotFound
+	| BotHasNoModel;
 
 interface MemberPost {
 	readonly retryKey: string;

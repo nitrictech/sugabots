@@ -17,6 +17,7 @@ import {
 	draftAudience,
 } from "./chat-recipients.ts";
 import { composerReplies } from "./composer-replies.tsx";
+import { MessageQueue } from "./MessageQueue.tsx";
 import { composerMentionable, mentionableIn } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
@@ -87,6 +88,21 @@ export function ChatFooter({
 		(run?.state === "queued" || run?.state === "running") &&
 		resourcePermissions(chatLocation).runAutomations;
 	const interrupt = useInterruptTurns(details, canStopRun);
+	const ownReplies = new Map(
+		details.pendingReplies?.map(({ botId, steerTurnId }) => [botId, steerTurnId]),
+	);
+	const { floor } = audience;
+	const targets =
+		floor.kind === "bots"
+			? floor.bots
+			: floor.kind === "lead" || floor.kind === "leadMayReply"
+				? [floor.lead]
+				: [];
+	const steerTurnId =
+		targets.length === 1 && targets[0] ? ownReplies.get(targets[0].id) : undefined;
+	const first = details.queuedMessages?.[0];
+	const queue =
+		targets.some((bot) => ownReplies.has(bot.id)) || (targets.length > 0 && first && !first.paused);
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
 			{/* A phone's messages scroll on under the composer, so it needs a background for its words to be read over them. */}
@@ -96,9 +112,14 @@ export function ChatFooter({
 					model={model}
 					value={draft}
 					onValueChange={onDraftChange}
-					onSubmit={sending.submit}
+					onSubmit={() => sending.submit(queue ? "queue" : undefined)}
+					queue={
+						queue
+							? { onSteer: steerTurnId ? () => sending.submit({ steerTurnId }) : undefined }
+							: undefined
+					}
 					onDiscard={sending.discard}
-					submitLabel="Send message"
+					submitLabel={queue ? "Queue message" : "Send message"}
 					sending={sending.pending}
 					// A line high, as the model beside it is, so nothing moves as somebody starts or stops typing.
 					status={
@@ -129,6 +150,12 @@ export function ChatFooter({
 					attachments={attachments}
 					notice={
 						<>
+							<MessageQueue
+								key={details.chat.id}
+								chat={details.chat}
+								messages={details.queuedMessages ?? []}
+								ownReplies={ownReplies}
+							/>
 							{canStopRun && (
 								<ComposerStrip className="justify-between">
 									<Text size="xs" tone="muted" className="min-w-0 truncate">

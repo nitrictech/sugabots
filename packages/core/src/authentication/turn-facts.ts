@@ -265,5 +265,6 @@ export const answersAutomation = (answering: AnsweringValues) =>
 
 type AnsweringValues = { [Key in keyof Answering]: string | SQLWrapper };
 
-const turnAsker = ({ chatId, botId, triggerMessageId }: AnsweringValues) =>
+/** The member and automation behind a turn, for queries over scheduled requests. */
+export const turnAsker = ({ chatId, botId, triggerMessageId }: AnsweringValues) =>
 	sql`turn_asker((${chatId})::uuid, (${triggerMessageId})::uuid, (${botId})::uuid)`;

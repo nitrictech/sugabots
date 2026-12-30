@@ -1,0 +1,573 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "b6040add-7da3-4bc9-9d9c-40000799c8ce",
+  "prevIds": [
+    "a5b788cc-2a91-4ced-91af-89f9a3eb0f71",
+    "dafaad05-d026-4a95-ae5d-e602093282bf"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "queued_message"
+      ],
+      "writes": [
+        "s|tbl|public.queued_message",
+        "n|tbl|public.queued_message",
+        "e|tbl|public.queued_message",
+        "n|rel|public.queued_message",
+        "n|type|public.queued_message",
+        "n|rel|public.queued_message_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "chat_file",
+        "queued_message_id"
+      ],
+      "writes": [
+        "s|col|public.chat_file.queued_message_id",
+        "n|col|public.chat_file.queued_message_id",
+        "e|col|public.chat_file.queued_message_id"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "queued_message",
+        "queued_message_retry_idx"
+      ],
+      "writes": [
+        "s|idx|public.queued_message_retry_idx",
+        "n|idx|public.queued_message_retry_idx",
+        "e|idx|public.queued_message_retry_idx",
+        "n|rel|public.queued_message_retry_idx"
+      ],
+      "reads": [
+        "n|tbl|public.queued_message",
+        "n|sch|public",
+        "n|col|public.queued_message.chat_id",
+        "n|col|public.queued_message.author_member_id",
+        "n|col|public.queued_message.retry_key"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "chat_file",
+        "chat_file_queued_message_idx"
+      ],
+      "writes": [
+        "s|idx|public.chat_file_queued_message_idx",
+        "n|idx|public.chat_file_queued_message_idx",
+        "e|idx|public.chat_file_queued_message_idx",
+        "n|rel|public.chat_file_queued_message_idx"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.queued_message_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "queued_message"
+      ],
+      "writes": [
+        "s|fk|public.queued_message.queued_message_chat_id_chat_id_fkey",
+        "n|fk|public.queued_message.queued_message_chat_id_chat_id_fkey",
+        "e|fk|public.queued_message.queued_message_chat_id_chat_id_fkey",
+        "n|con|public.queued_message.queued_message_chat_id_chat_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.queued_message",
+        "n|sch|public",
+        "n|tbl|public.chat",
+        "n|sch|public",
+        "n|col|public.queued_message.chat_id",
+        "n|col|public.chat.id",
+        "e|uniqueness|public.chat.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "queued_message"
+      ],
+      "writes": [
+        "s|fk|public.queued_message.queued_message_author_member_id_user_id_fkey",
+        "n|fk|public.queued_message.queued_message_author_member_id_user_id_fkey",
+        "e|fk|public.queued_message.queued_message_author_member_id_user_id_fkey",
+        "n|con|public.queued_message.queued_message_author_member_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.queued_message",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.queued_message.author_member_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "queued_message"
+      ],
+      "writes": [
+        "s|fk|public.queued_message.queued_message_reply_to_message_id_message_id_fkey",
+        "n|fk|public.queued_message.queued_message_reply_to_message_id_message_id_fkey",
+        "e|fk|public.queued_message.queued_message_reply_to_message_id_message_id_fkey",
+        "n|con|public.queued_message.queued_message_reply_to_message_id_message_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.queued_message",
+        "n|sch|public",
+        "n|tbl|public.message",
+        "n|sch|public",
+        "n|col|public.queued_message.reply_to_message_id",
+        "n|col|public.message.id",
+        "e|uniqueness|public.message.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|fk|public.chat_file.chat_file_queued_message_id_queued_message_id_fkey",
+        "n|fk|public.chat_file.chat_file_queued_message_id_queued_message_id_fkey",
+        "e|fk|public.chat_file.chat_file_queued_message_id_queued_message_id_fkey",
+        "n|con|public.chat_file.chat_file_queued_message_id_queued_message_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|tbl|public.queued_message",
+        "n|sch|public",
+        "n|col|public.chat_file.queued_message_id",
+        "n|col|public.queued_message.id",
+        "e|uniqueness|public.queued_message.id"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "public",
+        "chat_file"
+      ],
+      "writes": [
+        "s|ck|public.chat_file.chat_file_source_valid"
+      ],
+      "reads": [
+        "n|tbl|public.chat_file",
+        "n|sch|public",
+        "n|col|public.chat_file.kind",
+        "n|col|public.chat_file.message_id",
+        "n|col|public.chat_file.queued_message_id",
+        "n|col|public.chat_file.position",
+        "n|col|public.chat_file.uploader_id",
+        "e|col|public.chat_file.kind",
+        "e|col|public.chat_file.message_id",
+        "e|col|public.chat_file.position",
+        "e|col|public.chat_file.uploader_id"
+      ],
+      "sqlHash": "ebe9970b78543f6e"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "queued_message",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "uuidv7()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "chat_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "author_member_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "retry_key",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "content",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "time_zone",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "reply_to_message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "revision",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "1",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "bot_ids",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "waiting_for",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "queued_message_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "queued_message_retry_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "chat_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "author_member_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "retry_key",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_queued_message_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "queued_message_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"queued_message_id\" is not null",
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "queued_message_chat_id_chat_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "chat_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "chat",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "queued_message_author_member_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "author_member_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "queued_message_reply_to_message_id_message_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "reply_to_message_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "message",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "chat_file",
+        "name": "chat_file_queued_message_id_queued_message_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "queued_message_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "queued_message",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "queued_message",
+        "name": "queued_message_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"public\",\"chat_file\",\"chat_file_source_valid\"]",
+      "set": {
+        "value": "case \"kind\"\n\t\t\t\twhen 'attachment' then num_nonnulls(\"message_id\", \"queued_message_id\") =\n\t\t\t\t\tcase when \"position\" is null then 0 else 1 end\n\t\t\t\telse \"uploader_id\" is null and \"message_id\" is not null and \"queued_message_id\" is null\n\t\t\t\t\tand \"position\" is not null\n\t\t\tend"
+      }
+    }
+  ]
+}

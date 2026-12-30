@@ -348,6 +348,26 @@ export const WhileABotReplies = meta.story({
 	},
 });
 
+/** Enter queues a follow-up with its files. Steer redirects the current reply. */
+export const QueueFollowUp = meta.story({
+	args: {
+		value: "Compare these figures with last quarter.",
+		attachments: withFiles([pricingPageReady]),
+		submitLabel: "Queue message",
+		queue: { onSteer: fn() },
+	},
+	play: async ({ args, canvas, userEvent }) => {
+		const input = canvas.getByRole("textbox");
+		await userEvent.click(input);
+		await userEvent.keyboard("{Enter}");
+		await expect(args.onSubmit).toHaveBeenCalledOnce();
+		await expect(args.queue?.onSteer).not.toHaveBeenCalled();
+		await userEvent.click(canvas.getByRole("button", { name: "Steer" }));
+		await expect(args.queue?.onSteer).toHaveBeenCalledOnce();
+		await expect(args.onSubmit).toHaveBeenCalledOnce();
+	},
+});
+
 /** With more than one bot answering, choose which reply to stop. */
 export const SeveralReplies = meta.story({
 	args: {

@@ -46,6 +46,7 @@ import {
 	toMember,
 	toParticipant,
 } from "./store/participants.ts";
+import { QueuedMessages } from "./store/queued-messages.ts";
 import { Turns } from "./turns/turns.ts";
 
 /**
@@ -97,7 +98,14 @@ export const make = Effect.gen(function* () {
 					);
 					if (!row) return yield* new ResourceHidden({ resource: "chat" });
 					const approvals = yield* approvalPermissionsIn(reach, row);
-					const details = toChatDetails(row, approvals, history.limit);
+					const queue =
+						reach.as.kind === "member"
+							? yield* QueuedMessages.forMember({
+									chatId,
+									authorMemberId: reach.as.place.actor.memberId,
+								})
+							: {};
+					const details = { ...toChatDetails(row, approvals, history.limit), ...queue };
 					const { automationId } = row;
 					if (!automationId) return details;
 					const [owned] = yield* query((db) =>

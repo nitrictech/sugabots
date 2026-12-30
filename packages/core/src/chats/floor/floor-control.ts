@@ -1,13 +1,19 @@
 export { BotHasNoModel } from "@sugabots/contracts/errors/chats";
 export * as FloorControl from "./floor-control.ts";
 
-import { type FloorTurnReason, helpersAskedBy, mentionedHandles } from "@sugabots/contracts";
+import {
+	type Floor,
+	type FloorTurnReason,
+	helpersAskedBy,
+	mentionedHandles,
+} from "@sugabots/contracts";
 import { BotHasNoModel } from "@sugabots/contracts/errors/chats";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { type Database, query, serviceOperations, transaction } from "../../database/database.ts";
 import type { DomainEvents } from "../../database/events/domain-events.ts";
-import { ACTIVE_TURN_STATUSES, message, turn } from "../../database/schema.ts";
+import { message } from "../../database/schema.ts";
 import { named } from "../../proofs/proof.ts";
 import type { ReachesChat } from "../../proofs/reaches-chat.ts";
 import { proveCanSteer } from "../../proofs/turn-control.ts";
@@ -22,21 +28,20 @@ import { type FloorMessage, floorOf, loadFloorScope, loadRepliedTurn } from "./f
 /** Who speaks after a message, in a chat of any type. */
 export interface Interface {
 	/**
-	 * Decides who speaks after the committed message `committed` (see
-	 * `floorOf`) and asks for them: brings each addressed bot into the chat,
+	 * Applies the floor planned before posting. Brings each addressed bot into the chat,
 	 * and asks for its turn, unless a turn of the bot's for the message's author,
-	 * who `poster` proves reaches the chat, already answers it: it steers that
-	 * turn once running, or joins it before it opens. A message that starts a
+	 * who `poster` proves reaches the chat, already answers it. Only a
+	 * deliberate steer or a live edit may redirect a reply. A message that starts a
 	 * chat has no `poster`, as no turn runs there yet.
 	 * Runs in the caller's transaction. A feed keeps a message for an unavailable
-	 * author or missing target and explains why nobody will answer. A required
-	 * turn without a model otherwise rolls the message back.
+	 * author or missing target and explains why nobody will answer. A queued
+	 * steer whose target ended after admission stays private.
 	 */
 	readonly giveFloor: <P, C>(
 		committed: FloorMessage,
 		poster: ReachesChat<P, C> | undefined,
-		requestedBotId?: string,
-	) => Effect.Effect<void, BotHasNoModel>;
+		plan: FloorPlan,
+	) => Effect.Effect<void, ResourceHidden>;
 	/**
 	 * Asks for the turns bots' messages give (GLOSSARY.md's "Collaboration"):
 	 * a helper's for each bot a completed reply asks for help (see
@@ -46,6 +51,45 @@ export interface Interface {
 	 */
 	readonly handler: DomainEvents.Handler<ChatEvent>;
 }
+
+interface FloorPlan {
+	readonly decision: Floor;
+	readonly delivery: { kind: "steer"; turnId: string } | { kind: "post" | "edit" | "separate" };
+}
+
+/** Resolve recipients before deciding whether to post now or queue privately. */
+export const planFloor = (
+	draft: Omit<FloorMessage, "id">,
+	{
+		requestedBotId,
+		editing,
+	}: {
+		requestedBotId?: string;
+		editing?: { content: string; botIds: string[] };
+	} = {},
+) =>
+	Effect.gen(function* () {
+		const scope = yield* query((db) => loadFloorScope(db, draft));
+		const decision: Floor = requestedBotId
+			? { kind: "turns", bots: [{ botId: requestedBotId, reason: "mention" }] }
+			: floorOf(scope);
+		if (decision.kind !== "turns") return decision;
+		for (const { botId } of decision.bots) {
+			const bot = scope.projectBots.find(({ id }) => id === botId);
+			if (!bot?.hasModel) return yield* new BotHasNoModel();
+			// A changed handle or lead must not redirect saved text. Only a
+			// mention added in this edit can introduce a new recipient.
+			if (
+				editing &&
+				!editing.botIds.includes(botId) &&
+				(!bot.handle ||
+					mentionedHandles(editing.content).includes(bot.handle) ||
+					!mentionedHandles(draft.content).includes(bot.handle))
+			)
+				return yield* new ResourceHidden({ resource: "bot" });
+		}
+		return decision;
+	});
 
 export class Service extends Context.Service<Service, Interface>()("@sugabots/core/FloorControl") {
 	declare readonly [Tier]: "process";
@@ -58,136 +102,81 @@ export const make = Effect.gen(function* () {
 	const turns = yield* Turns.Service;
 	const controls = yield* Turns.Controls;
 
-	/**
-	 * Whether the member's message `request.triggerMessageId`, which the floor
-	 * gives the bot `request.botId`, is answered by a turn of theirs the bot
-	 * already has, rather than needing a turn of its own: it joins their turn
-	 * not yet opened, which reads it when it starts, or steers their turn
-	 * running or waiting for approvals. `poster`, the message's author, proves
-	 * they reach the chat; a message with none answers no turn already there.
-	 * It holds the opening of the bot's turns first, as opening one does, so the
-	 * message does exactly one of the two, or neither.
-	 */
+	/** Ordinary messages can join an unopened turn. Only a live edit can
+	 * choose a turn here. A member's explicit steer is bound to one reply. */
 	const answeredByTurnOfTheirs = <P, C>(
 		request: Turns.TurnRequests.TurnRequest & { reason: FloorTurnReason },
 		poster: ReachesChat<P, C> | undefined,
+		delivery: FloorPlan["delivery"],
 	) =>
 		Effect.gen(function* () {
-			if (!poster) return false;
+			if (!poster || request.separate) return false;
 			const acting = poster.principal.value;
 			if (acting._tag !== "UserSession") return false;
-			const held = yield* Turns.TurnRequests.holdOpening(request);
-			if (
-				held &&
-				!held.opened &&
-				Turns.TurnRequests.joinsUnopened({ ...request, askerId: acting.userId }, held.running)
-			) {
-				yield* recordJoins([request.triggerMessageId], {
-					botId: held.running.botId,
-					triggerMessageId: held.running.triggerMessageId,
-				});
-				return true;
+			if (delivery.kind !== "steer") {
+				const held = yield* Turns.TurnRequests.holdOpening(request);
+				if (
+					held &&
+					!held.opened &&
+					Turns.TurnRequests.joinsUnopened({ ...request, askerId: acting.userId }, held.running)
+				) {
+					yield* recordJoins([request.triggerMessageId], held.running);
+					return true;
+				}
+				if (delivery.kind !== "edit") return false;
 			}
-			// Several may be active once a turn waiting for approval gives up its
-			// lane; the newest the member may steer is theirs. Their rows are
-			// locked by id, in the lock order (see `TurnStore`'s `lockedTurn`).
-			const working = yield* query((db) =>
-				db
-					.select({ id: turn.id, startedAt: turn.startedAt })
-					.from(turn)
-					.where(
-						and(
-							eq(turn.chatId, request.chatId),
-							eq(turn.botId, request.botId),
-							eq(turn.askedByAutomation, false),
-							inArray(turn.status, [...ACTIVE_TURN_STATUSES]),
-							isNull(turn.endRequested),
-						),
-					)
-					.orderBy(asc(turn.id))
-					.for("update"),
-			);
-			// Sorted stably from newest id first, so turns started at once keep that order.
-			const newestFirst = working
-				.toReversed()
-				.toSorted((left, right) => right.startedAt.getTime() - left.startedAt.getTime());
-			for (const candidate of newestFirst) {
-				const steered = yield* named(candidate.id, (turnId) =>
-					proveCanSteer(poster, turnId).pipe(
-						Effect.flatMap((canSteer) =>
-							controls.steer(canSteer, {
-								messageId: request.triggerMessageId,
-								reason: request.reason,
-							}),
-						),
-						// Anyone but its asker gets a turn of their own.
-						Effect.catchTags({
-							ActionForbidden: () => Effect.succeed(false),
-							ResourceHidden: () => Effect.succeed(false),
+
+			const target =
+				delivery.kind === "steer"
+					? delivery.turnId
+					: yield* Turns.TurnRequests.lockSteerTarget(request.chatId, request.botId, acting.userId);
+			if (!target) return false;
+			const steered = yield* named(target, (turnId) =>
+				proveCanSteer(poster, turnId).pipe(
+					Effect.flatMap((canSteer) =>
+						controls.steer(canSteer, {
+							messageId: request.triggerMessageId,
+							reason: request.reason,
 						}),
 					),
-				);
-				if (steered) return true;
-			}
-			return false;
+					Effect.catch(() => Effect.succeed(false)),
+				),
+			);
+			if (!steered && delivery.kind === "steer")
+				return yield* new ResourceHidden({ resource: "turn" });
+			return steered;
 		});
 
-	/**
-	 * Gives the floor to the bots `requests` name, each on the message they
-	 * answer, in the lock order (see `TurnStore`'s `lockedTurn`): first each
-	 * bot's turn opening and turn rows, as a steer takes them, then each bot's
-	 * lane, as asking for a turn takes it, each by bot id.
-	 */
-	const answerOrAsk = <P, C>(
-		requests: ReadonlyArray<Turns.TurnRequests.TurnRequest & { reason: FloorTurnReason }>,
-		poster: ReachesChat<P, C> | undefined,
-	) =>
-		Effect.gen(function* () {
-			const byBot = requests.toSorted((left, right) => left.botId.localeCompare(right.botId));
-			const asks: Turns.TurnRequests.TurnRequest[] = [];
-			for (const request of byBot) {
-				if (!(yield* answeredByTurnOfTheirs(request, poster))) asks.push(request);
-			}
-			for (const request of asks) yield* turns.ask(request);
-		});
-
-	const giveFloor: Interface["giveFloor"] = (committed, poster, requestedBotId) =>
+	const giveFloor: Interface["giveFloor"] = (committed, poster, { decision, delivery }) =>
 		operation(
 			"giveFloor",
 			transaction(
 				Effect.gen(function* () {
-					const scope = yield* query((db) => loadFloorScope(db, committed));
-					const decision = requestedBotId
-						? {
-								kind: "turns" as const,
-								bots: [{ botId: requestedBotId, reason: "mention" as const }],
-							}
-						: floorOf(scope);
 					if (decision.kind === "nobody") return;
 					if (decision.kind === "unavailable") {
 						return yield* emit([
 							ChatEvent.FeedReplyUnavailable({ chatId: committed.chatId, notice: decision.notice }),
 						]);
 					}
-					const modelled = new Set(
-						scope.projectBots.flatMap((bot) => (bot.hasModel ? [bot.id] : [])),
-					);
-					if (decision.bots.some(({ botId }) => !modelled.has(botId))) {
-						return yield* new BotHasNoModel();
-					}
 					yield* chats.addBots(
 						committed.chatId,
 						decision.bots.map(({ botId }) => botId),
 					);
-					yield* answerOrAsk(
-						decision.bots.map(({ botId, reason }) => ({
+					// Take opening and turn locks before lanes, each in bot id order.
+					const asks: Turns.TurnRequests.TurnRequest[] = [];
+					for (const { botId, reason } of decision.bots.toSorted((a, b) =>
+						a.botId.localeCompare(b.botId),
+					)) {
+						const request = {
 							chatId: committed.chatId,
 							botId,
 							triggerMessageId: committed.id,
+							...(delivery.kind === "separate" && { separate: true as const }),
 							reason,
-						})),
-						poster,
-					);
+						};
+						if (!(yield* answeredByTurnOfTheirs(request, poster, delivery))) asks.push(request);
+					}
+					for (const request of asks) yield* turns.ask(request);
 				}),
 			),
 		);

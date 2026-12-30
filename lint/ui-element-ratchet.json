@@ -3,7 +3,7 @@
 		"<span> classes": 12
 	},
 	"packages/web/src/screens/ChatComposer.tsx": {
-		"<button> classes": 12,
+		"<button> classes": 4,
 		"<div> classes": 29,
 		"<span> classes": 16
 	},

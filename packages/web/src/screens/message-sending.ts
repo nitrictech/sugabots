@@ -29,7 +29,7 @@ export interface MessageSending {
 	 * Sends the draft, clearing it. One that does not go comes back whole,
 	 * once the composer is empty.
 	 */
-	submit: () => Promise<void>;
+	submit: (delivery?: "queue" | { steerTurnId: string }) => Promise<void>;
 	discard: () => void;
 	/** Whether a message is on its way. */
 	pending: boolean;
@@ -114,7 +114,7 @@ export function useMessageSending({
 		attachments.restoreFilesIfEmpty,
 	]);
 
-	async function submit() {
+	async function submit(delivery?: "queue" | { steerTurnId: string }) {
 		if (send.isPending) return;
 		setStartError(undefined);
 		setPutBackAfter(undefined);
@@ -152,15 +152,16 @@ export function useMessageSending({
 		setReplyingTo(undefined);
 		try {
 			const sending = send.mutateAsync({
+				...(delivery === "queue" ? { expectQueued: true } : delivery),
 				retryKey,
 				message,
 				replyTo: replyingTo,
 				files: files.parts,
 			});
-			scrollToLatest();
-			await sending;
+			if (delivery !== "queue") scrollToLatest();
+			const receipt = await sending;
 			settleSent(memberId, chatId, retryKey);
-			scrollToLatest();
+			if (!receipt?.queued) scrollToLatest();
 		} catch (failure) {
 			settleNotSent(memberId, chatId, retryKey);
 			if (open.current) takenFiles.current.set(retryKey, { files, failure });

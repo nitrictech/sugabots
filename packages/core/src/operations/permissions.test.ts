@@ -792,6 +792,14 @@ const rows: {
 		input: ({ a }) => ({ projectId: a.project, retryKey: crypto.randomUUID(), message: "Hello" }),
 		outcomes: memberInJ,
 	},
+	"chats.changeQueuedMessage": {
+		input: async (fixture) => ({
+			...(await freshChat(fixture)),
+			messageId: crypto.randomUUID(),
+			change: { kind: "remove" },
+		}),
+		outcomes: memberInJ,
+	},
 	"chats.send": {
 		input: async (fixture) => ({
 			...(await freshChat(fixture)),

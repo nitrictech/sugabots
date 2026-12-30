@@ -45,6 +45,8 @@ export function asMember(call: CallOperation, memberId: string) {
 		renameChat: (input: { chatId: string; name: string }) => as("chats.renameChat", input),
 		setResolved: (input: { chatId: string; resolved: boolean }) => as("chats.setResolved", input),
 		markRead: (chatId: string) => as("chats.markRead", { chatId }),
+		changeQueuedMessage: (input: InputOf<"chats.changeQueuedMessage">) =>
+			as("chats.changeQueuedMessage", input),
 		send: (input: InputOf<"chats.send">) => as("chats.send", input),
 		/** Reactions to messages, by the message's id. */
 		reactions: {

@@ -12,6 +12,7 @@ import {
 	MAX_REACTION_EMOJI_PER_MESSAGE,
 	type Message,
 	type MessageReaction,
+	type MessageReplyTo,
 	type SystemBotKey,
 	type WrittenFilePart,
 } from "@sugabots/contracts";
@@ -47,6 +48,7 @@ import {
 	readCursor,
 	systemChat,
 	turn,
+	workspace,
 } from "../../database/schema.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { processLayer, Tier } from "../../tiers.ts";
@@ -54,7 +56,7 @@ import { automationFeedId } from "../automations/automation.ts";
 import { ChatEvents } from "../chat-events.ts";
 import { ChatEvent } from "../events.ts";
 import type { StoredMessagePart } from "../sql.ts";
-import { loadFileParts, toFilePart } from "./file-parts.ts";
+import { orderedFiles, toFilePart } from "./file-parts.ts";
 import {
 	authorRow,
 	automationResultOf,
@@ -62,6 +64,8 @@ import {
 	type MemberIdentity,
 	memberAuthor,
 	memberColumns,
+	messageFromRelations,
+	messageRelations,
 	quotedMessageColumns,
 	reactionColumns,
 	toMember,
@@ -70,6 +74,7 @@ import {
 	toReplyTo,
 	withReplyTo,
 } from "./participants.ts";
+import { QueuedMessages } from "./queued-messages.ts";
 
 /**
  * The only writer of `chat` and of each kind's own table, except a run's,
@@ -122,33 +127,13 @@ export interface Interface {
 		owned: Pick<schema.AutomationRow, "id" | "workspaceId" | "name">,
 		leadBotId: string | null,
 	) => Effect.Effect<schema.PlacedChatRow>;
-	/**
-	 * Posts a member's message with the files they attach, making them a
-	 * participant. Posting a message again with the same
-	 * `retryKey` for the same author and chat returns the message already posted.
-	 * Reusing it with different content, files or a quote fails.
-	 * Fails with `UnsentAttachmentsNotFound`, posting nothing, when an attachment is not
-	 * one of the author's unsent uploads in the chat.
-	 */
-	readonly insertMemberPost: (input: {
-		retryKey: string;
-		timeZone?: string;
-		chatId: string;
-		author: MemberIdentity;
-		/** May be empty when the message carries files. */
-		content: string;
-		/** Ids of the author's uploads to attach. */
-		attachments: readonly string[];
-		/** The files copied into the project with the message, which it shows. */
-		writtenFiles?: readonly WrittenFilePart[];
-		/** The id of the message in the chat that this one quotes and answers. */
-		replyTo?: string;
-	}) => Effect.Effect<
-		Posted | AlreadyPosted,
-		| ResourceHidden
-		| MessageRetryKeyConflict
-		| ReplyTargetNotFound
-		| ChatFileStore.UnsentAttachmentsNotFound
+	/** Posts a prepared message and claims its files for the chat. */
+	readonly insertMemberPost: (
+		input: PreparedPost,
+	) => Effect.Effect<
+		Message,
+		ResourceHidden | ChatFileStore.UnsentAttachmentsNotFound,
+		Transaction
 	>;
 	/** Brings bots into the chat, announcing the ones who were not there yet. */
 	readonly addBots: (chatId: string, botIds: readonly string[]) => Effect.Effect<void>;
@@ -421,7 +406,7 @@ export const make = Effect.gen(function* () {
 					Effect.gen(function* () {
 						if (input.startRetryKey) {
 							const retryKey = input.startRetryKey;
-							yield* lockMessageRetry("start", input.projectId, input.startedById, retryKey);
+							yield* lockStartRetry(input.projectId, input.startedById, retryKey);
 							const [existing] = yield* query((db) =>
 								db
 									.select({ id: projectChat.chatId })
@@ -458,7 +443,7 @@ export const make = Effect.gen(function* () {
 						// One bot per chat: the briefing bot writes the first message without joining.
 						if (input.startRetryKey) {
 							const retryKey = input.startRetryKey;
-							yield* lockMessageRetry("start", input.projectId, input.startedById, retryKey);
+							yield* lockStartRetry(input.projectId, input.startedById, retryKey);
 							const [existing] = yield* query((db) =>
 								db
 									.select({ id: projectChat.chatId })
@@ -575,54 +560,18 @@ export const make = Effect.gen(function* () {
 				"insertMemberPost",
 				transaction(
 					Effect.gen(function* () {
-						yield* lockMessageRetry("send", input.chatId, input.author.id, input.retryKey);
-						const [existing] = yield* query((db) =>
-							db
-								.select()
-								.from(message)
-								.where(
-									and(
-										eq(message.chatId, input.chatId),
-										eq(message.authorMemberId, input.author.id),
-										eq(message.retryKey, input.retryKey),
-									),
-								)
-								.limit(1),
-						);
 						const author = memberAuthor(input.author);
-						if (existing) {
-							const attached =
-								(yield* query((db) => loadFileParts(db, [existing.id]))).get(existing.id) ?? [];
-							if (
-								existing.content !== input.content ||
-								(existing.replyToMessageId ?? undefined) !== input.replyTo ||
-								!sameIds(
-									attached.map(({ id }) => id),
-									input.attachments,
-								)
-							) {
-								return yield* new MessageRetryKeyConflict();
-							}
-							const replyTo = yield* quotedIn(existing.chatId, existing.replyToMessageId);
-							return {
-								_tag: "AlreadyPosted",
-								message: withReplyTo(toMessage(existing, author, { files: attached }), replyTo),
-							} as const;
-						}
-						// Lock before inserting a message: its foreign key would otherwise
-						// block a deletion that this post is waiting on.
 						const [changed] = yield* touchChat(input.chatId);
 						if (!changed) return yield* new ResourceHidden({ resource: "chat" });
-						const replyTo = yield* quotedIn(input.chatId, input.replyTo);
-						if (input.replyTo && !replyTo) return yield* new ReplyTargetNotFound();
 						const created = yield* insertTextMessage(
 							{
+								id: input.id,
 								retryKey: input.retryKey,
 								chatId: input.chatId,
 								authorMemberId: input.author.id,
 								timeZone: input.timeZone,
 								content: input.content,
-								replyToMessageId: input.replyTo,
+								replyToMessageId: input.replyTo?.id,
 							},
 							input.writtenFiles,
 						);
@@ -632,17 +581,13 @@ export const make = Effect.gen(function* () {
 								.values({ chatId: input.chatId, memberId: input.author.id })
 								.onConflictDoNothing(),
 						);
-						const attached =
-							input.attachments.length === 0
-								? []
-								: (yield* files.attach({
-										chatId: input.chatId,
-										messageId: created.id,
-										uploaderId: input.author.id,
-										fileIds: input.attachments,
-									})).map(toFilePart);
-						const posted = withReplyTo(toMessage(created, author, { files: attached }), replyTo);
-						return { _tag: "Posted", message: posted } as const;
+						const attached = (yield* files.attach({
+							chatId: input.chatId,
+							messageId: created.id,
+							uploaderId: input.author.id,
+							fileIds: input.attachments,
+						})).map(toFilePart);
+						return withReplyTo(toMessage(created, author, { files: attached }), input.replyTo);
 					}),
 				),
 			),
@@ -904,35 +849,120 @@ export const holdIfPresent = Effect.fn("ChatStore.holdIfPresent")(function* (cha
 	return found !== undefined;
 });
 
-/** A message posted now, and announced. */
-export interface Posted {
-	readonly _tag: "Posted";
-	readonly message: Message;
+interface MemberPost {
+	readonly id?: string;
+	readonly retryKey: string;
+	readonly timeZone?: string;
+	readonly chatId: string;
+	readonly author: MemberIdentity;
+	readonly content: string;
+	readonly attachments: readonly string[];
+	readonly writtenFiles?: readonly WrittenFilePart[];
 }
 
-/** A message posted before with the same id, content and files, returned as it was. */
-export interface AlreadyPosted {
-	readonly _tag: "AlreadyPosted";
-	readonly message: Message;
+export interface PreparedPost extends MemberPost {
+	readonly _tag: "New";
+	readonly replyTo?: MessageReplyTo;
 }
 
-/**
- * lockMessageRetry serializes attempts with the same retry key, author and
- * destination until the transaction ends.
- */
-const lockMessageRetry = (
-	kind: "start" | "send",
-	destinationId: string,
-	memberId: string,
-	retryKey: string,
-) =>
+/** A saved message can become public without another member request.
+ * Hold membership steady from before the chat lock through publication,
+ * in the same order as changes to workspace access. */
+export const holdForQueue = (chatId: string) =>
+	Effect.gen(function* () {
+		yield* Transaction;
+		yield* query((db) =>
+			db
+				.select({ id: workspace.id })
+				.from(workspace)
+				.innerJoin(chat, eq(chat.workspaceId, workspace.id))
+				.where(eq(chat.id, chatId))
+				.for("share", { of: workspace }),
+		);
+		return yield* holdForPost(chatId);
+	});
+
+/** Serialize posting, queue changes and delivery before looking up the retry key.
+ * NO KEY UPDATE still lets a tool holding a turn lock reference this chat. */
+const holdForPost = (chatId: string) =>
+	Effect.gen(function* () {
+		yield* Transaction;
+		const [found] = yield* query((db) =>
+			db.select({ kind: chat.kind }).from(chat).where(eq(chat.id, chatId)).for("no key update"),
+		);
+		// Reopening a resolved run will need its row. Take it before any
+		// turn openings, in the same order as starting the run.
+		if (found?.kind === "run") {
+			yield* query((db) =>
+				db
+					.select({ id: automationRun.id })
+					.from(automationRun)
+					.where(
+						and(eq(automationRun.chatId, chatId), sql`${automationRun.resolvedAt} is not null`),
+					)
+					.for("no key update"),
+			);
+		}
+		return found !== undefined;
+	});
+
+/** A retry can race either side of delivery. Both receipts name the same
+ * message, even after its recipient or the floor has changed. */
+export const prepareMemberPost = (input: MemberPost & { replyTo?: string }) =>
+	Effect.gen(function* () {
+		// Delivery already holds the chat and has the exact queue entry.
+		if (!input.id && !(yield* holdForPost(input.chatId)))
+			return yield* new ResourceHidden({ resource: "chat" });
+		const where = {
+			chatId: input.chatId,
+			authorMemberId: input.author.id,
+			retryKey: input.retryKey,
+		};
+		const posted = input.id
+			? undefined
+			: yield* query((db) =>
+					db.query.message.findFirst({
+						where,
+						with: messageRelations(chatWorkspace(input.chatId)),
+					}),
+				);
+		const queued =
+			input.id || posted
+				? undefined
+				: yield* query((db) =>
+						db.query.queuedMessage.findFirst({ where, with: { files: orderedFiles } }),
+					);
+		const prior = posted ?? queued;
+		if (
+			prior &&
+			(prior.content !== input.content ||
+				(prior.replyToMessageId ?? undefined) !== input.replyTo ||
+				!sameIds(
+					prior.files.map(({ id }) => id),
+					input.attachments,
+				))
+		)
+			return yield* new MessageRetryKeyConflict();
+		if (posted) return { _tag: "Receipt", message: messageFromRelations(posted) } as const;
+		const replyTo = yield* quotedIn(input.chatId, input.replyTo);
+		if (input.replyTo && !replyTo) return yield* new ReplyTargetNotFound();
+		const draft = { ...input, _tag: "New", replyTo } satisfies PreparedPost;
+		if (queued)
+			return {
+				_tag: "Receipt",
+				message: QueuedMessages.receipt(draft, queued),
+			} as const;
+		return draft;
+	});
+
+/** Serialize attempts to start the same chat before there is a chat row to lock. */
+const lockStartRetry = (projectId: string, memberId: string, retryKey: string) =>
 	query((db) =>
 		db.execute(
-			sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["message", kind, destinationId.toLowerCase(), memberId, retryKey.toLowerCase()])}, 0))`,
+			sql`select pg_advisory_xact_lock(hashtextextended(${JSON.stringify(["message", "start", projectId.toLowerCase(), memberId, retryKey.toLowerCase()])}, 0))`,
 		),
 	);
 
-/** The message `messageId` in `chatId`, as a reply quotes it, or nothing when it is not there. */
 /**
  * Writes a finished message of `content`, its parts being that text, unless
  * it is empty, and then `moreParts`.
@@ -967,7 +997,8 @@ const touchChat = (chatId: string) =>
 		),
 	);
 
-const quotedIn = (chatId: string, messageId: string | null | undefined) =>
+/** The message `messageId` in `chatId`, as a reply quotes it, or nothing when it is not there. */
+export const quotedIn = (chatId: string, messageId: string | null | undefined) =>
 	messageId
 		? query((db) =>
 				db.query.message.findFirst({
@@ -978,7 +1009,7 @@ const quotedIn = (chatId: string, messageId: string | null | undefined) =>
 		: Effect.succeed(undefined);
 
 /** Whether two lists hold the same ids, in any order. */
-function sameIds(left: readonly string[], right: readonly string[]): boolean {
+export function sameIds(left: readonly string[], right: readonly string[]): boolean {
 	const wanted = new Set(right);
 	return left.length === wanted.size && left.every((id) => wanted.has(id));
 }

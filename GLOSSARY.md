@@ -210,7 +210,8 @@ See [the bot loop](https://github.com/nitrictech/sugabots-architecture-docs/blob
 | **Turn** | One bot's work on a reply. Each **step** consists of a model request and its tool calls. If the bot or its asker loses access, affected work stops and its results are withheld. | run (an automation's), job, generation, response |
 | **Asker** | The member whose task a bot and its helpers are handling. | requester, initiator, user |
 | **Turn bounds** | What a bot can use during one turn. An automation in a personal project needs its own cross-project grant. | scope, sandbox, context |
-| **Steer** | A message from the asker that redirects a running turn at the next step and withdraws pending approval. | nudge, inject, follow-up |
+| **Queued message** | A message the asker keeps private until the current reply finishes. Queued messages are posted in order, each starting its own turn. | |
+| **Steer** | A message the asker explicitly chooses to redirect a running turn at the next step and withdraw pending approval. | nudge, inject, follow-up |
 | **Interrupt** | Stop a reply or run and withdraw pending approvals. Any project member can stop project work. Only the asker can redirect it. | cancel, abort, halt, kill |
 | **Thinking** | Extra text a provider returns for display with a reply. The same audience can read both. | reasoning (except in a model provider's API), chain of thought, thoughts |
 | **Lane** | A key that admits one workflow at a time. | queue, mutex, slot |

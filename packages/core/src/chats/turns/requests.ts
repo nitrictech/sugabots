@@ -2,14 +2,14 @@ import { uuidSchema } from "@sugabots/contracts/uuid";
 
 export * as TurnRequests from "./requests.ts";
 
-import { and, asc, eq, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { Context, Effect, Schema, SchemaGetter } from "effect";
-import { answersAutomation } from "../../authentication/turn-facts.ts";
+import { answersAutomation, turnAsker } from "../../authentication/turn-facts.ts";
 import { query } from "../../database/database.ts";
 import { Tier } from "../../tiers.ts";
 import { Lanes } from "../../workflows/lanes.ts";
 import { lane, laneRequest } from "../../workflows/sql.ts";
-import { TURN_WORKFLOW, type TurnReason, turn } from "../sql.ts";
+import { ACTIVE_TURN_STATUSES, message, TURN_WORKFLOW, type TurnReason, turn } from "../sql.ts";
 
 /**
  * Asking for a bot's turn. Core decides when a turn is asked for and how it
@@ -71,11 +71,13 @@ export const TurnRequest = Schema.Struct({
 	 * which joins another.
 	 */
 	askerId: Schema.optional(Schema.NullOr(Schema.String)),
+	/** A delivered follow-up gets its own reply even if its bot is busy again. */
+	separate: Schema.optionalKey(Schema.Literal(true)),
 });
 export type TurnRequest = typeof TurnRequest.Type;
 
 /** A turn is one bot answering one message, so that is what identifies the workflow running it. */
-export const executionKey = (request: TurnRequest) =>
+export const executionKey = (request: Pick<TurnRequest, "chatId" | "botId" | "triggerMessageId">) =>
 	`${request.chatId}/${request.botId}/${request.triggerMessageId}`;
 
 /** One turn per bot per chat at a time; the turn reads everything posted while it waited. */
@@ -108,9 +110,91 @@ export const admission = (request: TurnRequest) => ({
 
 /** Whether the turn `request` may join, or be joined by, another waiting for the same member. */
 const joinsWaiting = (request: TurnRequest): request is TurnRequest & { askerId: string } =>
+	!request.separate &&
 	request.reason !== "automation" &&
 	!answersAlone(request.reason) &&
 	typeof request.askerId === "string";
+
+/** Lock the exact reply before accepting a steer. Only live edits choose
+ * the latest reply when the editor has more than one awaiting approval. */
+export const lockSteerTarget = (chatId: string, botId: string, memberId: string, turnId?: string) =>
+	query((db) =>
+		db
+			.select({ id: turn.id })
+			.from(turn)
+			.where(
+				and(
+					eq(turn.chatId, chatId),
+					eq(turn.botId, botId),
+					eq(turn.askerId, memberId),
+					eq(turn.askedByAutomation, false),
+					inArray(turn.status, ACTIVE_TURN_STATUSES),
+					isNull(turn.endRequested),
+					turnId ? eq(turn.id, turnId) : undefined,
+				),
+			)
+			.orderBy(desc(turn.startedAt), desc(turn.id))
+			.limit(1)
+			.for("update"),
+	).pipe(Effect.map(([target]) => target?.id));
+
+/** Turn requests that hold a lane or wait to start in this chat. */
+export const scheduledTurns = (chatId: string) => sql`
+	select ${lane.payload} from ${lane}
+	where ${lane.subject} = ${chatId} and ${lane.workflow} = ${TURN_WORKFLOW} and ${lane.state} <> 'idle'
+	union all
+	select ${laneRequest.payload} from ${laneRequest}
+	join ${lane} on ${lane.key} = ${laneRequest.laneKey}
+	where ${lane.subject} = ${chatId} and ${laneRequest.workflow} = ${TURN_WORKFLOW}`;
+
+export interface PendingReply {
+	botId: string;
+	triggerMessageId: string;
+	askingBotId: string | null;
+	turnId: string | null;
+}
+
+/**
+ * The replies for this member, including work a bot asked helpers to do and
+ * its hand-back. A turn can be waiting for approval with no lane, or have a
+ * lane but no turn row yet. Read both in the same snapshot. A queued message
+ * can wait for either, but only a running or waiting turn can be steered.
+ * Ordinary messages still join their asker's first unopened turn.
+ */
+export const repliesFor = (chatId: string, memberId: string) =>
+	query((db) =>
+		db.execute<PendingReply>(
+			sql`
+				with scheduled(payload) as (${scheduledTurns(chatId)}), replies(bot_id, trigger_id, reason, turn_id) as (
+					select ${turn.botId}, ${turn.triggerMessageId}, ${turn.reason},
+						case when ${turn.endRequested} is null and not ${turn.retrying} then ${turn.id} end
+					from ${turn}
+					where ${turn.chatId} = ${chatId} and ${turn.askerId} = ${memberId}
+						and not ${turn.askedByAutomation}
+						and (${inArray(turn.status, ACTIVE_TURN_STATUSES)} or ${turn.retrying})
+					union all
+					select (payload->>'botId')::uuid, (payload->>'triggerMessageId')::uuid, payload->>'reason', null
+					from scheduled
+					cross join lateral ${turnAsker({
+						chatId,
+						botId: sql`payload->>'botId'`,
+						triggerMessageId: sql`payload->>'triggerMessageId'`,
+					})} as asker
+					where (payload->>'separate' = 'true' or payload->>'reason' in ('collaboration', 'hand_back', 'resume'))
+						and asker.member_id = ${memberId} and not asker.automation
+					and not exists (
+						select 1 from ${turn} where ${turn.botId} = (payload->>'botId')::uuid
+							and ${turn.triggerMessageId} = (payload->>'triggerMessageId')::uuid
+					)
+				)
+				select replies.bot_id as "botId", replies.trigger_id as "triggerMessageId",
+					replies.turn_id as "turnId", ${message.authorBotId} as "askingBotId"
+				from replies left join ${message} on replies.reason = 'collaboration' and ${message.id} = replies.trigger_id
+				order by replies.turn_id nulls first
+			`,
+			"objects",
+		),
+	);
 
 /**
  * Whether the lanes of the chat `chatId` hold a turn for `reason` on the
@@ -137,7 +221,7 @@ export const heldInLane = (
  * `request.chatId` until the caller's transaction ends, and says which turn its
  * lane runs: none when it is idle, and whether that turn has opened. Opening a
  * turn holds the same (see `TurnStore.openReplyTurn`), so a message deciding
- * whether to join a turn not yet opened, or to steer it once it has, sees it
+ * whether to join a turn not yet opened, queue behind it or steer it, sees it
  * one way or the other, never in between.
  *
  * An advisory lock rather than the lane's row: ending a turn locks its row and
@@ -189,8 +273,8 @@ export const lockOpening = (request: Pick<TurnRequest, "chatId" | "botId">) =>
  * `admission` decides: at most one waits for its member, as each later one
  * joins it. Others for the same member may wait too, such as a personal bot's
  * automation run, which acts for its creator but is never joined. A turn
- * queued to resume after approval already has its prompt and takes new
- * messages as steers.
+ * queued to resume after approval already has its prompt. Only an explicit
+ * steer can add a message to it.
  */
 export const waitingFor = (request: TurnRequest & { askerId: string }) =>
 	Effect.map(
