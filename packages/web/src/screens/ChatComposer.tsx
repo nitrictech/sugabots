@@ -280,6 +280,7 @@ export function ChatComposer({
 	const menuId = `${id}-suggestions`;
 	const heldId = `${id}-held`;
 	const editor = useRef<MentionEditorHandle>(null);
+	const strips = useRef<HTMLDivElement>(null);
 	const draftBox = useRef<HTMLDivElement>(null);
 	// The tall draft starts above its buttons unless only a single row fits.
 	const wrapped = useDraftWrapped(draftBox, value) || newChat;
@@ -414,7 +415,9 @@ export function ChatComposer({
 		>
 			{menu?.kind === "mention" && (
 				<SuggestionList
+					key={menu.typed.query}
 					id={menuId}
+					strips={strips}
 					label="Who to mention"
 					items={menu.matches}
 					itemKey={mentionTargetKey}
@@ -427,7 +430,9 @@ export function ChatComposer({
 			)}
 			{menu?.kind === "emoji" && (
 				<SuggestionList
+					key={menu.typed.query}
 					id={menuId}
+					strips={strips}
 					label="Emoji matching what was typed"
 					items={menu.matches}
 					itemKey={(emoji) => emoji.emoji}
@@ -456,7 +461,10 @@ export function ChatComposer({
 				// and the draft is uncovered above them.
 				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
 			>
-				<div className="-mx-1.5 -mt-1.5 mb-1 flex min-w-0 grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
+				<div
+					ref={strips}
+					className="-mx-1.5 -mt-1.5 mb-1 flex min-w-0 grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1"
+				>
 					{notice}
 					{replyingTo && (
 						<ReplyingToStrip message={replyingTo.message} onCancel={replyingTo.onCancel} />
@@ -827,6 +835,7 @@ function openMenu(
  */
 function SuggestionList<Item>({
 	id,
+	strips,
 	label,
 	items,
 	itemKey,
@@ -836,6 +845,7 @@ function SuggestionList<Item>({
 	children: renderItem,
 }: {
 	id: string;
+	strips: RefObject<HTMLDivElement | null>;
 	label: string;
 	items: readonly Item[];
 	itemKey: (item: Item) => string;
@@ -848,7 +858,8 @@ function SuggestionList<Item>({
 	useLayoutEffect(() => {
 		const menu = list.current;
 		const form = menu?.closest("form");
-		if (!menu || !form) return;
+		const aboveDraft = strips.current;
+		if (!menu || !form || !aboveDraft) return;
 		// The space above the draft changes as it wraps, the keyboard opens or the header moves.
 		const viewport = form.closest(".flex-chat-viewport") ?? document.documentElement;
 		const fit = () => {
@@ -856,6 +867,7 @@ function SuggestionList<Item>({
 				viewport.getBoundingClientRect().top +
 				Number.parseFloat(getComputedStyle(viewport).paddingTop);
 			menu.style.setProperty("--space-above-draft", `${form.getBoundingClientRect().top - top}px`);
+			menu.style.setProperty("--strip-height", `${aboveDraft.offsetHeight}px`);
 
 			// Scroll only the choices. Scrolling the chat would lose the reader's place.
 			const option = menu.children[selected]?.getBoundingClientRect();
@@ -867,6 +879,7 @@ function SuggestionList<Item>({
 		};
 		const observer = new ResizeObserver(fit);
 		observer.observe(form);
+		observer.observe(aboveDraft);
 		observer.observe(viewport);
 		viewport.addEventListener("scroll", fit);
 		fit();
@@ -874,7 +887,7 @@ function SuggestionList<Item>({
 			observer.disconnect();
 			viewport.removeEventListener("scroll", fit);
 		};
-	}, [selected]);
+	}, [selected, strips]);
 	return (
 		<div
 			ref={list}

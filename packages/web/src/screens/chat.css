@@ -18,12 +18,15 @@
 	max-height: min(10rem, 33cqh);
 }
 
-/* Keep one choice visible even if it has to sit over part of the reply or attachment strip. */
+/* A choice can overlap a strip or the floating header, but must leave the draft and its buttons clear. */
 @utility fit-chat-suggestions {
 	--gap: calc(1.5 * var(--spacing));
 	--one-choice: calc(15 * var(--spacing));
 	max-height: clamp(var(--one-choice), var(--space-above-draft) - var(--gap), 18rem);
-	bottom: calc(100% + min(var(--gap), var(--space-above-draft) - var(--one-choice)));
+	bottom: calc(
+		100% +
+		clamp(-1 * var(--strip-height), var(--space-above-draft) - var(--one-choice), var(--gap))
+	);
 }
 
 /* Three image tiles, each as wide as one of two in a 320px row. */

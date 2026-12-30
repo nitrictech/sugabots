@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { readStored, writeStored } from "@/lib/browser-storage.ts";
+import { draftKey } from "@/lib/chat-draft.ts";
 import {
 	accountManager,
 	growthDesk,
@@ -15,6 +16,7 @@ import {
 	chatPath,
 	StoryApp,
 	storyChatFor,
+	storyMember,
 	storyMessage,
 	storyProjectChatFor,
 	storyWorkspace,
@@ -327,6 +329,8 @@ export const ActionsAboveTheDraft = LongProjectChat.extend({
 export const OnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	beforeEach({ msw }) {
+		// These stories share a chat that remembers unsent drafts between visits.
+		writeStored(draftKey(storyMember.id, chatId), null);
 		msw.use(...appHandlers({ messages: { [growthDesk.id]: messagesInChat } }));
 	},
 	render: () => <StoryApp path={chatPath(growthDesk)} />,
@@ -334,6 +338,31 @@ export const OnAPhone = meta.story({
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
 		await expect(await within(log).findByText(/Two asked for pricing/)).toBeInTheDocument();
 		await expect(canvas.getByRole("link", { name: `Back to ${growthDesk.name}` })).toBeVisible();
+	},
+});
+
+/** A suggestion must leave Add reachable even in the space above a landscape keyboard. */
+export const AddWhileTypingOnAPhone = OnAPhone.extend({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: /^Message / });
+		await userEvent.type(draft, "@");
+		document.documentElement.style.setProperty("--visible-height", "150px");
+		const choices = await canvas.findByRole("listbox");
+		const add = canvas.getByRole("button", { name: "Add" });
+		await waitFor(() => {
+			const { bottom } = choices.getBoundingClientRect();
+			expect(bottom).toBeLessThanOrEqual(add.getBoundingClientRect().top);
+			expect(bottom).toBeLessThanOrEqual(draft.getBoundingClientRect().top);
+		});
+		const { left, top, width, height } = add.getBoundingClientRect();
+		const coords = { clientX: left + width / 2, clientY: top + height / 2 };
+		await userEvent.pointer({ keys: "[MouseLeft>]", target: add, coords });
+		const released = document.elementFromPoint(coords.clientX, coords.clientY);
+		await userEvent.pointer({ keys: "[/MouseLeft]", target: released ?? document.body, coords });
+		const body = within(document.body);
+		await expect(await body.findByRole("menuitem", { name: "Mention a bot" })).toBeVisible();
+		await expect(draft).toHaveTextContent(/^@$/);
 	},
 });
 
@@ -359,8 +388,14 @@ export const SuggestionsAboveTheKeyboard = OnAPhone.extend({
 		await waitFor(() => expectInView(last));
 		await userEvent.keyboard("{ArrowDown}");
 		await waitFor(() => expectInView(first));
+		// Swiping through the choices leaves the highlight on the first one.
+		const list = canvas.getByRole("listbox");
+		list.scrollTop = list.scrollHeight;
+		await userEvent.keyboard("ile");
+		await waitFor(() => expectInView(canvas.getByRole("option", { selected: true })));
 		await userEvent.keyboard("{Tab}");
 		await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
+		await expect(draft).toHaveTextContent("😄");
 		await expect(draft).toHaveFocus();
 	},
 });
