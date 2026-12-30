@@ -341,6 +341,34 @@ export const OnAPhone = meta.story({
 	},
 });
 
+/** Tabbing toward the latest message must not pull the focused action under the header. */
+export const ActionsBelowTheHeader = OnAPhone.extend({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		// A resize can scroll the chat, and scrolling can change whether it follows new messages.
+		async function settleScroll() {
+			await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
+		}
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		const [firstReply] = await within(log).findAllByRole("button", { name: "Reply" });
+		if (!firstReply) throw new Error("Missing reply action");
+		document.documentElement.style.setProperty("--visible-height", "280px");
+		await settleScroll();
+		firstReply.focus();
+		await canvas.findByRole("button", { name: "Go to latest" });
+		await userEvent.tab();
+		const [, nextCopy] = within(log).getAllByRole("button", { name: "Copy text" });
+		if (!nextCopy) throw new Error("Missing copy action on the next message");
+		await settleScroll();
+		await expect(nextCopy).toHaveFocus();
+		const back = canvas.getByRole("link", { name: `Back to ${growthDesk.name}` });
+		await expect(nextCopy.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			back.getBoundingClientRect().bottom,
+		);
+	},
+});
+
 /** A suggestion must leave Add reachable even in the space above a landscape keyboard. */
 export const AddWhileTypingOnAPhone = OnAPhone.extend({
 	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },

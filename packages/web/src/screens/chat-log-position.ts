@@ -60,6 +60,8 @@ export interface ChatLogPosition {
 	 * latest message once that's drawn, as it does to a message jumped to.
 	 */
 	scrollToLatestFrom: (control: HTMLElement) => void;
+	/** Keeps a focused action between the header and the controls above the draft. */
+	revealAction: (action: HTMLElement, footerTop: number | undefined) => void;
 	/**
 	 * Glides, or moves at once for a viewer who asks for less motion, until the
 	 * message `messageId` sits `offsetPx` below the log's top. Moving up this
@@ -125,11 +127,7 @@ export function useChatLogPosition({
 		shown,
 		ready: logReady && messages.isSuccess && settledAtLatest,
 		viewport,
-		onJumped: (element) => {
-			leaveLatest();
-			lastScrollTop.current = element.scrollTop;
-			setFootInView(atLatest(element));
-		},
+		onJumped: holdPosition,
 	});
 
 	useEffect(() => {
@@ -159,18 +157,39 @@ export function useChatLogPosition({
 		positionedAtLatest.current = true;
 	}
 
+	function holdPosition(element: HTMLElement) {
+		leaveLatest();
+		lastScrollTop.current = element.scrollTop;
+		setFootInView(atLatest(element));
+	}
+
 	function onScroll(event: UIEvent<HTMLDivElement>) {
 		const element = event.currentTarget;
 		const atFoot = atLatest(element);
 		const last = lastScrollTop.current;
 		const movedUp = last !== undefined && element.scrollTop < last;
-		// Moving up near the foot leaves following as it was, as a glide away from the latest starts there.
-		if (atFoot && !movedUp) followingLatest.current = !messages.hasPreviousPage;
+		const movedDown = last === undefined || element.scrollTop > last;
+		// A jump can end within the tolerance. Only moving farther down resumes following.
+		if (atFoot && movedDown) followingLatest.current = !messages.hasPreviousPage;
 		// The first scroll reported is the log's own to its foot. More can have been drawn below by
 		// then, so not being at the foot doesn't mean the viewer left it.
 		else if (!atFoot && movedUp) followingLatest.current = false;
 		lastScrollTop.current = element.scrollTop;
 		setFootInView(atFoot);
+	}
+
+	function revealAction(action: HTMLElement, footerTop: number | undefined) {
+		const element = viewport.current;
+		if (!element) return;
+		const frame = element.getBoundingClientRect();
+		const top = frame.top + Number.parseFloat(getComputedStyle(element).paddingTop);
+		const bottom = footerTop ?? frame.bottom;
+		const box = action.getBoundingClientRect();
+		// Scroll positions can round to whole pixels while the actions sit between pixels.
+		if (box.top > top - 1 && box.bottom < bottom + 1) return;
+		const centered = Math.max(0, (bottom - top - box.height) / 2);
+		element.scrollTop += box.top - top - centered;
+		if (element.scrollTop < element.scrollHeight - element.clientHeight) holdPosition(element);
 	}
 
 	function scrollToMessage(messageId: string, offsetPx: number) {
@@ -221,6 +240,7 @@ export function useChatLogPosition({
 		settledAtLatest,
 		scrollToLatest,
 		scrollToLatestFrom,
+		revealAction,
 		scrollToMessage,
 		loadOlder,
 		pointedOut: jump.pointedOut,

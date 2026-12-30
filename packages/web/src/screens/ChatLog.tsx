@@ -25,7 +25,7 @@ export function ChatLog({
 	position: Pick<
 		ChatLogPosition,
 		| "attachViewport"
-		| "viewport"
+		| "revealAction"
 		| "onScroll"
 		| "footInView"
 		| "settledAtLatest"
@@ -70,15 +70,7 @@ export function ChatLog({
 		// Leave portal contents, pointer clicks and jumps to a whole message where they are.
 		if (!currentTarget.contains(target) || target.tabIndex < 0 || !target.matches(":focus-visible"))
 			return;
-		const viewport = position.viewport.current;
-		if (!viewport) return;
-		const frame = viewport.getBoundingClientRect();
-		const top = frame.top + Number.parseFloat(getComputedStyle(viewport).paddingTop);
-		const bottom = aboveFooter.current?.getBoundingClientRect().top ?? frame.bottom;
-		const action = target.getBoundingClientRect();
-		if (action.top >= top && action.bottom <= bottom) return;
-		const centered = Math.max(0, (bottom - top - action.height) / 2);
-		viewport.scrollTop += action.top - top - centered;
+		position.revealAction(target, aboveFooter.current?.getBoundingClientRect().top);
 	}
 
 	return (
