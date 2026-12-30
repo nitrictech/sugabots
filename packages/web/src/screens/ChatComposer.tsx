@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, Paperclip, Plus, Plus20, Square12, Trash, X12 } from "@nitric/suga-icons";
+import { ArrowUp, AtSign, Paperclip, Plus, Plus20, Square12, Trash } from "@nitric/suga-icons";
 import {
 	type BotParticipant,
 	canStartMention,
@@ -30,7 +30,6 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
-import { Tip } from "@/ui/patterns/tip.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -38,7 +37,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
-import { SectionLabel } from "@/ui/primitives/section-label.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
 import { MentionEditor, type MentionEditorHandle } from "./MentionEditor.tsx";
@@ -464,7 +463,7 @@ export function ChatComposer({
 				// and the draft is uncovered above them.
 				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
 			>
-				<div className="-mx-1.5 -mt-1.5 mb-1 flex grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
+				<div className="-mx-1.5 -mt-1.5 mb-1 flex min-w-0 grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
 					{notice}
 					{replyingTo && (
 						<ReplyingToStrip message={replyingTo.message} onCancel={replyingTo.onCancel} />
@@ -639,7 +638,7 @@ function ReplyingToStrip({ message, onCancel }: { message: MessageReplyTo; onCan
 			) : (
 				<RemovableChip target={author} label={`Stop replying to ${name}`} onRemove={onCancel} />
 			)}
-			<span className="min-w-0 truncate">{message.preview}</span>
+			<span className="min-w-0 flex-1 truncate">{message.preview}</span>
 		</ComposerStrip>
 	);
 }
@@ -667,7 +666,7 @@ function AddressedStrip({
 	);
 }
 
-/** A mention chip that takes itself off when clicked, showing its × when pointed at. */
+/** A recipient the member can remove before sending. */
 function RemovableChip({
 	target,
 	label,
@@ -678,25 +677,17 @@ function RemovableChip({
 	onRemove: () => void;
 }) {
 	return (
-		<Tip label={label} side="top">
-			<button
+		<Tooltip>
+			<TooltipTrigger
 				type="button"
+				className="group/chip inline-flex min-h-6 min-w-0 items-center"
 				aria-label={label}
 				onClick={onRemove}
-				className="group/chip focus-ring shrink-0 rounded-xs"
 			>
-				<MentionChip
-					target={target}
-					className="mx-0 items-center group-hover/chip:brightness-125"
-					after={
-						<X12
-							aria-hidden
-							className="opacity-0 group-hover/chip:opacity-100 group-focus-visible/chip:opacity-100 max-md:opacity-100"
-						/>
-					}
-				/>
-			</button>
-		</Tip>
+				<MentionChip target={target} removable />
+			</TooltipTrigger>
+			<TooltipContent>{label}</TooltipContent>
+		</Tooltip>
 	);
 }
 
@@ -857,7 +848,11 @@ function SuggestionList<Item>({
 	}, [selected]);
 	return (
 		<div className="absolute bottom-full mb-1.5 left-1.5 z-20 w-72 max-w-composer-menu overflow-hidden rounded-lg border border-input bg-popover text-foreground shadow-md">
-			<SectionLabel className="px-3 pt-2.5 pb-1">{title}</SectionLabel>
+			<div className="px-3 pt-2.5 pb-1">
+				<Text as="div" size="xs" tone="muted" weight="medium">
+					{title}
+				</Text>
+			</div>
 			<div
 				ref={list}
 				id={id}

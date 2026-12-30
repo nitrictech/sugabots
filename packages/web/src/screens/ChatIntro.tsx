@@ -57,7 +57,7 @@ function RunChatIntro({
 }) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-			<Text as="p" size="sm" tone="muted" className="flex max-w-xl items-center gap-3">
+			<Text as="div" size="sm" tone="muted" className="flex max-w-xl items-center gap-3">
 				<RunStatus outcome={outcomeOf(run.state, run.posted)} className="text-sm" />
 				<span>Run {formatTimeAfterVerb(new Date(run.acceptedAt), new Date())}</span>
 			</Text>
@@ -91,7 +91,7 @@ function AutomationFeedIntro({ lead }: { lead: Bot | undefined }) {
 function ProjectChatIntro({ project }: { project: Project }) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-			<Text as="p" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
+			<Text as="div" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
 				<ProjectInitial project={project} />
 				In {project.name}
 			</Text>
@@ -120,7 +120,7 @@ function BotChatIntro({ bot, title }: { bot: Bot; title: string | undefined }) {
 	if (title) {
 		return (
 			<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
-				<Text as="p" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
+				<Text as="div" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={20} />
 					With {bot.name}
 				</Text>

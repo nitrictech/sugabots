@@ -1,3 +1,4 @@
+import { X12 } from "@nitric/suga-icons";
 import { botColorVariables } from "@sugabots/avatars";
 import {
 	type BotParticipant,
@@ -142,13 +143,13 @@ export function mentionTargetKey(target: MentionTarget): string {
  */
 export function MentionChip({
 	target,
-	after,
+	removable,
 	className,
 	...rest
 }: {
 	target: MentionTarget;
-	/** Shown after the name, inside the chip, such as a × that removes it. */
-	after?: ReactNode;
+	/** In a reply or recipient button the whole chip removes the target. */
+	removable?: boolean;
 } & ComponentProps<"span">) {
 	// A bot's in its own colour, a member's on a light wash that sits on any surface.
 	const bot = target.kind === "bot" ? target : undefined;
@@ -158,7 +159,10 @@ export function MentionChip({
 			data-mention-chip
 			style={bot ? { ...botColorVariables(bot.color), ...rest.style } : rest.style}
 			className={cn(
-				"focus-ring mx-px inline-flex max-w-full cursor-pointer items-baseline gap-1 rounded-md px-1.5 font-medium leading-normal transition hover:brightness-125",
+				"focus-ring inline-flex max-w-full gap-1 rounded-md px-1.5 font-medium leading-normal transition",
+				removable
+					? "items-center group-hover/chip:brightness-95"
+					: "mx-px items-baseline hover:brightness-125",
 				bot ? "bg-bot-tint text-bot-text" : "bg-foreground/10 text-foreground",
 				className,
 			)}
@@ -176,9 +180,9 @@ export function MentionChip({
 					<span className="truncate">{target.name}</span>
 				</>
 			) : (
-				`@${target.handle}`
+				<span className="truncate">@{target.handle}</span>
 			)}
-			{after}
+			{removable && <X12 aria-hidden className="shrink-0" />}
 		</span>
 	);
 }

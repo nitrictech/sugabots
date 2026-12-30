@@ -109,7 +109,11 @@ export function SettingsLayout({
 		: page;
 	const frame = (
 		<div className="group/settings flex min-h-0 min-w-0 flex-1 outline-none md:overflow-hidden md:rounded-xl md:border md:border-border md:bg-background md:shadow-lg">
-			{dialog && <SettingsClose close={close} />}
+			{dialog && (
+				<div className="absolute top-2.5 right-3 z-10">
+					<SettingsClose close={close} />
+				</div>
+			)}
 			<SettingsNavigation page={content} />
 			{index && <CompactSettingsList />}
 			<section
@@ -185,13 +189,7 @@ function SettingsClose({ close }: { close: () => void }) {
 			}}
 		/>
 	);
-	return (
-		<CloseButton
-			label="Close settings"
-			render={to}
-			className="absolute top-2.5 right-3 z-10 hidden md:inline-grid"
-		/>
-	);
+	return <CloseButton label="Close settings" render={to} />;
 }
 
 function CompactPageBack({ page, phone }: { page: SettingsLocation; phone: boolean }) {

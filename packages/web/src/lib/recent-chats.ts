@@ -1,7 +1,10 @@
-import type { PlacedChat } from "@sugabots/contracts";
+import type { ListedChat, PlacedChat } from "@sugabots/contracts";
+import { useQueries } from "@tanstack/react-query";
 import { Schema } from "effect";
 import { useEffect } from "react";
 import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
+import { projectChatsQuery } from "@/lib/chats.ts";
+import { type ResourceOwner, resourcePermissions } from "@/lib/resource-owner.tsx";
 
 /** More than search shows, so leaving out the open chat, or one no longer reached, still fills it. */
 const MAX_KEPT = 10;
@@ -11,7 +14,7 @@ const recentChatSchema = Schema.Struct({
 	projectId: Schema.String,
 });
 
-/** Remember only IDs. Search reads titles from chats the member can still reach. */
+/** Remember only IDs. Home and Search get titles from chats the member can still reach. */
 export type RecentChat = typeof recentChatSchema.Type;
 
 /**
@@ -21,6 +24,36 @@ export type RecentChat = typeof recentChatSchema.Type;
  */
 export function readRecentChats(memberId: string, workspaceId: string): readonly RecentChat[] {
 	return readStoredJson(recentChatsKey(memberId, workspaceId), Schema.Array(recentChatSchema), []);
+}
+
+/**
+ * A chat can disappear or lose its audience between visits. Keep the order of visits,
+ * but show an entry only while the member's current list includes it. Bound the number
+ * of project histories read by the number of rows the screen can show.
+ */
+export function useListedRecentChats(
+	workspaceId: string | undefined,
+	recent: readonly RecentChat[],
+	ownerOf: (projectId: string) => ResourceOwner | undefined,
+	limit: number,
+) {
+	const reachable = recent.flatMap(({ chatId, projectId }) => {
+		const owner = ownerOf(projectId);
+		return owner && resourcePermissions(owner).readHistory ? [{ chatId, projectId, owner }] : [];
+	});
+	const projects = [...new Set(reachable.map(({ projectId }) => projectId))].slice(0, limit);
+	const lists = useQueries({
+		queries: projects.map((projectId) => projectChatsQuery(workspaceId, projectId)),
+	});
+	const rows: { owner: ResourceOwner; listed: ListedChat }[] = [];
+	for (const { owner, chatId, projectId } of reachable) {
+		const list = lists[projects.indexOf(projectId)];
+		if (!list?.isSuccess || list.fetchStatus !== "idle") continue;
+		const listed = list.data.chats.find(({ chat }) => chat.id === chatId);
+		if (listed) rows.push({ owner, listed });
+		if (rows.length === limit) break;
+	}
+	return rows;
 }
 
 /**
