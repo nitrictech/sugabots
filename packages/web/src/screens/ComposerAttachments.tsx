@@ -219,7 +219,6 @@ export function AttachmentChip({
 					variant="outline"
 					aria-describedby={failureId}
 					data-remove-chip
-					onMouseDown={(event) => event.preventDefault()}
 					onClick={onRemove}
 				>
 					<X aria-hidden />
@@ -315,7 +314,6 @@ function UploadStatus({
 				size="xs"
 				aria-label={`Retry ${file.name}`}
 				aria-describedby={failureId}
-				onMouseDown={(event) => event.preventDefault()}
 				onClick={onRetry}
 			>
 				<RotateCcw aria-hidden />

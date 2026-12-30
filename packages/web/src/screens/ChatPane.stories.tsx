@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { readStored, writeStored } from "@/lib/browser-storage.ts";
+import { draftKey } from "@/lib/chat-draft.ts";
 import {
 	accountManager,
 	growthDesk,
@@ -15,6 +16,7 @@ import {
 	chatPath,
 	StoryApp,
 	storyChatFor,
+	storyMember,
 	storyMessage,
 	storyProjectChatFor,
 	storyWorkspace,
@@ -303,10 +305,32 @@ export const LongProjectChat = meta.story({
 	},
 });
 
+/** A message action reached by keyboard stays above a growing draft as the chat scrolls. */
+export const ActionsAboveTheDraft = LongProjectChat.extend({
+	tags: ["ai-generated"],
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: /^Message / });
+		await userEvent.click(draft);
+		await userEvent.keyboard(
+			"Check the annual discount.{Shift>}{Enter}{/Shift}Then draft a reply to Fernhill.",
+		);
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		for (const reply of within(log).getAllByRole("button", { name: "Reply" })) {
+			reply.focus();
+			await expect(reply).toHaveFocus();
+			await expect(reply.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+				draft.getBoundingClientRect().top,
+			);
+		}
+	},
+});
+
 /** OnAPhone is the same chat taking the screen, under a compact header with Back. */
 export const OnAPhone = meta.story({
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 	beforeEach({ msw }) {
+		// These stories share a chat that remembers unsent drafts between visits.
+		writeStored(draftKey(storyMember.id, chatId), null);
 		msw.use(...appHandlers({ messages: { [growthDesk.id]: messagesInChat } }));
 	},
 	render: () => <StoryApp path={chatPath(growthDesk)} />,
@@ -314,5 +338,92 @@ export const OnAPhone = meta.story({
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
 		await expect(await within(log).findByText(/Two asked for pricing/)).toBeInTheDocument();
 		await expect(canvas.getByRole("link", { name: `Back to ${growthDesk.name}` })).toBeVisible();
+	},
+});
+
+/** Tabbing toward the latest message must not pull the focused action under the header. */
+export const ActionsBelowTheHeader = OnAPhone.extend({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		// A resize can scroll the chat, and scrolling can change whether it follows new messages.
+		async function settleScroll() {
+			await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
+		}
+		const log = await canvas.findByRole("log", { name: "Chat messages" });
+		const [firstReply] = await within(log).findAllByRole("button", { name: "Reply" });
+		if (!firstReply) throw new Error("Missing reply action");
+		document.documentElement.style.setProperty("--visible-height", "280px");
+		await settleScroll();
+		firstReply.focus();
+		await canvas.findByRole("button", { name: "Go to latest" });
+		await userEvent.tab();
+		const [, nextCopy] = within(log).getAllByRole("button", { name: "Copy text" });
+		if (!nextCopy) throw new Error("Missing copy action on the next message");
+		await settleScroll();
+		await expect(nextCopy).toHaveFocus();
+		const back = canvas.getByRole("link", { name: `Back to ${growthDesk.name}` });
+		await expect(nextCopy.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			back.getBoundingClientRect().bottom,
+		);
+	},
+});
+
+/** A suggestion must leave Add reachable even in the space above a landscape keyboard. */
+export const AddWhileTypingOnAPhone = OnAPhone.extend({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: /^Message / });
+		await userEvent.type(draft, "@");
+		document.documentElement.style.setProperty("--visible-height", "150px");
+		const choices = await canvas.findByRole("listbox");
+		const add = canvas.getByRole("button", { name: "Add" });
+		await waitFor(() => {
+			const { bottom } = choices.getBoundingClientRect();
+			expect(bottom).toBeLessThanOrEqual(add.getBoundingClientRect().top);
+			expect(bottom).toBeLessThanOrEqual(draft.getBoundingClientRect().top);
+		});
+		const { left, top, width, height } = add.getBoundingClientRect();
+		const coords = { clientX: left + width / 2, clientY: top + height / 2 };
+		await userEvent.pointer({ keys: "[MouseLeft>]", target: add, coords });
+		const released = document.elementFromPoint(coords.clientX, coords.clientY);
+		await userEvent.pointer({ keys: "[/MouseLeft]", target: released ?? document.body, coords });
+		const body = within(document.body);
+		await expect(await body.findByRole("menuitem", { name: "Mention a bot" })).toBeVisible();
+		await expect(draft).toHaveTextContent(/^@$/);
+	},
+});
+
+/** The keyboard can shorten the list after it opens. Keep the whole selected choice in view. */
+export const SuggestionsAboveTheKeyboard = OnAPhone.extend({
+	tags: ["ai-generated"],
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: /^Message / });
+		await userEvent.type(draft, ":sm");
+		const first = await canvas.findByRole("option", { selected: true });
+		await userEvent.keyboard("{ArrowUp}");
+		const last = canvas.getByRole("option", { selected: true });
+		await expect(last).not.toBe(first);
+		document.documentElement.style.setProperty("--visible-height", "260px");
+
+		function expectInView(option: HTMLElement) {
+			const { left, width, top, bottom } = option.getBoundingClientRect();
+			expect(draft).toHaveAttribute("aria-activedescendant", option.id);
+			for (const y of [top + 1, bottom - 1]) {
+				expect(option.contains(document.elementFromPoint(left + width / 2, y))).toBe(true);
+			}
+		}
+		await waitFor(() => expectInView(last));
+		await userEvent.keyboard("{ArrowDown}");
+		await waitFor(() => expectInView(first));
+		// Swiping through the choices leaves the highlight on the first one.
+		const list = canvas.getByRole("listbox");
+		list.scrollTop = list.scrollHeight;
+		await userEvent.keyboard("ile");
+		await waitFor(() => expectInView(canvas.getByRole("option", { selected: true })));
+		await userEvent.keyboard("{Tab}");
+		await expect(canvas.queryByRole("listbox")).not.toBeInTheDocument();
+		await expect(draft).toHaveTextContent("😄");
+		await expect(draft).toHaveFocus();
 	},
 });

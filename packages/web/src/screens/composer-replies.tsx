@@ -54,14 +54,7 @@ function waitForList(
 		hint: undefined,
 		loading: pending ? `Loading ${list}…` : undefined,
 		held: !pending && (
-			<Button
-				type="button"
-				size="xs"
-				variant="link"
-				// Keep the draft focused so the phone tabs don't move Retry before the tap lands.
-				onMouseDown={(event) => event.preventDefault()}
-				onClick={retry}
-			>
+			<Button type="button" size="xs" variant="link" onClick={retry}>
 				Retry loading {list}
 			</Button>
 		),

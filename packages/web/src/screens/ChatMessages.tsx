@@ -591,7 +591,7 @@ function ChatMessage({
 				side === "mine" && "items-end",
 				// Pointed out, a bot's words are lifted on a soft card; a bubble rings itself instead.
 				highlighted && side === "bot" && "rounded-xl bg-secondary",
-				startsGroup ? "pt-6" : "pt-2",
+				startsGroup ? "pt-3" : "pt-1",
 				!arrivedLive && "animate-rise",
 			)}
 			style={bot ? botColorVariables(bot.color) : undefined}
@@ -775,7 +775,7 @@ function AutomationAsked({
 		<article
 			aria-label={`${automationName}, ${messageStatus(message, { queued: false })}`}
 			data-message-id={message.id}
-			className="group/message flex flex-col px-5 pt-6 pb-0.5"
+			className="group/message flex flex-col px-5 pt-3 pb-0.5"
 		>
 			<div className="flex min-w-0 max-w-4/5 flex-col items-start gap-1 max-md:max-w-11/12">
 				<div className="min-w-0 rounded-2xl bg-muted px-3.5 py-2">

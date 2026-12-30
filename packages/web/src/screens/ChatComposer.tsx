@@ -11,7 +11,6 @@ import { type Emoji, emojiNamed, findByShortcode } from "@sugabots/emoji";
 import { cn } from "cn";
 import {
 	type KeyboardEvent,
-	type MouseEvent,
 	type ReactNode,
 	type RefObject,
 	useEffect,
@@ -140,12 +139,7 @@ interface Interrupt {
 }
 
 /** Offer each request separately so stopping it leaves unrelated work alone. */
-function InterruptButton({
-	pending,
-	replies,
-	onInterrupt,
-	onMouseDown,
-}: Interrupt & { onMouseDown: (event: MouseEvent<HTMLButtonElement>) => void }) {
+function InterruptButton({ pending, replies, onInterrupt }: Interrupt) {
 	const [first] = replies;
 	if (!first) return null;
 	const multiple = replies.length > 1;
@@ -159,7 +153,6 @@ function InterruptButton({
 			disabled={pending}
 			render={multiple ? <DropdownMenuTrigger /> : undefined}
 			onClick={multiple ? undefined : () => onInterrupt(first.id)}
-			onMouseDown={multiple ? undefined : onMouseDown}
 		>
 			<Square12 fill="currentColor" />
 		</IconButton>
@@ -287,6 +280,7 @@ export function ChatComposer({
 	const menuId = `${id}-suggestions`;
 	const heldId = `${id}-held`;
 	const editor = useRef<MentionEditorHandle>(null);
+	const strips = useRef<HTMLDivElement>(null);
 	const draftBox = useRef<HTMLDivElement>(null);
 	// The tall draft starts above its buttons unless only a single row fits.
 	const wrapped = useDraftWrapped(draftBox, value) || newChat;
@@ -391,11 +385,6 @@ export function ChatComposer({
 		return true;
 	}
 
-	// Blurring on press brings the tabs back and moves the button before the tap lands.
-	function keepDraftFocus(event: MouseEvent<HTMLButtonElement>) {
-		if (draftBox.current?.contains(document.activeElement)) event.preventDefault();
-	}
-
 	/** Starts a mention at the cursor, as typing `@` would, so the same menu opens. */
 	function startMention(): void {
 		const at = Math.min(cursor, value.length);
@@ -407,6 +396,13 @@ export function ChatComposer({
 	return (
 		<form
 			ref={form}
+			onMouseDown={(event) => {
+				// Blurring the draft brings back the phone tabs and moves the target before the tap lands.
+				// Dialogs opened from here render in a portal and manage their own focus.
+				if (!draftBox.current?.contains(document.activeElement)) return;
+				const action = event.target instanceof Element && event.target.closest("button, a[href]");
+				if (action && event.currentTarget.contains(action)) event.preventDefault();
+			}}
 			onSubmit={(event) => {
 				// A dialog opened from a composer notice submits its own form through a portal.
 				if (event.target !== event.currentTarget) return;
@@ -419,8 +415,9 @@ export function ChatComposer({
 		>
 			{menu?.kind === "mention" && (
 				<SuggestionList
+					key={menu.typed.query}
 					id={menuId}
-					title="Mention"
+					strips={strips}
 					label="Who to mention"
 					items={menu.matches}
 					itemKey={mentionTargetKey}
@@ -433,8 +430,9 @@ export function ChatComposer({
 			)}
 			{menu?.kind === "emoji" && (
 				<SuggestionList
+					key={menu.typed.query}
 					id={menuId}
-					title="Emoji"
+					strips={strips}
 					label="Emoji matching what was typed"
 					items={menu.matches}
 					itemKey={(emoji) => emoji.emoji}
@@ -463,7 +461,10 @@ export function ChatComposer({
 				// and the draft is uncovered above them.
 				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
 			>
-				<div className="-mx-1.5 -mt-1.5 mb-1 flex min-w-0 grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
+				<div
+					ref={strips}
+					className="-mx-1.5 -mt-1.5 mb-1 flex min-w-0 grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1"
+				>
 					{notice}
 					{replyingTo && (
 						<ReplyingToStrip message={replyingTo.message} onCancel={replyingTo.onCancel} />
@@ -489,7 +490,7 @@ export function ChatComposer({
 						wrapped &&
 							"order-0 basis-full px-1.5 pt-1 pb-1.5 compact-chat:order-2 compact-chat:basis-0",
 						newChat && "min-h-20 px-2.5 pt-2 compact-chat:min-h-0",
-						held &&
+						(held || menu) &&
 							"compact-held-chat:order-2 compact-held-chat:-my-1 compact-held-chat:min-h-0 compact-held-chat:basis-0 compact-held-chat:self-center",
 					)}
 				>
@@ -529,6 +530,7 @@ export function ChatComposer({
 					disabled={starting}
 					full={attachedFiles.length >= MAX_ATTACHMENTS_PER_MESSAGE}
 					onAttach={attachments.attach}
+					mentionable={mentionable}
 					onMention={startMention}
 					onDiscard={
 						value || attachedFiles.length || replyingTo
@@ -542,13 +544,12 @@ export function ChatComposer({
 					}
 				/>
 				{value.trim() === "" && attachedFiles.length === 0 && interrupt && (
-					<InterruptButton {...interrupt} onMouseDown={keepDraftFocus} />
+					<InterruptButton {...interrupt} />
 				)}
 				{(value.trim() !== "" || attachedFiles.length > 0) && (
 					<button
 						type="submit"
 						aria-label={submitLabel}
-						onMouseDown={keepDraftFocus}
 						disabled={!canSubmit}
 						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/80 disabled:bg-muted max-md:order-3 max-md:size-9 motion-safe:animate-rise"
 					>
@@ -691,6 +692,13 @@ function RemovableChip({
 	);
 }
 
+function mentionMenuLabel(targets: readonly MentionTarget[]) {
+	if (!targets.length) return;
+	if (targets.every(({ kind }) => kind === "bot")) return "Mention a bot";
+	if (targets.every(({ kind }) => kind !== "bot")) return "Mention a member";
+	return "Mention a bot or member";
+}
+
 /**
  * The + at the start, opening a menu of what can be added: files, through the
  * system's file picker, or a mention. At the file limit the menu says so.
@@ -699,17 +707,20 @@ function AttachButton({
 	disabled,
 	full,
 	onAttach,
+	mentionable,
 	onMention,
 	onDiscard,
 }: {
 	disabled: boolean;
 	full: boolean;
 	onAttach: (files: File[]) => void;
+	mentionable: readonly MentionTarget[];
 	/** Starts a mention in the draft, from the + menu. */
 	onMention: () => void;
 	onDiscard?: () => void;
 }) {
 	const picker = useRef<HTMLInputElement>(null);
+	const mention = mentionMenuLabel(mentionable);
 	// Run once the menu has closed, as closing gives focus back to the + and would take it from the draft.
 	const afterClose = useRef<() => void>(undefined);
 	const input = (
@@ -756,14 +767,16 @@ function AttachButton({
 						<Paperclip aria-hidden />
 						{full ? `${MAX_ATTACHMENTS_PER_MESSAGE} files is the most` : "Upload files"}
 					</DropdownMenuItem>
-					<DropdownMenuItem
-						onClick={() => {
-							afterClose.current = onMention;
-						}}
-					>
-						<AtSign aria-hidden />
-						Mention a bot or member
-					</DropdownMenuItem>
+					{mention && (
+						<DropdownMenuItem
+							onClick={() => {
+								afterClose.current = onMention;
+							}}
+						>
+							<AtSign aria-hidden />
+							{mention}
+						</DropdownMenuItem>
+					)}
 					{onDiscard && (
 						<DropdownMenuItem variant="destructive" onClick={onDiscard}>
 							<Trash aria-hidden />
@@ -822,7 +835,7 @@ function openMenu(
  */
 function SuggestionList<Item>({
 	id,
-	title,
+	strips,
 	label,
 	items,
 	itemKey,
@@ -832,7 +845,7 @@ function SuggestionList<Item>({
 	children: renderItem,
 }: {
 	id: string;
-	title: string;
+	strips: RefObject<HTMLDivElement | null>;
 	label: string;
 	items: readonly Item[];
 	itemKey: (item: Item) => string;
@@ -842,42 +855,65 @@ function SuggestionList<Item>({
 	children: (item: Item) => ReactNode;
 }) {
 	const list = useRef<HTMLDivElement>(null);
-	// The focus is in the draft, not on the option, so the browser leaves the scrolling to us.
-	useEffect(() => {
-		list.current?.children[selected]?.scrollIntoView({ block: "nearest" });
-	}, [selected]);
+	useLayoutEffect(() => {
+		const menu = list.current;
+		const form = menu?.closest("form");
+		const aboveDraft = strips.current;
+		if (!menu || !form || !aboveDraft) return;
+		// The space above the draft changes as it wraps, the keyboard opens or the header moves.
+		const viewport = form.closest(".flex-chat-viewport") ?? document.documentElement;
+		const fit = () => {
+			const top =
+				viewport.getBoundingClientRect().top +
+				Number.parseFloat(getComputedStyle(viewport).paddingTop);
+			menu.style.setProperty("--space-above-draft", `${form.getBoundingClientRect().top - top}px`);
+			menu.style.setProperty("--strip-height", `${aboveDraft.offsetHeight}px`);
+
+			// Scroll only the choices. Scrolling the chat would lose the reader's place.
+			const option = menu.children[selected]?.getBoundingClientRect();
+			if (!option) return;
+			const firstVisible = menu.getBoundingClientRect().top + menu.clientTop;
+			const lastVisible = firstVisible + menu.clientHeight;
+			if (option.top < firstVisible) menu.scrollTop += option.top - firstVisible;
+			else if (option.bottom > lastVisible) menu.scrollTop += option.bottom - lastVisible;
+		};
+		const observer = new ResizeObserver(fit);
+		observer.observe(form);
+		observer.observe(aboveDraft);
+		observer.observe(viewport);
+		viewport.addEventListener("scroll", fit);
+		fit();
+		return () => {
+			observer.disconnect();
+			viewport.removeEventListener("scroll", fit);
+		};
+	}, [selected, strips]);
 	return (
-		<div className="absolute bottom-full mb-1.5 left-1.5 z-20 w-72 max-w-composer-menu overflow-hidden rounded-lg border border-input bg-popover text-foreground shadow-md">
-			<div className="px-3 pt-2.5 pb-1">
-				<Text as="div" size="xs" tone="muted" weight="medium">
-					{title}
-				</Text>
-			</div>
-			<div
-				ref={list}
-				id={id}
-				role="listbox"
-				aria-label={label}
-				className="max-h-72 overflow-y-auto p-1 pt-0"
-			>
-				{items.map((item, index) => (
-					<button
-						key={itemKey(item)}
-						id={`${id}-${index}`}
-						type="button"
-						role="option"
-						tabIndex={-1}
-						aria-selected={index === selected}
-						// Keeps the focus, and so the cursor, in the draft.
-						onMouseDown={(event) => event.preventDefault()}
-						onMouseEnter={() => onHighlight(index)}
-						onClick={() => onChoose(index)}
-						className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left aria-selected:bg-secondary"
-					>
-						{renderItem(item)}
-					</button>
-				))}
-			</div>
+		<div
+			ref={list}
+			id={id}
+			role="listbox"
+			aria-label={label}
+			className="absolute fit-chat-suggestions left-1.5 z-20 w-72 max-w-composer-menu overflow-y-auto overscroll-contain rounded-lg border border-input bg-popover p-1 text-foreground shadow-md max-sm:w-full"
+		>
+			{items.map((item, index) => (
+				<button
+					key={itemKey(item)}
+					id={`${id}-${index}`}
+					type="button"
+					role="option"
+					tabIndex={-1}
+					aria-selected={index === selected}
+					// Moving a list under a stationary pointer must preserve the keyboard selection.
+					onPointerMove={(event) => {
+						if (event.pointerType !== "touch") onHighlight(index);
+					}}
+					onClick={() => onChoose(index)}
+					className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left aria-selected:bg-secondary"
+				>
+					{renderItem(item)}
+				</button>
+			))}
 		</div>
 	);
 }

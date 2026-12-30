@@ -79,6 +79,22 @@ export const NewBotChat = meta.story({
 	},
 });
 
+/** Above a landscape keyboard the first choice may extend past the bottom of the header. */
+export const MentionAboveTheKeyboard = meta.story({
+	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: "Message Growth Desk" });
+		await userEvent.type(draft, "@");
+		document.documentElement.style.setProperty("--visible-height", "175px");
+		const bot = await canvas.findByRole("option", { name: /Growth Desk/ });
+		await waitFor(() => {
+			const { left, width, top, bottom } = bot.getBoundingClientRect();
+			expect(bot.contains(document.elementFromPoint(left + width / 2, top + 1))).toBe(true);
+			expect(bottom).toBeLessThanOrEqual(draft.getBoundingClientRect().top);
+		});
+	},
+});
+
 /** Switching from Files to New chat keeps the bot's face and name in place. */
 export const FromFiles = meta.story({
 	beforeEach({ msw }) {
