@@ -18,7 +18,7 @@ import { BotAvatar } from "@/shell/Bot.tsx";
 import { OwnerSidebar } from "@/shell/OwnerSidebar.tsx";
 import { SearchRow } from "@/shell/SearchDialog.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
-import { WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
+import { DirectoriesMenu, WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import {
@@ -81,6 +81,9 @@ export function Sidebar() {
 								<span className="flex-1">Approvals</span>
 								<ApprovalsBadge waiting={waitingApprovals} />
 							</SidebarMenuButton>
+						</SidebarMenuItem>
+						<SidebarMenuItem>
+							<DirectoriesMenu />
 						</SidebarMenuItem>
 					</SidebarMenu>
 				</SidebarHeader>
