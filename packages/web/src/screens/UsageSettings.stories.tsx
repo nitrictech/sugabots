@@ -308,11 +308,11 @@ export const ReportTimeZone = meta.story({
 			await userEvent.click(
 				await canvas.findByRole("combobox", { name: /Change report time zone/ }),
 			);
-			await userEvent.type(
-				await screen.findByRole("combobox", { name: "Search time zones" }),
-				query,
-			);
+			const search = await screen.findByRole("combobox", { name: "Search time zones" });
+			await userEvent.type(search, query);
 			await userEvent.click(await screen.findByRole("option", { name: zone }));
+			// While the picker closes, its search field is still present but ignores clicks.
+			await waitFor(() => expect(search).not.toBeInTheDocument());
 		};
 		await userEvent.click(await canvas.findByRole("tab", { name: "Day" }));
 		await choose("new york", "America/New_York");
