@@ -836,21 +836,7 @@ function EditFirstBot({
 	onContinue: () => void;
 }) {
 	const update = useUpdateBot(bot.id);
-	if (!bot.permissions.update) {
-		return (
-			<>
-				<Stack gap={2} align="center">
-					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={76} />
-					<AuthHeading title={bot.name}>
-						{botAudience[bot.visibility]} You don't have permission to edit this bot.
-					</AuthHeading>
-				</Stack>
-				<Button size="lg" onClick={onContinue}>
-					Continue
-				</Button>
-			</>
-		);
-	}
+
 	function save(profile: BotProfile) {
 		const modelChanged = model !== undefined && model !== bot.model;
 		if (
