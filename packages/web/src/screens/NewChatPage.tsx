@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronDown, Lock } from "@nitric/suga-icons";
+import { ArrowRight, Lock } from "@nitric/suga-icons";
 import {
 	type Bot,
 	type BotParticipant,
@@ -28,6 +28,7 @@ import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
 import { BotPicker } from "@/shell/BotPicker.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { ComboboxTrigger } from "@/ui/primitives/combobox.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
@@ -64,7 +65,7 @@ export function NewChatPage({
 	if (!viewer) return null;
 	// A send started on a previous visit can settle while we're here. Reopen
 	// the saved draft then, so a successful send leaves an empty composer.
-	return (
+	const chat = (
 		<NewChat
 			key={`${viewer.id}:${chats.returningDuringSend}`}
 			viewer={viewer}
@@ -75,6 +76,8 @@ export function NewChatPage({
 			destination={destination}
 		/>
 	);
+	// Keep the open search mounted when its button moves between the greeting and the header.
+	return botPicker ? <BotPicker {...botPicker}>{chat}</BotPicker> : chat;
 }
 
 function NewChat({
@@ -101,7 +104,7 @@ function NewChat({
 	const signature = JSON.stringify([draft.trim(), attachments.items.map((item) => item.key)]);
 	const name = ownerName(owner);
 	const roomy = useMediaQuery(`${SIDE_BY_SIDE} and (min-height: 32rem)`);
-	const picker = botPicker && <ChooseBot selection={botPicker} inHeader={!roomy} />;
+	const picker = botPicker && <ChooseBot chosen={botPicker.chosen} inHeader={!roomy} />;
 	const waiting = useProjectChats(resourceProjectId(owner)).data?.chats.find(needsViewer);
 	const project = "project" in owner ? owner.project : undefined;
 	const chatBots = useChatBots(owner);
@@ -277,28 +280,25 @@ function BotGreeting({ bot, picker, busy }: { bot?: Bot; picker: ReactNode; busy
 }
 
 /** On small screens the picker stays in the header even while the greeting is hidden. */
-function ChooseBot({ selection, inHeader }: { selection: BotSelection; inHeader: boolean }) {
-	const { chosen } = selection;
+function ChooseBot({ chosen, inHeader }: { chosen?: Bot; inHeader: boolean }) {
 	return (
-		<BotPicker
-			{...selection}
-			trigger={
+		<ComboboxTrigger
+			render={
 				<Button
 					variant="outline"
 					size="lg"
 					aria-label={chosen ? `Bot: ${chosen.name}` : "Choose a bot"}
 					className={inHeader ? "max-w-1/2 min-w-0 md:max-w-sm" : "min-w-0 max-w-full"}
-				>
-					{inHeader && chosen && (
-						<BotAvatar color={chosen.color} eyes={chosen.eyes} shape={chosen.shape} size={20} />
-					)}
-					<Text size={inHeader ? undefined : "2xl"} weight="semibold" className="min-w-0 truncate">
-						{chosen?.name ?? "Choose a bot"}
-					</Text>
-					<ChevronDown />
-				</Button>
+				/>
 			}
-		/>
+		>
+			{inHeader && chosen && (
+				<BotAvatar color={chosen.color} eyes={chosen.eyes} shape={chosen.shape} size={20} />
+			)}
+			<Text size={inHeader ? undefined : "2xl"} weight="semibold" className="min-w-0 truncate">
+				{chosen?.name ?? "Choose a bot"}
+			</Text>
+		</ComboboxTrigger>
 	);
 }
 

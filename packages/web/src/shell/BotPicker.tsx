@@ -17,11 +17,10 @@ import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
- * Picking one of `bots` from a list that opens from `trigger`, which shows
- * `children`. Search by name, handle or description.
+ * Search by name, handle or description. Supply a button for a directory action,
+ * or place a ComboboxTrigger inside the page when the button moves between layouts.
  */
 export function BotPicker({
-	id,
 	bots,
 	chosen,
 	onChoose,
@@ -30,18 +29,16 @@ export function BotPicker({
 	trigger,
 	children,
 }: {
-	/** For a label to name it by. */
-	id?: string;
 	bots: readonly Bot[];
 	chosen?: Bot;
 	onChoose: (bot: Bot) => void;
 	disabled?: boolean;
 	/** What the list says when there are no bots to pick. */
 	empty?: string;
-	/** The button that opens it; `children`, when given, replace what it shows. */
-	trigger: ReactElement<{ children?: ReactNode }>;
-	children?: ReactNode;
-}) {
+} & (
+	| { trigger: ReactElement<{ children?: ReactNode }>; children?: never }
+	| { trigger?: never; children: ReactNode }
+)) {
 	const menu = usePageMenu();
 	const [query, setQuery] = useState("");
 	const matches = fuzzySearch(
@@ -51,7 +48,8 @@ export function BotPicker({
 	);
 	return (
 		<Combobox
-			{...menu}
+			// A directory has separate buttons that CSS hides at the layout breakpoint.
+			{...(trigger && menu)}
 			items={bots}
 			filteredItems={matches}
 			autoHighlight
@@ -65,9 +63,11 @@ export function BotPicker({
 			itemToStringLabel={(bot: Bot) => bot.name}
 			disabled={disabled}
 		>
-			<ComboboxTrigger id={id} render={trigger}>
-				{children ?? trigger.props.children}
-			</ComboboxTrigger>
+			{trigger ? (
+				<ComboboxTrigger render={trigger}>{trigger.props.children}</ComboboxTrigger>
+			) : (
+				children
+			)}
 			<ComboboxContent aria-label="Bots" className="w-sm min-w-0">
 				<ComboboxInput showTrigger={false} placeholder="Search bots" aria-label="Search bots" />
 				<ComboboxEmpty>{query.trim() === "" ? empty : noMatchesLabel("bots", query)}</ComboboxEmpty>
