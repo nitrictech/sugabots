@@ -15,6 +15,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
+import { escape as escapeRegExp } from "effect/RegExp";
 import {
 	createContext,
 	Fragment,
@@ -344,7 +345,7 @@ function SearchPanel({
 	const waiting = searchable && !answered && !failed;
 	const matches = useMemo(() => {
 		const words = searchable && typed.match(/[^"\s]+/g);
-		return words ? new RegExp(words.map(RegExp.escape).join("|"), "giu") : undefined;
+		return words ? new RegExp(words.map(escapeRegExp).join("|"), "giu") : undefined;
 	}, [searchable, typed]);
 	const ownerOf = (projectId: string) => ownerOfProject(projectId, bots, projects);
 	// Keep the previous results in place so Ask doesn't jump under the pointer while typing.
