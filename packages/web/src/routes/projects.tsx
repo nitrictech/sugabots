@@ -1,16 +1,21 @@
 import type { Project } from "@sugabots/contracts";
-import { createRoute, Outlet } from "@tanstack/react-router";
+import { createRoute, Link, Outlet } from "@tanstack/react-router";
 import { prefetchChat, useProjectChatPlace } from "@/lib/chats.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { projectsLink } from "@/lib/links.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { findProject, useJoinProject, useProjects } from "@/lib/projects.ts";
 import { FilesPage } from "@/screens/Files.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
-import { EmptyPage } from "@/shell/Page.tsx";
+import { PageHeader } from "@/shell/Page.tsx";
 import { ProjectsDirectory } from "@/shell/ProjectsDirectory.tsx";
 import { Panes } from "@/shell/Shell.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
+import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { Alert } from "@/ui/primitives/alert.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import {
 	ChatPage,
 	ChatScreen,
@@ -69,27 +74,51 @@ function ProjectRoute() {
 	);
 }
 
-/** A project the member isn't in: its name and what it's for, with Join where they may. */
+/** A project the member can see before joining it. */
 function JoinProject({ project }: { project: Project }) {
 	const join = useJoinProject();
 	return (
-		<EmptyPage
-			title={project.name}
-			actions={
-				<>
-					{project.permissions.join ? (
-						<Button disabled={join.isPending} onClick={() => join.mutate(project.id)}>
-							Join {project.name}
-						</Button>
-					) : (
-						<span>Ask someone in it to add you.</span>
-					)}
-					{join.isError && <span role="alert">{failureMessage(join.error)}</span>}
-				</>
-			}
-		>
-			{project.description ?? "You're not in this project yet."}
-		</EmptyPage>
+		<>
+			<PageHeader title={project.name} place={{ kind: "homeChild" }} />
+			<div className="max-md:mb-(--tab-bar-space) flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3">
+				<Stack gap={3} align="center" className="m-auto w-full max-w-xl">
+					<ProjectInitial project={project} size="lg" />
+					<Stack gap={2} align="center">
+						<Heading level={1} variant="page" align="center" className="wrap-anywhere">
+							{project.name}
+						</Heading>
+						<Text align="center" size="sm" tone="muted" className="wrap-anywhere">
+							{project.description ?? "You're not in this project yet."}
+						</Text>
+					</Stack>
+					{join.isError && <Alert variant="destructive">{failureMessage(join.error)}</Alert>}
+					<Row gap={2} wrap justify="center">
+						{project.permissions.join ? (
+							<Button
+								size="lg"
+								className="min-w-24"
+								aria-label={`Join ${project.name}`}
+								disabled={join.isPending}
+								onClick={() => join.mutate(project.id)}
+							>
+								{join.isPending ? "Joining…" : "Join"}
+							</Button>
+						) : (
+							<Text size="sm">Ask a project member to add you.</Text>
+						)}
+						<Link
+							{...projectsLink()}
+							className={buttonVariants({
+								variant: "secondary",
+								size: "lg",
+							})}
+						>
+							Browse projects
+						</Link>
+					</Row>
+				</Stack>
+			</div>
+		</>
 	);
 }
 
