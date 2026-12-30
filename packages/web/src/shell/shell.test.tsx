@@ -1544,6 +1544,7 @@ describe("routes", () => {
 		const create = screen.getByRole("button", { name: "Create bot" });
 		expect(create.hasAttribute("disabled")).toBe(true);
 		fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Chief" } });
+		fireEvent.click(screen.getByRole("button", { name: "Customize appearance" }));
 		fireEvent.click(screen.getByRole("radio", { name: "purple" }));
 		fireEvent.click(screen.getByRole("radio", { name: /^Shared/ }));
 		fireEvent.click(create);
@@ -1576,6 +1577,46 @@ describe("routes", () => {
 		);
 		await waitFor(() =>
 			expect(router.state.location.pathname.startsWith(`/suga/bots/${made.handle}`)).toBe(true),
+		);
+	});
+
+	it("keeps the unsaved first bot while the workspace is renamed", async () => {
+		client.api.projects.list.mockReturnValue(Effect.succeed([]));
+		client.api.bots.list.mockReturnValue(Effect.succeed([personalAssistant]));
+		firstBotMade("Scout");
+		const renamed = { ...workspace, name: "Suga Studio", slug: "suga-studio" };
+		const saving = Promise.withResolvers<void>();
+		client.api.workspaces.update.mockReturnValue(
+			Effect.promise(async () => {
+				await saving.promise;
+				client.api.workspaces.list.mockReturnValue(Effect.succeed([renamed]));
+				return renamed;
+			}),
+		);
+		const { router } = mount(`/workspace-setup?workspace=${workspace.slug}`);
+
+		fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Scout" } });
+		fireEvent.click(screen.getByRole("radio", { name: /^Shared/ }));
+		fireEvent.click(screen.getByRole("button", { name: "Back" }));
+		await screen.findByRole("heading", { name: "Connect a provider" });
+		fireEvent.click(screen.getByRole("button", { name: "Back" }));
+		fireEvent.change(await screen.findByLabelText("Workspace name"), {
+			target: { value: renamed.name },
+		});
+		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+		// The address changes before the rename is saved, so until then it matches no workspace.
+		await waitFor(() => expect(router.state.location.search).toEqual({ workspace: renamed.slug }));
+		await act(async () => saving.resolve());
+
+		fireEvent.click(await screen.findByRole("button", { name: /^OpenAI/ }));
+		fireEvent.click(await screen.findByRole("button", { name: "gpt-5" }));
+		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+		fireEvent.click(await screen.findByRole("button", { name: "Create bot" }));
+		await waitFor(() =>
+			expect(client.api.bots.create).toHaveBeenCalledWith({
+				params: { workspace: workspace.id },
+				payload: expect.objectContaining({ name: "Scout", visibility: "public" }),
+			}),
 		);
 	});
 
