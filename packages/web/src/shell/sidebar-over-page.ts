@@ -1,4 +1,4 @@
-import { useLocation, useMatches } from "@tanstack/react-router";
+import { useMatches } from "@tanstack/react-router";
 import { type MouseEvent, type RefObject, useEffect, useRef } from "react";
 import { isCommandKey } from "@/lib/shortcuts.ts";
 import { useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
@@ -34,7 +34,6 @@ export function useSidebarOverPage({
 	sidebar: RefObject<HTMLElement | null>;
 	page: RefObject<HTMLElement | null>;
 }): (event: MouseEvent<HTMLElement>) => void {
-	const pathname = useLocation({ select: (location) => location.pathname });
 	const shownPage = useMatches({ select: (matches) => matches.at(-1)?.pathname });
 	const hasSecondColumn = useNestedSidebarOpen();
 
@@ -103,7 +102,7 @@ export function useSidebarOverPage({
 
 	return (event) => {
 		if (!open || !(event.target instanceof Element)) return;
-		if (!event.target.closest(SEARCH_TRIGGER) && !choosesPage(event, pathname)) return;
+		if (!event.target.closest(SEARCH_TRIGGER) && !choosesPage(event)) return;
 		setOpen(false);
 		focusToggle(page);
 	};
@@ -117,13 +116,8 @@ function focusToggle(page: RefObject<HTMLElement | null>): void {
  * Whether a click in the sidebar, or in a menu opened from it, chose a chat or
  * another page to show here, rather than another project or bot to look through.
  */
-function choosesPage(event: MouseEvent<HTMLElement>, pathname: string): boolean {
+function choosesPage(event: MouseEvent<HTMLElement>): boolean {
 	const link = event.target instanceof Element ? event.target.closest("a") : null;
 	// The router prevents the default only for a link it opens in this tab.
-	if (!link || !event.defaultPrevented) return false;
-	// A section link can move within the directory already beneath the sidebar.
-	if (link.hash) return true;
-	const column = link.closest<HTMLElement>("[data-sidebar-column]")?.dataset.sidebarColumn;
-	// A menu is drawn outside its column. Settings, which one can open, leave the page as it is.
-	return column === undefined ? link.pathname !== pathname : column === "details";
+	return link !== null && event.defaultPrevented && !link.hasAttribute("data-sidebar-shortcut");
 }

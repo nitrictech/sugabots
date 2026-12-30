@@ -46,7 +46,7 @@ export function You() {
 							chevron
 							render={
 								<Link
-									to="/$workspace"
+									to="/$workspace/home"
 									params={{ workspace: other.slug }}
 									onClick={() => chooseWorkspace(other.id)}
 								/>

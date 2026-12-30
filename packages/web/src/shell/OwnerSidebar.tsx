@@ -48,30 +48,36 @@ export function OwnerSidebar({
 	const name = ownerName(owner);
 	const direct = "bot" in owner;
 	const size = phone ? "lg" : "default";
+	const newChat = !(direct && owner.bot.deleted) && (
+		<OwnerLink
+			owner={owner}
+			to={{ page: "newChat" }}
+			aria-current={newChatOpen ? "page" : undefined}
+			aria-label={phone ? `New chat ${direct ? "with" : "in"} ${name}` : undefined}
+			className={buttonVariants({ size, className: "w-full max-md:min-h-11" })}
+		>
+			<SquarePen />
+			New chat
+		</OwnerLink>
+	);
 
 	return (
 		<Sidebar collapsible="none" className="h-full min-h-0 w-full min-w-0">
-			{!(direct && owner.bot.deleted) && (
-				<Stack className="shrink-0 md:h-14">
-					<SidebarHeader className="flex-1 justify-center">
-						<OwnerLink
-							owner={owner}
-							to={{ page: "newChat" }}
-							aria-current={newChatOpen ? "page" : undefined}
-							aria-label={phone ? `New chat ${direct ? "with" : "in"} ${name}` : undefined}
-							className={buttonVariants({ size })}
-						>
-							<SquarePen />
-							New chat
-						</OwnerLink>
-					</SidebarHeader>
+			{!phone && newChat && (
+				<Stack className="h-14 shrink-0">
+					<SidebarHeader className="flex-1 justify-center">{newChat}</SidebarHeader>
 					<SidebarSeparator className="md:mx-0" />
 				</Stack>
 			)}
 			<SidebarContent>
 				<nav aria-label={`${name}'s pages`}>
 					<SidebarGroup>
-						<SidebarMenu className={phone ? "@lg/sidebar:grid @lg/sidebar:grid-cols-3" : "gap-1"}>
+						<SidebarMenu className={phone ? "grid grid-cols-2 @lg/sidebar:grid-cols-3" : "gap-1"}>
+							{phone && newChat && (
+								<SidebarMenuItem className="col-span-full @lg/sidebar:col-span-1">
+									{newChat}
+								</SidebarMenuItem>
+							)}
 							{links.map(({ to, label, icon: Icon }) => {
 								const problem = problems[to.page];
 								return (

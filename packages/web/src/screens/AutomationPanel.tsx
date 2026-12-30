@@ -9,13 +9,14 @@ import { failureMessage } from "@/lib/failure.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import {
 	automationBotProblem,
+	ownerName,
 	type ResourceOwner,
 	resourcePermissions,
 	resourceProjectId,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSaving } from "@/lib/saving.ts";
-import { OwnerPageCrumb } from "@/shell/BotCrumb.tsx";
+import { OwnerPageCrumb, PhoneOwner } from "@/shell/BotCrumb.tsx";
 import { type RenderStageHeading, Stage } from "@/shell/Stage.tsx";
 import {
 	DialogForm,
@@ -194,6 +195,7 @@ export function AutomationPanel({
 			<AutomationTitle
 				key={automation.id}
 				renderHeading={renderName}
+				subtitle={asPage && phone ? ownerName(owner) : undefined}
 				name={automation.name}
 				run={runPlacement === "menu" ? { start: run, pending } : undefined}
 				onRename={controls.rename}
@@ -206,6 +208,8 @@ export function AutomationPanel({
 					/>
 				)}
 			</AutomationTitle>
+		) : asPage && phone ? (
+			<PhoneOwner owner={owner} />
 		) : (
 			renderName()
 		);

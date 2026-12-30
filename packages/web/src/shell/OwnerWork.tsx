@@ -14,6 +14,7 @@ import { cn } from "cn";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useProjectRuns } from "@/lib/automations.ts";
 import { lastMovedAt, needsViewer, useProjectChats, useSetResolved } from "@/lib/chats.ts";
+import { formatListTime } from "@/lib/list-time.ts";
 import { useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { useNow } from "@/lib/now.ts";
@@ -382,7 +383,7 @@ function WorkEntry({
 							"group-focus-within/menu-item:invisible group-hover/menu-item:invisible",
 					)}
 				>
-					{formatElapsedMinutes(now - at.getTime())}
+					{isChat ? formatListTime(at, new Date(now)) : formatElapsedMinutes(now - at.getTime())}
 				</span>
 			</time>
 		</Text>
