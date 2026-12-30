@@ -77,6 +77,7 @@ export const client = {
 			listBots: vi.fn(),
 			addBot: vi.fn(),
 			removeBot: vi.fn(),
+			directChatAccess: vi.fn(),
 		},
 		referrals: {
 			link: vi.fn(),

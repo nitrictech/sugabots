@@ -962,6 +962,9 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 		const ran = await loop.runTurn(chat, calling("search_workspace", { query: "budget" }));
 		const [pending] = await callsOf(ran.turnId);
 		if (pending?.approvalStatus !== "pending") throw new Error("Missing search request");
+		expect((await member.get(chat)).messages.at(-1)).toMatchObject({
+			parts: [{ approval: { projectAccess: { followsDirectChatSettings: false } } }],
+		});
 		await revoke();
 		await expect(
 			member.decide({ toolCallId: pending.id, decision: "allow_once" }),

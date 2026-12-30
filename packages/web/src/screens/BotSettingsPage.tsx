@@ -85,6 +85,7 @@ import { Textarea } from "@/ui/primitives/textarea.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { BotAutomations } from "./AutomationEditing.tsx";
+import { ProjectAccessSettings } from "./DirectChatAccess.tsx";
 import { InstructionReview } from "./InstructionReview.tsx";
 import { AddMembersMenu, MemberRows } from "./MemberList.tsx";
 
@@ -181,6 +182,9 @@ function BotSettings({ bot }: { bot: Bot }) {
 			{bot.visibility === "public" && may.update && <BotManagers bot={bot} />}
 			{!assistant && (
 				<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
+			)}
+			{!bot.deleted && bot.defaultProjectId && (
+				<ProjectAccessSettings bot={bot} projectId={bot.defaultProjectId} />
 			)}
 			<BuiltInTools bot={bot} workspaceName={workspaceName} canChange={may.update} save={save} />
 			<BotConnectors bot={bot} />

@@ -95,11 +95,9 @@ export const directChatAccessFor = (
 		}
 		if (acting.admission && row.revision !== (acting.admission.botRevision ?? 0))
 			return yield* new ApprovalRefused();
+		const alwaysAsks = selection === "activity" || rule.approval.kind === "always";
 		return {
-			ask:
-				selection === "activity" ||
-				rule.approval.kind === "always" ||
-				ids.some((id) => choices(id).includes("ask")),
+			ask: alwaysAsks || ids.some((id) => choices(id).includes("ask")),
 			// Permission to search a project cannot waive a separate check for private history.
 			projectIds: target || run?.askBeforeSearchingHome ? ids : [home, ...ids],
 			actions,
@@ -109,6 +107,7 @@ export const directChatAccessFor = (
 			targets: {
 				botRevision: String(settings.botRevision),
 				...(botChanged && { directBotChanged: "true" }),
+				...(!run && !alwaysAsks && { followsDirectChatSettings: "true" }),
 				directProjectIds: ids.join(","),
 				directProjectNames: available.map(({ name }) => name).join(", "),
 			},

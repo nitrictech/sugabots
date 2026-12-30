@@ -239,8 +239,10 @@ export function usePlaceProjectBot(projectId: string) {
 
 /** Fetch on opening so a new model or instructions can never leave a stale Allow on screen. */
 export function useProjectAccess(projectId: string, automationId?: string) {
+	const queries = useQueryClient();
+	const queryKey = ["project-access", projectId, automationId];
 	const access = useQuery({
-		queryKey: ["project-access", projectId, automationId],
+		queryKey,
 		queryFn: ({ signal }) =>
 			Effect.runPromise(
 				automationId
@@ -249,7 +251,7 @@ export function useProjectAccess(projectId: string, automationId?: string) {
 				{ signal },
 			),
 		gcTime: 0,
-		staleTime: Infinity,
+		staleTime: 0,
 	});
 	const save = useMutation({
 		mutationFn: (settings: DirectChatAccess) =>
@@ -264,6 +266,8 @@ export function useProjectAccess(projectId: string, automationId?: string) {
 							payload: { settings },
 						}),
 			),
+		// A save is refused when the bot or these settings changed meanwhile, so a failure needs them again too.
+		onSettled: () => queries.invalidateQueries({ queryKey }),
 	});
 	return { access, save };
 }

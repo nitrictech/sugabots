@@ -56,6 +56,7 @@ function withoutDisplayNames(targets: ResolvedTargets | null | undefined): Resol
 		briefProjectName: _projectName,
 		directProjectNames: _names,
 		directBotChanged: _changed,
+		followsDirectChatSettings: _followsSettings,
 		...binding
 	} = targets;
 	return binding;

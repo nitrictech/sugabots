@@ -475,6 +475,12 @@ export function apiAnswers({ role = "admin" }: { role?: WorkspaceRole } = {}): v
 	client.api.bots.listManagers.mockReturnValue(Effect.succeed([{ ...sam, memberId: sam.id }]));
 	// Both projects include all three bots, including their lead, Customer Research.
 	client.api.projects.listBots.mockReturnValue(Effect.succeed(workspaceBots));
+	client.api.projects.directChatAccess.mockReturnValue(
+		Effect.succeed({
+			botChanged: false,
+			settings: { botRevision: 0, version: 0, default: "ask", projects: {} },
+		}),
+	);
 	client.api.systemBots.list.mockReturnValue(Effect.succeed(systemBots));
 	serveConnectors();
 	client.api.automations.list.mockReturnValue(Effect.succeed([]));

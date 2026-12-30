@@ -161,7 +161,11 @@ export const PersonalActivity = meta.story({
 				approvers: "chat",
 				decidedByName: null,
 				decidedAt: null,
-				projectAccess: { projects: "Finance, Marketing", botChanged: true },
+				projectAccess: {
+					projects: "Finance, Marketing",
+					botChanged: true,
+					followsDirectChatSettings: false,
+				},
 			},
 		}),
 	},

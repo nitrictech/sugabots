@@ -1,4 +1,4 @@
-import { ChevronDown, Sliders } from "@nitric/suga-icons";
+import { ChevronDown } from "@nitric/suga-icons";
 import type {
 	Automation,
 	Bot,
@@ -6,8 +6,9 @@ import type {
 	Project,
 	ProjectAccessChoice,
 } from "@sugabots/contracts";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
+import { formatCount } from "@/lib/name-list.ts";
 import { useProjectAccess, useProjects } from "@/lib/projects.ts";
 import {
 	DialogForm,
@@ -15,7 +16,7 @@ import {
 	DialogFormFooter,
 	DialogFormHeader,
 } from "@/ui/patterns/dialog-form.tsx";
-import { SettingsGroup, SettingsRow } from "@/ui/patterns/settings-page.tsx";
+import { SettingsGroup, SettingsRow, SettingsRowAlert } from "@/ui/patterns/settings-page.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
 import {
@@ -33,6 +34,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/primitives/select.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { AccessToggle } from "./tool-access.tsx";
 
@@ -42,38 +44,88 @@ type Action = keyof typeof actions;
 
 type PrivateAutomation = Pick<Automation, "id" | "name">;
 
+/** Sums up the member's own choices for their direct chats with the bot, whatever their role on it. */
+export function ProjectAccessSettings({ bot, projectId }: { bot: Bot; projectId: string }) {
+	const { access } = useProjectAccess(projectId);
+	const projects = useProjects();
+	const settings = access.data?.settings;
+	const customCount =
+		projects.data?.filter((p) => p.isMember && settings?.projects[p.id]).length ?? 0;
+	return (
+		<SettingsGroup
+			label="Access to your projects"
+			description={`These settings apply only to your direct chats with ${bot.name} in this workspace.`}
+			note={
+				access.data?.botChanged && (
+					<Text as="p" size="sm" tone="warning" className="wrap-anywhere">
+						{bot.name}’s model or instructions changed. Previous Allow choices are now Ask.
+					</Text>
+				)
+			}
+		>
+			<SettingsRow
+				label="Read and make changes"
+				sub={
+					settings ? (
+						<SpacedText
+							parts={[
+								`${choices[settings.default]} by default`,
+								customCount > 0 && `${formatCount(customCount, "project", "projects")} customized`,
+							]}
+						/>
+					) : (
+						access.isPending && "Loading access…"
+					)
+				}
+				trailing={
+					<ProjectAccessDialog bot={bot}>
+						<DialogTrigger
+							render={
+								<Button size="sm" variant="outline" aria-label="Edit access to your projects" />
+							}
+						>
+							Edit
+						</DialogTrigger>
+					</ProjectAccessDialog>
+				}
+			/>
+			{access.error && <SettingsRowAlert>{failureMessage(access.error)}</SettingsRowAlert>}
+		</SettingsGroup>
+	);
+}
+
 /** Edits the member's choices for one private automation or their direct chats with this bot. */
-export function ProjectAccessButton({
+export function ProjectAccessDialog({
 	bot,
 	automation,
+	stricterWarning,
+	onSaved,
+	children,
 }: {
 	bot: Bot;
 	automation?: PrivateAutomation;
+	/** Shown above Save while the draft is stricter than what's saved for any project the member is in. */
+	stricterWarning?: string;
+	onSaved?: () => void;
+	/** The `DialogTrigger` that opens it. */
+	children: ReactNode;
 }) {
 	const [open, setOpen] = useState(false);
 	if (bot.deleted || !bot.defaultProjectId) return null;
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<DialogTrigger
-				render={
-					<Button
-						size={automation ? "sm" : "xs"}
-						variant={automation ? "outline" : "ghost"}
-						type="button"
-					/>
-				}
-			>
-				<Sliders aria-hidden />
-				{/* Under the message box it is as quiet as the text beside it. */}
-				<Text weight={automation ? "medium" : "normal"}>Project access</Text>
-			</DialogTrigger>
+			{children}
 			{open && (
 				<AccessForm
 					key={automation?.id ?? bot.defaultProjectId}
 					automation={automation}
 					projectId={bot.defaultProjectId}
 					botName={bot.name}
-					close={() => setOpen(false)}
+					stricterWarning={stricterWarning}
+					onSaved={() => {
+						setOpen(false);
+						onSaved?.();
+					}}
 				/>
 			)}
 		</Dialog>
@@ -84,12 +136,14 @@ function AccessForm({
 	projectId,
 	botName,
 	automation,
-	close,
+	stricterWarning,
+	onSaved,
 }: {
 	projectId: string;
 	botName: string;
 	automation: PrivateAutomation | undefined;
-	close: () => void;
+	stricterWarning: string | undefined;
+	onSaved: () => void;
 }) {
 	const { access, save } = useProjectAccess(projectId, automation?.id);
 	const projects = useProjects();
@@ -99,6 +153,8 @@ function AccessForm({
 	const customCount = joined?.filter((p) => settings?.projects[p.id]).length ?? 0;
 	const toSave = draft ?? (access.data?.botChanged ? settings : undefined);
 	const error = save.error ?? access.error ?? projects.error;
+	const stricter =
+		draft && access.data && joined && isStricter(draft, access.data.settings, joined);
 	const projectChoices =
 		settings &&
 		joined?.map((project) => (
@@ -115,25 +171,24 @@ function AccessForm({
 		<DialogForm
 			onSubmit={(event) => {
 				event.preventDefault();
-				event.stopPropagation();
 				if (!toSave || save.isPending) return;
 				if (automation && joined) {
 					// A saved choice can outlive the member’s access to that project.
 					const projects = Object.fromEntries(
 						joined.flatMap(({ id }) => (toSave.projects[id] ? [[id, toSave.projects[id]]] : [])),
 					);
-					save.mutate({ ...toSave, projects }, { onSuccess: close });
+					save.mutate({ ...toSave, projects }, { onSuccess: onSaved });
 					return;
 				}
-				save.mutate(toSave, { onSuccess: close });
+				save.mutate(toSave, { onSuccess: onSaved });
 			}}
 		>
-			<DialogFormHeader title="Project access" />
+			<DialogFormHeader title="Access to your projects" />
 			<DialogFormBody>
 				<Text as="p" size="sm">
 					{automation
-						? `“${automation.name}” starts with no access to other projects. Your direct chat settings don’t apply.`
-						: `Choose what ${botName} can do for you across your direct chats in this workspace. Your own permissions still apply.`}
+						? `“${automation.name}” starts with no access to your projects. Your direct chat settings don’t apply.`
+						: `Choose what ${botName} can read or change in projects you’re in. Your choices apply to all your direct chats with ${botName} in this workspace. Your own permissions still apply.`}
 				</Text>
 				{access.data?.botChanged && (
 					<Alert>
@@ -201,12 +256,32 @@ function AccessForm({
 					</>
 				)}
 			</DialogFormBody>
+			{stricter && stricterWarning && (
+				<div className="shrink-0 px-4 pt-2 md:pb-3">
+					<Text as="p" role="alert" size="sm" tone="warning">
+						{stricterWarning}
+					</Text>
+				</div>
+			)}
 			<DialogFormFooter
 				action={save.isPending ? "Saving…" : "Save"}
 				actionDisabled={!toSave || save.isPending || (!!automation && !joined)}
 				cancelDisabled={save.isPending}
 			/>
 		</DialogForm>
+	);
+}
+
+const strictness = { allow: 0, ask: 1, deny: 2 } as const;
+
+/** Compares what applies in each project, whether that's its own choice or the default. */
+function isStricter(draft: DirectChatAccess, saved: DirectChatAccess, joined: Project[]) {
+	return joined.some(({ id }) =>
+		(["read", "change"] as const).some((action) => {
+			const drafted = draft.projects[id]?.[action] ?? draft.default;
+			const current = saved.projects[id]?.[action] ?? saved.default;
+			return strictness[drafted] > strictness[current];
+		}),
 	);
 }
 

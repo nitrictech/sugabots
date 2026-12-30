@@ -261,6 +261,8 @@ function invalidateBotLists(queries: QueryClient, workspaceId: string | undefine
 		queries.invalidateQueries({ queryKey: ["chat"] }),
 		queries.invalidateQueries({ queryKey: projectChatsKey(workspaceId) }),
 		queries.invalidateQueries({ queryKey: ["project-bots"] }),
+		// A new model or instructions turn the member's Allow choices back to Ask.
+		queries.invalidateQueries({ queryKey: ["project-access"] }),
 	]);
 }
 
