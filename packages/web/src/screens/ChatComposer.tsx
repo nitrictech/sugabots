@@ -568,16 +568,14 @@ export function ChatComposer({
 					wasHeld && !loading && <span className="sr-only">You can send your message now.</span>
 				)}
 			</div>
-			<div className="flex items-start gap-3 px-1 pt-1.5 text-xs empty:hidden">
+			<div className="flex items-center gap-3 px-1 pt-1.5 text-muted-foreground text-xs empty:hidden">
 				{projectAccess}
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error ?? attachments.storageError}
 				</div>
-				{!error && status && (
-					<div className="min-w-0 wrap-anywhere text-muted-foreground">{status}</div>
-				)}
+				{!error && status && <div className="min-w-0 wrap-anywhere">{status}</div>}
 				{loading ? (
-					<Text tone="muted" align="end" className="ml-auto">
+					<Text align="end" className="ml-auto">
 						{loading}
 					</Text>
 				) : (
@@ -594,7 +592,7 @@ export function ChatComposer({
  */
 function SendNote({ children }: { children: ReactNode }) {
 	return (
-		<span className="min-w-0 flex-1 truncate text-right text-muted-foreground text-xs max-md:hidden [@media(hover:none)]:hidden">
+		<span className="min-w-0 flex-1 truncate text-right max-md:hidden [@media(hover:none)]:hidden">
 			{children}
 		</span>
 	);

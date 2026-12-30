@@ -63,7 +63,9 @@ export function ProjectAccessButton({
 					/>
 				}
 			>
-				<Sliders aria-hidden /> Project access
+				<Sliders aria-hidden />
+				{/* Under the message box it is as quiet as the text beside it. */}
+				<Text weight={automation ? "medium" : "normal"}>Project access</Text>
 			</DialogTrigger>
 			{open && (
 				<AccessForm
