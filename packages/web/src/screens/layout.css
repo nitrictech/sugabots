@@ -3,6 +3,11 @@
  * and the patterns name.
  */
 
+/* Keep the sidebar columns, page header and top of the tablet sidebar aligned. */
+:root {
+	--shell-header-height: 3.25rem;
+}
+
 /* The header starts at the sidebar and ends at the right edge of the centered page. */
 @utility max-w-page-header {
 	max-width: calc((100% + var(--container-3xl)) / 2);

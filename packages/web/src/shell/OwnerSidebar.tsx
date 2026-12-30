@@ -75,17 +75,17 @@ export function OwnerSidebar({
 	return (
 		<Sidebar collapsible="none" className="h-full min-h-0 w-full min-w-0">
 			{!phone && newChat && (
-				<Stack className="h-14 shrink-0">
+				<Stack className="h-(--shell-header-height) shrink-0">
 					<SidebarHeader className="flex-1 justify-center">{newChat}</SidebarHeader>
 					<SidebarSeparator className="md:mx-0" />
 				</Stack>
 			)}
 			<SidebarContent>
 				<nav aria-label={`${name}'s pages`}>
-					<SidebarGroup>
+					<SidebarGroup className="md:my-0.5">
 						<SidebarMenu className={phone ? "grid grid-cols-2 @lg/sidebar:grid-cols-3" : "gap-1"}>
 							{phone && newChat && (
-								<SidebarMenuItem className="col-span-full @lg/sidebar:col-span-1">
+								<SidebarMenuItem className="col-span-full @max-lg/sidebar:mb-2 @lg/sidebar:col-span-1">
 									{newChat}
 								</SidebarMenuItem>
 							)}

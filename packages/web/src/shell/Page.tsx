@@ -336,7 +336,7 @@ export function PageHeader({
 			<PageTitle title={title} />
 			<div
 				className={cn(
-					"flex h-14 min-w-0 flex-1 items-center gap-3 px-4 pb-px",
+					"flex h-(--shell-header-height) min-w-0 flex-1 items-center gap-3 px-4 pb-px",
 					actions && "max-w-page-header",
 					"max-md:h-auto max-md:pt-safe-or-3 max-md:pb-2",
 					tab ? "max-md:gap-0.5 max-md:pr-2" : "max-md:gap-2",

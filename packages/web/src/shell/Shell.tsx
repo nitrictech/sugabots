@@ -230,15 +230,20 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 							overPage
 								? {
 										width: sidebarWidth(columns, COLUMN_WIDTH.start),
-										// Where a browser has no anchors, `top-14` leaves out the bar asking for notifications.
-										top: `calc(anchor(${PAGE_ANCHOR} top) + 3.5rem)`,
+										// Without anchors, the fallback leaves out the bar asking for notifications.
+										top: `calc(anchor(${PAGE_ANCHOR} top) + var(--shell-header-height))`,
 									}
 								: undefined
 						}
 						// Over the page's own panels, which reach `z-40`. Neither the panel nor its group is
 						// positioned, so it is placed in, and cut off by, the whole app.
 						className={
-							overPage ? cn("absolute top-14 bottom-0 left-0 z-50", !open && "invisible") : "h-full"
+							overPage
+								? cn(
+										"absolute top-(--shell-header-height) bottom-0 left-0 z-50",
+										!open && "invisible",
+									)
+								: "h-full"
 						}
 					>
 						<Surface variant={overPage ? "floating" : "background"} className="h-full">

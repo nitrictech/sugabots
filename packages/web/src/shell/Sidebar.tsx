@@ -69,7 +69,7 @@ export function Sidebar({ onFocusPage }: { onFocusPage: () => void }) {
 			className="w-full flex-row overflow-hidden"
 		>
 			<nav aria-label="Projects and bots" className="flex min-w-0 flex-1 flex-col">
-				<Stack className="h-14 shrink-0">
+				<Stack className="h-(--shell-header-height) shrink-0">
 					<SidebarHeader className="flex-1 justify-center">
 						<SidebarMenuButton
 							isActive={home}
@@ -81,7 +81,7 @@ export function Sidebar({ onFocusPage }: { onFocusPage: () => void }) {
 					</SidebarHeader>
 					<SidebarSeparator className="md:mx-0" />
 				</Stack>
-				<SidebarHeader>
+				<SidebarHeader className="my-0.5">
 					<SidebarMenu className="gap-1">
 						<SidebarMenuItem>
 							<SearchRow />
