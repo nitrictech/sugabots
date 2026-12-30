@@ -176,7 +176,7 @@ export function MentionChip({
 					<span className="truncate">{target.name}</span>
 				</>
 			) : (
-				`@${target.handle}`
+				<span className="truncate">@{target.handle}</span>
 			)}
 			{after}
 		</span>

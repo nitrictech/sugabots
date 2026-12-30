@@ -211,7 +211,7 @@ export const SelectGroupMention = meta.story({
 		);
 		await userEvent.keyboard("{Enter}");
 		await expect(args.onValueChange).toHaveBeenLastCalledWith("Heads up @channel ");
-		await expect(within(input).getByText("@channel")).toHaveAttribute("data-mention", "@channel");
+		await expect(within(input).getByRole("button", { name: "@channel" })).toBeVisible();
 		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 });
@@ -540,6 +540,29 @@ export const ReplyingTo = meta.story({
 		await userEvent.keyboard("{Escape}");
 		await expect(args.replyingTo?.onCancel).toHaveBeenCalledTimes(2);
 		await expect(args.onValueChange).not.toHaveBeenCalled();
+	},
+});
+
+/** Even when the name is cut short, the right edge of the reply button stays tappable. */
+export const LongReplyNameOnPhone = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	args: {
+		replyingTo: {
+			message: {
+				id: "0199a3a0-0000-7000-8000-000000000c12",
+				author: { ...issueTriager, kind: "bot", name: "Customer Success Team Assistant" },
+				preview: "The release notes are ready.",
+			},
+			onCancel: fn(),
+		},
+	},
+	play: async ({ canvas }) => {
+		const stop = canvas.getByRole("button", {
+			name: "Stop replying to Customer Success Team Assistant",
+		});
+		const { right, top, height } = stop.getBoundingClientRect();
+		await expect(stop.contains(document.elementFromPoint(right - 1, top + height / 2))).toBe(true);
+		await expect(stop.scrollWidth).toBeLessThanOrEqual(stop.clientWidth);
 	},
 });
 

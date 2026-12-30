@@ -464,7 +464,7 @@ export function ChatComposer({
 				// and the draft is uncovered above them.
 				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
 			>
-				<div className="-mx-1.5 -mt-1.5 mb-1 flex grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
+				<div className="-mx-1.5 -mt-1.5 mb-1 flex min-w-0 grow basis-full flex-col empty:hidden max-md:-mx-1 max-md:-mt-1">
 					{notice}
 					{replyingTo && (
 						<ReplyingToStrip message={replyingTo.message} onCancel={replyingTo.onCancel} />
@@ -639,7 +639,7 @@ function ReplyingToStrip({ message, onCancel }: { message: MessageReplyTo; onCan
 			) : (
 				<RemovableChip target={author} label={`Stop replying to ${name}`} onRemove={onCancel} />
 			)}
-			<span className="min-w-0 truncate">{message.preview}</span>
+			<span className="min-w-0 flex-1 truncate">{message.preview}</span>
 		</ComposerStrip>
 	);
 }
@@ -680,7 +680,7 @@ function RemovableChip({
 	return (
 		<Tooltip>
 			<TooltipTrigger
-				render={<Button variant="ghost" size="xs" />}
+				render={<Button variant="ghost" size="xs" className="min-w-0 shrink" />}
 				aria-label={label}
 				onClick={onRemove}
 			>
