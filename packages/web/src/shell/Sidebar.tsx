@@ -69,17 +69,20 @@ export function Sidebar({ onFocusPage }: { onFocusPage: () => void }) {
 			className="w-full flex-row overflow-hidden"
 		>
 			<nav aria-label="Projects and bots" className="flex min-w-0 flex-1 flex-col">
-				<SidebarHeader className="mt-1">
+				<Stack className="h-14 shrink-0">
+					<SidebarHeader className="flex-1 justify-center">
+						<SidebarMenuButton
+							isActive={home}
+							render={<Link from="/$workspace" to="." activeOptions={{ exact: true }} />}
+						>
+							<House />
+							Home
+						</SidebarMenuButton>
+					</SidebarHeader>
+					<SidebarSeparator className="md:mx-0" />
+				</Stack>
+				<SidebarHeader>
 					<SidebarMenu className="gap-1">
-						<SidebarMenuItem>
-							<SidebarMenuButton
-								isActive={home}
-								render={<Link from="/$workspace" to="." activeOptions={{ exact: true }} />}
-							>
-								<House />
-								Home
-							</SidebarMenuButton>
-						</SidebarMenuItem>
 						<SidebarMenuItem>
 							<SearchRow />
 						</SidebarMenuItem>

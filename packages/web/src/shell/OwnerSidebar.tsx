@@ -3,7 +3,7 @@ import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { type OwnerPageName, ownerPages, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { OwnerLink, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
-import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import {
 	Sidebar,
@@ -58,14 +58,9 @@ export function OwnerSidebar({
 	const newChat =
 		!(direct && owner.bot.deleted) &&
 		(onFocusDraft ? (
-			<SidebarMenuButton
-				isActive
-				aria-current="page"
-				className="justify-center"
-				onClick={onFocusDraft}
-			>
+			<Button type="button" size={size} aria-current="page" onClick={onFocusDraft}>
 				{chatAction}
-			</SidebarMenuButton>
+			</Button>
 		) : (
 			<OwnerLink
 				owner={owner}
