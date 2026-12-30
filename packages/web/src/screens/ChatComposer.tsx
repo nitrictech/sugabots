@@ -466,7 +466,7 @@ export function ChatComposer({
 				}}
 				// Its lines sit at its foot (`content-end items-end`), so as it grows up + and Send stay put
 				// and the draft is uncovered above them.
-				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
+				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-md transition-colors max-md:p-1"
 			>
 				<div
 					ref={strips}
@@ -572,7 +572,7 @@ export function ChatComposer({
 					wasHeld && !loading && <span className="sr-only">You can send your message now.</span>
 				)}
 			</div>
-			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pt-1.5 text-muted-foreground text-xs">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3.5 text-muted-foreground text-xs max-md:pt-1.5">
 				{owner && <ChatAudience owner={owner} descriptionId={audienceId} />}
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error ?? attachments.storageError}

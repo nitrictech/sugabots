@@ -51,8 +51,8 @@ export function ChatAudience({
 								<Button
 									type="button"
 									variant="ghost"
-									size="xs"
-									className="-my-1 -ml-2 max-w-full"
+									size="sm"
+									className="-my-1 -ml-2.5 max-w-full"
 								/>
 							}
 							aria-label={`${label}. ${question}`}
@@ -60,7 +60,7 @@ export function ChatAudience({
 					}
 				>
 					<Icon />
-					<Text id={descriptionId} className="truncate">
+					<Text id={descriptionId} size="xs" className="truncate">
 						{label}
 					</Text>
 				</TooltipTrigger>
