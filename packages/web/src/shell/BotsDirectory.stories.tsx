@@ -7,6 +7,7 @@ import {
 	chief,
 	deputy,
 	growthDesk,
+	leadResearcher,
 	storyBots,
 	tripPlanner,
 } from "./story-fixtures.test-support.ts";
@@ -44,6 +45,40 @@ export const WorkspaceDirectory = meta.story({
 		const workspace = within(canvas.getByRole("list", { name: "In this workspace" }));
 		await expect(workspace.getByText("@growth-desk")).toBeVisible();
 		await expect(workspace.queryByRole("button", { name: "Pin Growth Desk" })).toBeNull();
+	},
+});
+
+/** A reused handle must still lead to the original bot's private history. */
+export const PastChats = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				bots: [
+					growthDesk,
+					{
+						...leadResearcher,
+						deleted: true,
+						name: growthDesk.name,
+						handle: growthDesk.handle,
+						pinned: false,
+						permissions: { ...leadResearcher.permissions, talk: false },
+					},
+				],
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.type(await canvas.findByRole("searchbox", { name: "Filter bots" }), "@growth");
+		const past = within(await canvas.findByRole("list", { name: "Past chats" }));
+		await expect(past.getByRole("link", { name: /Deleted bot/ })).toHaveAttribute(
+			"href",
+			`/${storyWorkspace.slug}/bots/~${leadResearcher.id}`,
+		);
+		const active = within(canvas.getByRole("list", { name: "In this workspace" }));
+		await expect(active.getByRole("link")).toHaveAttribute(
+			"href",
+			`/${storyWorkspace.slug}/bots/${growthDesk.handle}`,
+		);
 	},
 });
 

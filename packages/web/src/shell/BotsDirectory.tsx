@@ -22,15 +22,20 @@ const visibility = {
 	public: "Shared",
 };
 
-/** Browse Personal bots and drafts first, then the other bots available in the workspace. */
+/** Keep previous chats with deleted bots separate from bots the member can use. */
 export function BotsDirectory() {
 	const { bots = [], isPending, error } = useBots();
 	const shortcuts = useSidebarShortcuts();
 	const newBot = useNewBot();
 	const search = useSearchFilter(bots, (bot) => [bot.name, `@${bot.handle}`, bot.description]);
-	const { personal = [], workspace = [] } = Object.groupBy(search.matches, (bot) =>
-		bot.visibility === "personal" || bot.visibility === "draft" ? "personal" : "workspace",
-	);
+	const {
+		personal = [],
+		workspace = [],
+		past = [],
+	} = Object.groupBy(search.matches, (bot) => {
+		if (bot.deleted) return "past";
+		return bot.visibility === "personal" || bot.visibility === "draft" ? "personal" : "workspace";
+	});
 	const yours = [...ownAssistants(personal), ...personal.filter((bot) => !isOwnAssistant(bot))];
 
 	function row(bot: Bot) {
@@ -46,13 +51,17 @@ export function BotsDirectory() {
 						className="shrink-0"
 					/>
 				}
-				render={<Link {...botLink(bot)} />}
+				render={bot.permissions.resources.readHistory ? <Link {...botLink(bot)} /> : undefined}
 				name={botLabel(bot)}
 				details={
-					<>
-						{bot.description && <span className="block">{bot.description}</span>}
-						<SpacedText parts={[`@${bot.handle}`, visibility[bot.visibility]]} />
-					</>
+					bot.deleted ? (
+						"Your previous chats and files"
+					) : (
+						<>
+							{bot.description && <span className="block">{bot.description}</span>}
+							<SpacedText parts={[`@${bot.handle}`, visibility[bot.visibility]]} />
+						</>
+					)
 				}
 				actions={
 					!bot.deleted &&
@@ -81,7 +90,12 @@ export function BotsDirectory() {
 			add={newBot.start && { label: "New bot", onClick: newBot.start }}
 			toolbar={
 				bots.length > 0 && (
-					<FilterField label="Filter bots" value={search.query} onChange={search.setQuery} />
+					<FilterField
+						label="Filter bots"
+						placeholder="Filter by name, task or @bot"
+						value={search.query}
+						onChange={search.setQuery}
+					/>
 				)
 			}
 		>
@@ -96,6 +110,7 @@ export function BotsDirectory() {
 			{workspace.length > 0 && (
 				<DirectoryGroup heading="In this workspace">{workspace.map(row)}</DirectoryGroup>
 			)}
+			{past.length > 0 && <DirectoryGroup heading="Past chats">{past.map(row)}</DirectoryGroup>}
 			{newBot.dialog}
 		</DirectoryPage>
 	);
