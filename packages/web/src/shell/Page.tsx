@@ -36,9 +36,20 @@ type PageHeaderProps = {
 function pageNavigation(place: PagePlace, current?: string) {
 	switch (place.kind) {
 		case "tab":
-			return {};
 		case "homeChild":
-			return { back: <HeaderBack back={{ to: "home" }} /> };
+			return {
+				back: place.kind === "homeChild" && <HeaderBack back={{ to: "home" }} />,
+				trail: current && (
+					<Text
+						size="sm"
+						weight="semibold"
+						aria-current="page"
+						className="min-w-0 truncate max-md:hidden"
+					>
+						{current}
+					</Text>
+				),
+			};
 		case "approval":
 			return {
 				back: <HeaderBack back={{ to: "approvals" }} />,
@@ -307,7 +318,7 @@ export function DirectoryRow({
 	);
 }
 
-/** Only compact views without a separate content heading put their title in the bar. */
+/** Only compact views put the page heading in the bar. Other views keep it in the content. */
 export function PageHeader({
 	title,
 	place,
