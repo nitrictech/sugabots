@@ -1041,6 +1041,26 @@ describe("a bot's chat", () => {
 			);
 		});
 
+		it("leaves messages arriving behind You unread until the chat is visible again", async () => {
+			windowFocused(true);
+			const messages = pendingAnswer();
+			client.api.chats.messages.mockReturnValue(messages.effect);
+			mount(chatPage);
+			fireEvent.click(await screen.findByRole("link", { name: "You" }));
+			const close = await screen.findByRole("link", { name: "Close settings" });
+
+			messages.answer(
+				Effect.succeed({ items: [{ kind: "message", message: botMessage }], nextCursor: null }),
+			);
+			await screen.findByText(botMessage.content);
+			expect(client.api.chats.markRead).not.toHaveBeenCalled();
+
+			fireEvent.click(close);
+			await waitFor(() =>
+				expect(client.api.chats.markRead).toHaveBeenCalledWith({ params: { chatId: chat.id } }),
+			);
+		});
+
 		it("leaves a reply unread while scrolled back through the chat, and reads it at the latest message", async () => {
 			windowFocused(true);
 			const updates = controlledEventStream();

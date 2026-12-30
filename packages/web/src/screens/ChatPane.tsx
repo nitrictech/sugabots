@@ -23,6 +23,7 @@ import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { useOpenSettings } from "@/lib/open-settings.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { useRememberOpenedChat } from "@/lib/recent-chats.ts";
 import { resourcePermissions, resourceProjectId } from "@/lib/resource-owner.tsx";
@@ -142,10 +143,11 @@ export function ChatPane({
 		logReady: details !== undefined && !coveredByStage,
 	});
 	const oldestWriting = shownMessages.find(({ status }) => status === "writing");
+	const coveredBySettings = useOpenSettings() !== undefined;
 	useMarkReadWhileSeen(
 		chatId,
 		items.at(-1),
-		position.latestInView,
+		position.latestInView && !coveredBySettings,
 		oldestWriting?.id,
 		details?.automationRun?.state,
 	);
