@@ -20,7 +20,6 @@ import { Navigate, useBlocker, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Schema } from "effect";
 import {
-	Activity,
 	type FormEvent,
 	type ReactNode,
 	type RefObject,
@@ -145,6 +144,9 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 	// Keep unsent addresses in this workspace when going back to review the bot.
 	const [draft, setDraft] = useState<InvitationDraft>();
 	const invitations = draft?.workspaceId === workspace?.id ? draft : undefined;
+	// Kept here because renaming the workspace leaves this screen without one until it's read back.
+	const [unsavedBot, setUnsavedBot] = useState<UnsavedBot>();
+	const botEdits = unsavedBot?.workspaceId === workspace?.id ? unsavedBot : undefined;
 	// A legacy assistant can supply the model, but it isn’t the bot being set up.
 	const [assistant] = ownAssistants(bots);
 	const firstBot = bots?.find(
@@ -178,6 +180,7 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 
 	function botSaved() {
 		setSelectedModel(undefined);
+		setUnsavedBot(undefined);
 		setChosen("invite");
 	}
 
@@ -240,7 +243,24 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 						setChosen("bot");
 					}}
 				/>
-			) : !workspace ? null : step === "invite" ? (
+			) : !workspace ? null : step === "bot" ? (
+				firstBot ? (
+					<EditFirstBot
+						bot={firstBot}
+						edits={botEdits ?? { workspaceId: workspace.id }}
+						onChange={setUnsavedBot}
+						model={selectedModel}
+						onContinue={botSaved}
+					/>
+				) : (
+					<CreateFirstBot
+						edits={botEdits ?? { workspaceId: workspace.id }}
+						onChange={setUnsavedBot}
+						model={firstModel ?? null}
+						onContinue={botSaved}
+					/>
+				)
+			) : step === "invite" ? (
 				<InviteMembersStep
 					invitations={
 						invitations ?? {
@@ -257,21 +277,6 @@ function WorkspaceSetupSteps({ session, workspace, onAddress, onCancel }: Worksp
 			) : step === "ready" && firstBot ? (
 				<ReadyStep workspace={workspace} bot={firstBot} />
 			) : null}
-			{/* Back to the model or workspace must keep the unsaved name, appearance and audience. */}
-			{workspace && !loading && !failure && step !== "invite" && step !== "ready" && (
-				<Activity key={workspace.id} mode={step === "bot" ? "visible" : "hidden"}>
-					{firstBot ? (
-						<EditFirstBot
-							key={`${firstBot.id}:${firstBot.visibility}`}
-							bot={firstBot}
-							model={selectedModel}
-							onContinue={botSaved}
-						/>
-					) : (
-						<CreateFirstBot model={firstModel ?? null} onContinue={botSaved} />
-					)}
-				</Activity>
-			)}
 		</WorkspaceSetupFrame>
 	);
 }
@@ -790,14 +795,34 @@ function NoModelsToChoose({
 
 type BotProfile = Avatar & { name: string };
 
-function CreateFirstBot({ model, onContinue }: { model: string | null; onContinue: () => void }) {
-	const create = useCreateBot();
-	const [visibility, setVisibility] = useState<"personal" | "public">("personal");
+const newBotProfile: BotProfile = { name: "", color: "green", shape: "circle", eyes: "pill" };
 
-	async function save(profile: BotProfile) {
+/** The first bot's changes since it was last saved. What's missing hasn't been changed. */
+interface UnsavedBot {
+	workspaceId: string;
+	profile?: BotProfile;
+	/** Only a bot not made yet can change this. */
+	visibility?: "personal" | "public";
+}
+
+function CreateFirstBot({
+	edits,
+	onChange,
+	model,
+	onContinue,
+}: {
+	edits: UnsavedBot;
+	onChange: (next: UnsavedBot) => void;
+	model: string | null;
+	onContinue: () => void;
+}) {
+	const create = useCreateBot();
+	const { profile = newBotProfile, visibility = "personal" } = edits;
+
+	async function save(trimmed: BotProfile) {
 		if (!model) return;
 		try {
-			await create.mutateAsync({ ...profile, model, visibility });
+			await create.mutateAsync({ ...trimmed, model, visibility });
 		} catch {
 			return;
 		}
@@ -805,12 +830,21 @@ function CreateFirstBot({ model, onContinue }: { model: string | null; onContinu
 	}
 
 	return (
-		<FirstBotForm pending={create.isPending} error={create.error} disabled={!model} onSave={save}>
+		<FirstBotForm
+			title="Make your first bot"
+			saveLabel="Create bot"
+			profile={profile}
+			onChange={(next) => onChange({ ...edits, profile: next })}
+			pending={create.isPending}
+			error={create.error}
+			disabled={!model}
+			onSave={save}
+		>
 			<ChoiceCards
 				stacked
 				label="Who will use this bot?"
 				value={visibility}
-				onChange={setVisibility}
+				onChange={(next) => onChange({ ...edits, visibility: next })}
 				options={BOT_VISIBILITY_OPTIONS}
 			/>
 			{!model && <Alert variant="destructive">Choose a model first so your bot can reply.</Alert>}
@@ -828,14 +862,19 @@ const botAudience: Record<Bot["visibility"], string> = {
 /** Back from invitations edits the bot already created, keeping its original audience. */
 function EditFirstBot({
 	bot,
+	edits,
+	onChange,
 	model,
 	onContinue,
 }: {
 	bot: Bot;
+	edits: UnsavedBot;
+	onChange: (next: UnsavedBot) => void;
 	model?: string;
 	onContinue: () => void;
 }) {
 	const update = useUpdateBot(bot.id);
+	const { name, color, shape, eyes } = edits.profile ?? bot;
 
 	function save(profile: BotProfile) {
 		const modelChanged = model !== undefined && model !== bot.model;
@@ -857,7 +896,15 @@ function EditFirstBot({
 		);
 	}
 	return (
-		<FirstBotForm bot={bot} pending={update.isPending} error={update.error} onSave={save}>
+		<FirstBotForm
+			title="Review your first bot"
+			saveLabel="Continue"
+			profile={{ name, color, shape, eyes }}
+			onChange={(next) => onChange({ ...edits, profile: next })}
+			pending={update.isPending}
+			error={update.error}
+			onSave={save}
+		>
 			<Text as="p" size="sm" tone="muted">
 				{botAudience[bot.visibility]}
 			</Text>
@@ -866,14 +913,20 @@ function EditFirstBot({
 }
 
 function FirstBotForm({
-	bot,
+	title,
+	saveLabel,
+	profile,
+	onChange,
 	pending,
 	error,
 	disabled,
 	onSave,
 	children,
 }: {
-	bot?: Bot;
+	title: string;
+	saveLabel: string;
+	profile: BotProfile;
+	onChange: (next: BotProfile) => void;
 	pending: boolean;
 	error: unknown;
 	disabled?: boolean;
@@ -881,30 +934,24 @@ function FirstBotForm({
 	children: ReactNode;
 }) {
 	const id = useId();
-	const [avatar, setAvatar] = useState<Avatar>({
-		color: bot?.color ?? "green",
-		shape: bot?.shape ?? "circle",
-		eyes: bot?.eyes ?? "pill",
-	});
 	const [part, setPart] = useState<Part>("shape");
 	const [customizing, setCustomizing] = useState(false);
-	const [name, setName] = useState(bot?.name ?? "");
-	const trimmed = name.trim();
-	const invalid = !!name && !trimmed;
+	const trimmed = profile.name.trim();
+	const invalid = !!profile.name && !trimmed;
 	const canSave = !!trimmed && !disabled && !pending;
 
 	function submit(event: FormEvent) {
 		event.preventDefault();
-		if (canSave) onSave({ name: trimmed, ...avatar });
+		if (canSave) onSave({ ...profile, name: trimmed });
 	}
 
 	return (
 		<form onSubmit={submit} className="flex flex-col gap-4 md:gap-5">
-			<AuthHeading title={bot ? "Review your first bot" : "Make your first bot"} />
+			<AuthHeading title={title} />
 			<FieldSet disabled={pending} className="min-w-0 md:gap-5">
 				<Collapsible open={customizing} onOpenChange={setCustomizing}>
 					<Row gap={4}>
-						<WatchingAvatar bot={avatar} size={76} busy={pending} watching={!customizing} />
+						<WatchingAvatar bot={profile} size={76} busy={pending} watching={!customizing} />
 						<Stack gap={2} className="min-w-0 flex-1">
 							<Field data-invalid={invalid}>
 								<FieldLabel htmlFor={id}>Name</FieldLabel>
@@ -912,8 +959,8 @@ function FirstBotForm({
 									id={id}
 									aria-invalid={invalid}
 									aria-describedby={invalid ? `${id}-error` : undefined}
-									value={name}
-									onChange={(event) => setName(event.target.value)}
+									value={profile.name}
+									onChange={(event) => onChange({ ...profile, name: event.target.value })}
 									maxLength={BOT_NAME_MAX_LENGTH}
 									placeholder="e.g. Researcher"
 									autoComplete="off"
@@ -939,9 +986,9 @@ function FirstBotForm({
 						>
 							<AvatarStep
 								part={part}
-								avatar={avatar}
+								avatar={profile}
 								onPartChange={setPart}
-								onChange={(parts) => setAvatar((was) => ({ ...was, ...parts }))}
+								onChange={(parts) => onChange({ ...profile, ...parts })}
 							/>
 						</Surface>
 					</CollapsibleContent>
@@ -950,7 +997,7 @@ function FirstBotForm({
 			</FieldSet>
 			{error ? <Alert variant="destructive">{failureMessage(error)}</Alert> : null}
 			<Button type="submit" size="lg" disabled={!canSave}>
-				{pending ? "Saving…" : bot ? "Continue" : "Create bot"}
+				{pending ? "Saving…" : saveLabel}
 			</Button>
 		</form>
 	);
