@@ -1,8 +1,15 @@
-import { expect, within } from "storybook/test";
+import { expect, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
 import { BotsDirectory } from "./BotsDirectory.tsx";
-import { chief, deputy, storyBots } from "./story-fixtures.test-support.ts";
+import { navigationHandlers } from "./navigation-data.test-support.ts";
+import {
+	chief,
+	deputy,
+	growthDesk,
+	storyBots,
+	tripPlanner,
+} from "./story-fixtures.test-support.ts";
 
 const meta = preview.meta({
 	title: "Views/BotsDirectory",
@@ -11,13 +18,48 @@ const meta = preview.meta({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers());
 	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots`} />,
 });
 
-/** WorkspaceDirectory shows the bots the member can open. */
+/** Personal bots stay under Yours. Bots the member can't talk to have no pin. */
 export const WorkspaceDirectory = meta.story({
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots`} />,
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				bots: [
+					chief,
+					{ ...tripPlanner, description: "Plan an itinerary and compare travel options." },
+					{
+						...growthDesk,
+						pinned: false,
+						permissions: { ...growthDesk.permissions, talk: false },
+					},
+				],
+			}),
+		);
+	},
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { level: 1, name: "Bots" })).toBeVisible();
+		const yours = within(await canvas.findByRole("list", { name: "Yours" }));
+		await expect(yours.getByText("@trip-planner")).toBeVisible();
+		const workspace = within(canvas.getByRole("list", { name: "In this workspace" }));
+		await expect(workspace.getByText("@growth-desk")).toBeVisible();
+		await expect(workspace.queryByRole("button", { name: "Pin Growth Desk" })).toBeNull();
+	},
+});
+
+/** Filtering by handle keeps the matching bot available to pin from a phone. */
+export const FilterByHandle = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(...navigationHandlers());
+	},
+	play: async ({ canvas, userEvent }) => {
+		const filter = await canvas.findByRole("searchbox", { name: "Filter bots" });
+		await userEvent.type(filter, "@scout");
+		await waitFor(() => expect(canvas.queryByText("@piper")).toBeNull());
+		await userEvent.click(canvas.getByRole("button", { name: "Pin Scout" }));
+		await expect(await canvas.findByRole("button", { name: "Unpin Scout" })).toBeVisible();
+		await expect(filter).toHaveValue("@scout");
 	},
 });
 
@@ -26,7 +68,6 @@ export const SeveralAssistants = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ bots: [deputy, ...storyBots] }));
 	},
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots`} />,
 	play: async ({ canvas }) => {
 		const yours = await canvas.findByRole("list", { name: "Yours" });
 		const links = within(yours).getAllByRole("link");

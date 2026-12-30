@@ -1,14 +1,22 @@
-import { ChevronDown, ChevronRight, ChevronUp, FolderOpen, Plus } from "@nitric/suga-icons";
+import {
+	Arrange,
+	Bot,
+	ChevronDown,
+	ChevronRight,
+	ChevronUp,
+	FolderOpen,
+	Plus,
+} from "@nitric/suga-icons";
 import type { ListedChat } from "@sugabots/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useMatchRoute } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { useBots } from "@/lib/bots.ts";
 import { projectChatsKey, useAttentionMarks } from "@/lib/chats.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { useFolded } from "@/lib/folded.ts";
-import { PROJECTS_TO_JOIN, projectsLink } from "@/lib/links.ts";
+import { botsLink, PROJECTS_TO_JOIN, projectsLink } from "@/lib/links.ts";
 import { useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { useNotificationSettings } from "@/lib/notifications.ts";
@@ -47,6 +55,53 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip
 import { Text } from "@/ui/primitives/typography.tsx";
 
 const SHORTCUT_PREVIEW = 3;
+
+/** Browse both directories from the workspace sidebar or the Home header on a phone. */
+export function DirectoriesMenu({ phone = false }: { phone?: boolean }) {
+	const matchRoute = useMatchRoute();
+	const directoryOpen = Boolean(
+		matchRoute({ to: "/$workspace/projects" }) || matchRoute({ to: "/$workspace/bots" }),
+	);
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				openOnHover
+				// Finishing the previous menu's close animation can cancel a pending hover after navigation.
+				delay={directoryOpen ? 0 : undefined}
+				render={
+					<SidebarMenuButton
+						isActive={directoryOpen}
+						size={phone ? "lg" : "default"}
+						className="max-md:w-auto"
+					/>
+				}
+			>
+				<Arrange />
+				<span>More</span>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent
+				side={phone ? "bottom" : "right"}
+				align={phone ? "end" : "start"}
+				className="w-auto min-w-40"
+			>
+				<DropdownMenuItem
+					className="max-md:min-h-11"
+					render={<Link {...projectsLink()} activeOptions={{ exact: true }} />}
+				>
+					<FolderOpen />
+					Projects
+				</DropdownMenuItem>
+				<DropdownMenuItem
+					className="max-md:min-h-11"
+					render={<Link {...botsLink()} activeOptions={{ exact: true }} />}
+				>
+					<Bot />
+					Bots
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
 
 function projectIdOf(owner: ResourceOwner) {
 	return "project" in owner ? owner.project.id : owner.bot.defaultProjectId;

@@ -1,72 +1,67 @@
-import { expect } from "storybook/test";
+import { expect, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
+import { navigationHandlers } from "./navigation-data.test-support.ts";
 import { ProjectsDirectory } from "./ProjectsDirectory.tsx";
-import { design, engineering } from "./story-fixtures.test-support.ts";
+import { design, engineering, revenue } from "./story-fixtures.test-support.ts";
 
 const meta = preview.meta({
 	title: "Views/ProjectsDirectory",
 	component: ProjectsDirectory,
-	tags: ["ai-generated"],
 	parameters: { layout: "fullscreen" },
 	beforeEach({ msw }) {
 		msw.use(...appHandlers());
 	},
-});
-
-/** WorkspaceDirectory shows the projects the member can open. */
-export const WorkspaceDirectory = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects`} />,
-	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
-	},
 });
 
-const openProject = {
-	...engineering,
-	description: "Release planning and support.",
-	isMember: false,
-	permissions: { ...engineering.permissions, join: true },
-};
-
-/** A member can find a project by purpose, even before joining it. */
-export const FindAProject = meta.story({
+/** Only projects with the same name show the last part of their address. */
+export const WorkspaceDirectory = meta.story({
+	globals: { viewport: { value: "desktop", isRotated: false } },
 	beforeEach({ msw }) {
 		msw.use(
 			...appHandlers({
-				projects: [{ ...design, visibility: "private" }, openProject],
+				projects: [
+					{ ...revenue, visibility: "private", slug: "forecast", description: "Quarterly targets" },
+					{ ...design, slug: "product-design" },
+					{
+						...engineering,
+						name: design.name,
+						slug: "brand-design",
+						isMember: false,
+						permissions: { ...engineering.permissions, join: true },
+					},
+				],
 			}),
 		);
 	},
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects`} />,
 	play: async ({ canvas, userEvent }) => {
-		const filter = await canvas.findByRole("searchbox", { name: "Filter projects" });
-		await userEvent.type(filter, "west");
-		await expect(await canvas.findByText("No projects match “west”")).toBeVisible();
-		await userEvent.clear(filter);
-		await userEvent.type(filter, "release");
-		await expect(await canvas.findByRole("button", { name: "Join Engineering" })).toBeVisible();
-		await expect(canvas.queryByRole("list", { name: "Yours" })).toBeNull();
+		const joined = within(await canvas.findByRole("list", { name: "Joined" }));
+		await expect(joined.getByText("/product-design")).toBeVisible();
+		await expect(joined.queryByText("/forecast")).toBeNull();
+		await expect(canvas.getByText("/brand-design")).toBeVisible();
+
+		const filter = canvas.getByRole("searchbox", { name: "Filter projects" });
+		await userEvent.type(filter, "forecast");
+		await waitFor(() => expect(canvas.queryByRole("list", { name: "To join" })).toBeNull());
+		await expect(canvas.getByText("Quarterly targets")).toBeVisible();
+
+		await userEvent.click(canvas.getByRole("button", { name: "Create or join a project" }));
+		await userEvent.click(await screen.findByRole("menuitem", { name: "Join a project" }));
+		await expect(await canvas.findByRole("button", { name: "Join Design" })).toBeVisible();
+		await expect(filter).toHaveValue("");
 	},
 });
 
-const projectName = "InternationalAccessibilityAndLocalizationEngineering";
-
-/** A project link shows the full name and both actions on a narrow phone. */
-export const JoinOnAPhone = meta.story({
-	globals: { viewport: { value: "mobile1" } },
+/** Pinning from the directory updates the sidebar without opening a project. */
+export const PinProject = meta.story({
 	beforeEach({ msw }) {
-		msw.use(...appHandlers({ projects: [{ ...openProject, name: projectName }] }));
+		msw.use(...navigationHandlers());
 	},
-	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${openProject.slug}`} />,
-	play: async ({ canvas }) => {
-		const heading = await canvas.findByRole("heading", { level: 1, name: projectName });
-		const join = canvas.getByRole("button", { name: `Join ${projectName}` });
-		const browse = canvas.getByRole("link", { name: "Browse projects" });
-		for (const element of [heading, join, browse]) {
-			const bounds = element.getBoundingClientRect();
-			await expect(bounds.left).toBeGreaterThanOrEqual(0);
-			await expect(bounds.right).toBeLessThanOrEqual(window.innerWidth);
-		}
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Pin Growth" }));
+		const pinned = within(await canvas.findByRole("group", { name: "Pinned" }));
+		await expect(await pinned.findByRole("link", { name: /^Growth Private/ })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Unpin Growth" })).toBeVisible();
 	},
 });

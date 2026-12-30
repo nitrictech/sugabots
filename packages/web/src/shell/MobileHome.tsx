@@ -4,7 +4,7 @@ import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { OwnerSidebar } from "@/shell/OwnerSidebar.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { SearchButton } from "@/shell/SearchDialog.tsx";
-import { WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
+import { DirectoriesMenu, WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
 import { Sidebar, SidebarContent } from "@/ui/primitives/sidebar.tsx";
 
 /** Each column becomes its own page on a phone, with global search in both headers. */
@@ -29,9 +29,12 @@ function MobilePage({
 				title={title}
 				place={owner ? { kind: "homeChild" } : { kind: "tab" }}
 				actions={
-					<SearchButton>
-						<Search20 className="size-5" />
-					</SearchButton>
+					<>
+						<SearchButton>
+							<Search20 className="size-5" />
+						</SearchButton>
+						{!owner && <DirectoriesMenu phone />}
+					</>
 				}
 			/>
 			{children}

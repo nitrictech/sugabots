@@ -1,9 +1,7 @@
-import { Pin, PinOff } from "@nitric/suga-icons";
 import { cn } from "cn";
 import { type ComponentProps, type ReactElement, type ReactNode, useId } from "react";
 import { approvalsLink } from "@/lib/links.ts";
-import { ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
-import type { SidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
+import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { backToOwner, HeaderBack } from "@/screens/ChatHeader.tsx";
 import {
 	Breadcrumb,
@@ -16,7 +14,6 @@ import { PageTitle } from "@/shell/PageTitle.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
-import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Item } from "@/ui/primitives/item.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { type PageAddAction, PageAddButton } from "@/ui/primitives/page-actions.tsx";
@@ -229,27 +226,10 @@ export function DirectoryToolbar({
 			justify="end"
 			className={cn(!children && "max-md:hidden")}
 		>
-			{children && (
-				<div ref={focusFilterFromLink} className="min-w-0 flex-1">
-					{children}
-				</div>
-			)}
+			{children && <div className="min-w-0 flex-1">{children}</div>}
 			{actions && <div className="max-md:hidden">{actions}</div>}
 		</Row>
 	);
-}
-
-/** A keyboard user who chose Browse should not have to Tab through the remaining shortcuts. */
-function focusFilterFromLink(controls: HTMLDivElement | null) {
-	const link = document.activeElement;
-	if (
-		!controls ||
-		!(link instanceof HTMLAnchorElement) ||
-		link.hash ||
-		!link.matches(":focus-visible")
-	)
-		return;
-	controls.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
 }
 
 /** Space the controls and list groups below the page title. */
@@ -277,28 +257,6 @@ export function DirectoryGroup({ heading, children }: { heading?: string; childr
 	);
 }
 
-/** The same personal shortcut as Pin in the sidebar's project or bot menu. */
-export function DirectoryPin({
-	owner,
-	shortcuts,
-}: {
-	owner: ResourceOwner;
-	shortcuts: SidebarShortcuts;
-}) {
-	const pinned = shortcuts.isPinned(owner);
-	return (
-		<IconButton
-			label={pinned ? `Unpin ${ownerName(owner)}` : `Pin ${ownerName(owner)} to Home`}
-			size="icon-lg"
-			variant={pinned ? "secondary" : "ghost"}
-			disabled={shortcuts.saving}
-			onClick={() => shortcuts.togglePin(owner)}
-		>
-			{pinned ? <PinOff /> : <Pin />}
-		</IconButton>
-	);
-}
-
 /** A destination and any separate controls that act on it, such as Join or Pin. */
 export function DirectoryRow({
 	icon,
@@ -323,7 +281,12 @@ export function DirectoryRow({
 	return (
 		<li aria-labelledby={nameId} className="min-w-0">
 			<Row gap={2}>
-				<Item size="xs" render={render} {...labels} className="min-h-11 min-w-0 flex-1 flex-nowrap">
+				<Item
+					size="xs"
+					render={render}
+					{...labels}
+					className="min-h-11 min-w-0 flex-1 flex-nowrap scroll-mb-(--tab-bar-space)"
+				>
 					{icon}
 					<span className="flex min-w-0 flex-1 flex-col gap-0.5">
 						<Text id={nameId} size="sm" weight="medium" align="start" className="wrap-anywhere">
