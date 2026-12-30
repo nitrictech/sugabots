@@ -3,12 +3,11 @@ import { type FormEvent, useState } from "react";
 import { client } from "@/api.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { requestPasswordReset } from "@/lib/password-reset.ts";
-import { PASSWORD_MIN_LENGTH, PASSWORD_PLACEHOLDER } from "@/lib/passwords.ts";
-import { AuthLayout, FormRow } from "@/screens/AuthLayout.tsx";
+import { AccountPassword, AuthLayout } from "@/screens/AuthLayout.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { Field, FieldLabel } from "@/ui/primitives/field.tsx";
 import { Input } from "@/ui/primitives/input.tsx";
-import { Surface } from "@/ui/primitives/surface.tsx";
 
 /**
  * Ask for a reset link. The answer is the same whether or not the address has
@@ -57,26 +56,24 @@ export function ForgotPassword({
 
 	return (
 		<AuthLayout onBack={onBack} title="Reset your password" subtitle={subtitle}>
-			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<Surface variant="muted" radius="2xl" className="overflow-hidden">
-					<FormRow id="email" label="Email">
-						<Input
-							id="email"
-							type="email"
-							value={email}
-							onChange={(event) => setEmail(event.target.value)}
-							autoComplete="email"
-							placeholder="you@company.com"
-							required
-							className="flex-1"
-						/>
-					</FormRow>
-				</Surface>
+			<form onSubmit={submit} className="flex flex-col gap-5">
+				<Field>
+					<FieldLabel htmlFor="email">Email</FieldLabel>
+					<Input
+						id="email"
+						type="email"
+						value={email}
+						onChange={(event) => setEmail(event.target.value)}
+						autoComplete="email"
+						placeholder="you@company.com"
+						required
+					/>
+				</Field>
 
 				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
 				<Button type="submit" size="lg" disabled={busy} className="w-full">
-					Send reset link
+					{busy ? "Sending…" : "Send reset link"}
 				</Button>
 			</form>
 		</AuthLayout>
@@ -136,27 +133,13 @@ export function ResetPassword({
 			title="Choose a new password"
 			subtitle="This signs you out on every device. Then sign in with the new password."
 		>
-			<form onSubmit={submit} className="flex flex-col gap-3.5">
-				<Surface variant="muted" radius="2xl" className="overflow-hidden">
-					<FormRow id="password" label="Password">
-						<Input
-							id="password"
-							type="password"
-							value={password}
-							onChange={(event) => setPassword(event.target.value)}
-							autoComplete="new-password"
-							placeholder={PASSWORD_PLACEHOLDER}
-							minLength={PASSWORD_MIN_LENGTH}
-							required
-							className="flex-1"
-						/>
-					</FormRow>
-				</Surface>
+			<form onSubmit={submit} className="flex flex-col gap-5">
+				<AccountPassword value={password} onChange={setPassword} />
 
 				{error !== undefined && <Alert variant="destructive">{error}</Alert>}
 
 				<Button type="submit" size="lg" disabled={busy} className="w-full">
-					Change password
+					{busy ? "Changing…" : "Change password"}
 				</Button>
 			</form>
 		</AuthLayout>
