@@ -1157,6 +1157,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					chatId,
 					retryKey: crypto.randomUUID(),
 					message: "Keep going.",
+					steerTurnId: (await chatsAs(adminId).get(chatId)).permissions?.interruptTurns[0]?.turnId,
 				});
 				throw new Error("Lost the response");
 			});

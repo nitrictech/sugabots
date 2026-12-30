@@ -24,8 +24,8 @@ import {
 	turn,
 } from "../../database/schema.ts";
 import { botRemovalStarted } from "../../proofs/facts.ts";
-import { lane, laneRequest } from "../../workflows/sql.ts";
-import { heldInLane, TURN_WORKFLOW } from "./requests.ts";
+import { heldInLane, scheduledTurns } from "./requests.ts";
+import { uncertainFor } from "./uncertain-change.ts";
 
 /**
  * What turns read of collaborations (GLOSSARY.md's "Collaboration"): a bot
@@ -326,6 +326,36 @@ export const handBackOwed = Effect.fn("Collaboration.handBackOwed")(function* (
 	return row?.owed ?? false;
 });
 
+/** What the released reply asked, including work that ended before its
+ * own release. A stopped or uncertain reply pauses the queue. Peer helpers
+ * are tracked independently and only the hand-back follows a helper. */
+export const followUpQuestions = Effect.fn("Collaboration.followUpQuestions")(function* (
+	db: Executor,
+	released: JoinedTurn & { chatId: string },
+) {
+	const work = yield* db.execute<{ stopped: boolean; asking: string | null }>(
+		sql`with recursive work as (
+			select id, reason, trigger_message_id, status, retrying from ${turn}
+			where ${turn.chatId} = ${released.chatId} and ${turn.botId} = ${released.botId}
+				and ${turn.triggerMessageId} = ${released.triggerMessageId}
+			union
+			select child.id, child.reason, child.trigger_message_id, child.status, child.retrying
+			from work
+			left join ${message} as written on written.turn_id = work.id
+			join ${turn} as child on child.trigger_message_id =
+				case when work.reason = 'collaboration' then work.trigger_message_id else written.id end
+			where child.reason = 'hand_back' or (work.reason <> 'collaboration' and child.reason = 'collaboration')
+		)
+		select case when work.status = 'done' then ${uncertainFor(sql`work.id`)}
+				else work.status in ('failed', 'cancelled') and not work.retrying end as stopped,
+			case when work.reason = 'collaboration' then work.trigger_message_id else written.id end as asking
+		from work left join ${message} as written on written.turn_id = work.id`,
+		"objects",
+	);
+	if (!work.length || work.some(({ stopped }) => stopped)) return null;
+	return new Set(work.flatMap(({ asking }) => asking ?? []));
+});
+
 /**
  * The earliest message a turn in the chat `chatId` still answers, running,
  * waiting for approvals or to run again, or asked for in a lane, or the
@@ -344,13 +374,7 @@ export const earliestAnsweredByTurnToCome = Effect.fn("Collaboration.earliestAns
 				where ${turn.chatId} = ${chatId}
 					and (${inArray(turn.status, [...ACTIVE_TURN_STATUSES])} or ${turn.retrying})
 				union all
-				select (${lane.payload}->>'triggerMessageId')::uuid from ${lane}
-				where ${lane.subject} = ${chatId} and ${lane.workflow} = ${TURN_WORKFLOW} and ${lane.state} <> 'idle'
-				union all
-				select (waiting.payload->>'triggerMessageId')::uuid
-				from ${laneRequest} as waiting
-				join ${lane} on ${lane.key} = waiting.lane_key
-				where ${lane.subject} = ${chatId} and waiting.workflow = ${TURN_WORKFLOW}
+				select (payload->>'triggerMessageId')::uuid from (${scheduledTurns(chatId)}) as scheduled
 				union all
 				select ${message.id} from ${message}
 				join ${automationRun} on ${automationRun.chatId} = ${message.chatId}

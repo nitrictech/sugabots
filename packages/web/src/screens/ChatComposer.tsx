@@ -29,6 +29,7 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -36,6 +37,8 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Input } from "@/ui/primitives/input.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
@@ -212,6 +215,7 @@ export function ChatComposer({
 	held,
 	loading,
 	interrupt,
+	queue,
 }: {
 	/** Names the box for assistive technology, and is its placeholder unless `placeholder` says otherwise. */
 	label: string;
@@ -265,6 +269,8 @@ export function ChatComposer({
 	 * nothing to send, its button stands in Send's place.
 	 */
 	interrupt?: Interrupt;
+	/** Enter queues the draft. Only a specific reply may offer Steer, also on Ctrl/Cmd+Enter. */
+	queue?: { onSteer?: () => void | Promise<void> };
 }) {
 	const attachedFiles = attachments.items;
 	const sendable = canSend(value, attachedFiles);
@@ -351,6 +357,10 @@ export function ChatComposer({
 		}
 		if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
 		event.preventDefault();
+		if (queue?.onSteer && (event.ctrlKey || event.metaKey)) {
+			if (canSubmit) void queue.onSteer();
+			return;
+		}
 		form.current?.requestSubmit();
 	}
 
@@ -453,7 +463,10 @@ export function ChatComposer({
 			<div
 				ref={composerBox}
 				onClick={(event) => {
-					if (!(event.target as Element).closest("button, a, input, [contenteditable]")) {
+					if (
+						event.currentTarget.contains(event.target as Node) &&
+						!(event.target as Element).closest("button, a, input, [contenteditable]")
+					) {
 						editor.current?.focus();
 					}
 				}}
@@ -547,14 +560,36 @@ export function ChatComposer({
 					<InterruptButton {...interrupt} />
 				)}
 				{(value.trim() !== "" || attachedFiles.length > 0) && (
-					<button
-						type="submit"
-						aria-label={submitLabel}
-						disabled={!canSubmit}
-						className="focus-ring order-4 ml-auto grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/80 disabled:bg-muted max-md:order-3 max-md:size-9 motion-safe:animate-rise"
-					>
-						<ArrowUp />
-					</button>
+					<Row gap={1} className="order-4 ml-auto shrink-0 max-md:order-3">
+						{queue?.onSteer && (
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											type="button"
+											variant="ghost"
+											disabled={!canSubmit}
+											aria-keyshortcuts="Control+Enter Meta+Enter"
+											onClick={queue.onSteer}
+										>
+											Steer
+										</Button>
+									}
+								/>
+								<TooltipContent side="top">
+									Redirect this reply and withdraw pending approvals (Ctrl or ⌘ + Enter)
+								</TooltipContent>
+							</Tooltip>
+						)}
+						<Button
+							type="submit"
+							aria-label={submitLabel}
+							disabled={!canSubmit}
+							size={queue ? "default" : "icon"}
+						>
+							{queue ? "Queue" : <ArrowUp aria-hidden />}
+						</Button>
+					</Row>
 				)}
 			</div>
 			{/* Always here, as a live region added along with its words may not be read out. */}
@@ -575,7 +610,11 @@ export function ChatComposer({
 						{loading}
 					</Text>
 				) : (
-					!held && <SendNote>{filesNote(attachedFiles) ?? model ?? "Enter to send"}</SendNote>
+					!held && (
+						<SendNote>
+							{filesNote(attachedFiles) ?? (queue ? "Enter to queue" : (model ?? "Enter to send"))}
+						</SendNote>
+					)
 				)}
 			</div>
 		</form>
@@ -703,20 +742,20 @@ function mentionMenuLabel(targets: readonly MentionTarget[]) {
  * The + at the start, opening a menu of what can be added: files, through the
  * system's file picker, or a mention. At the file limit the menu says so.
  */
-function AttachButton({
+export function AttachButton({
 	disabled,
 	full,
 	onAttach,
-	mentionable,
+	mentionable = [],
 	onMention,
 	onDiscard,
 }: {
 	disabled: boolean;
 	full: boolean;
 	onAttach: (files: File[]) => void;
-	mentionable: readonly MentionTarget[];
+	mentionable?: readonly MentionTarget[];
 	/** Starts a mention in the draft, from the + menu. */
-	onMention: () => void;
+	onMention?: () => void;
 	onDiscard?: () => void;
 }) {
 	const picker = useRef<HTMLInputElement>(null);
@@ -724,7 +763,7 @@ function AttachButton({
 	// Run once the menu has closed, as closing gives focus back to the + and would take it from the draft.
 	const afterClose = useRef<() => void>(undefined);
 	const input = (
-		<input
+		<Input
 			type="file"
 			disabled={disabled}
 			ref={picker}
@@ -738,6 +777,21 @@ function AttachButton({
 			}}
 		/>
 	);
+	if (!onMention)
+		return (
+			<>
+				{input}
+				<Button
+					type="button"
+					variant="outline"
+					className="self-start"
+					disabled={disabled || full}
+					onClick={() => picker.current?.click()}
+				>
+					<Paperclip aria-hidden /> Add files
+				</Button>
+			</>
+		);
 	return (
 		<>
 			{input}

@@ -13,6 +13,7 @@ const OWNERS: Record<string, readonly string[]> = {
 	projectChat: ["core/src/chats/store/store.ts"],
 	automationFeed: ["core/src/chats/store/store.ts"],
 	systemChat: ["core/src/chats/store/store.ts"],
+	queuedMessage: ["core/src/chats/store/queued-messages.ts"],
 	chatParticipant: ["core/src/chats/store/store.ts"],
 	// A turn writes its own reply while it runs; every other message is posted into a chat.
 	message: [

@@ -365,6 +365,7 @@ export const workspaceUpdateEventSchema = Schema.Union([
 
 /** Everything a user's own stream can carry. */
 export const userUpdateEventSchema = Schema.Union([
+	withEnvelope("chat.changed", P["chat.changed"]),
 	withEnvelope("notification", P.notification),
 	withEnvelope("approvals.changed", P["approvals.changed"]),
 	withEnvelope("pins.changed", P["pins.changed"]),

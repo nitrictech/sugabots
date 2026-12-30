@@ -12,7 +12,7 @@ import {
 	uuid,
 } from "drizzle-orm/pg-core";
 import type { BlobStore } from "../blob-store/blob-store.ts";
-import { chat, message, toolCall } from "../chats/sql.ts";
+import { chat, message, queuedMessage, toolCall } from "../chats/sql.ts";
 import { primaryKey, stamp, updatedStamp } from "../database/sql.ts";
 import { bot, project, user } from "../workspaces/sql.ts";
 
@@ -154,6 +154,10 @@ export const chatFile = pgTable(
 		 * sent; for a bot's attachment, the reply it was attached to.
 		 */
 		messageId: uuid("message_id").references(() => message.id, { onDelete: "cascade" }),
+		/** Reserved by a private follow-up until it is posted or removed. */
+		queuedMessageId: uuid("queued_message_id").references(() => queuedMessage.id, {
+			onDelete: "cascade",
+		}),
 		/** Its place among the message's files, from 0, once it is on one. */
 		position: integer("position"),
 		createdAt: stamp("created_at"),
@@ -171,6 +175,9 @@ export const chatFile = pgTable(
 			else ${table.kind} = 'attachment' and (${table.chatId} is null) = (${table.messageId} is null)
 		end`,
 		),
+		index("chat_file_queued_message_idx")
+			.on(table.queuedMessageId)
+			.where(sql`${table.queuedMessageId} is not null`),
 		index("chat_file_message_idx").on(table.messageId),
 		index("chat_file_name_trigram_idx")
 			.using("gin", table.name.op("gin_trgm_ops"))
@@ -179,8 +186,9 @@ export const chatFile = pgTable(
 		check(
 			"chat_file_source_valid",
 			sql`case ${table.kind}
-				when 'attachment' then (${table.messageId} is null) = (${table.position} is null)
-				else ${table.uploaderId} is null and ${table.messageId} is not null
+				when 'attachment' then num_nonnulls(${table.messageId}, ${table.queuedMessageId}) =
+					case when ${table.position} is null then 0 else 1 end
+				else ${table.uploaderId} is null and ${table.messageId} is not null and ${table.queuedMessageId} is null
 					and ${table.position} is not null
 			end`,
 		),
@@ -189,8 +197,8 @@ export const chatFile = pgTable(
 
 export type ChatFileRow = typeof chatFile.$inferSelect;
 
-/** An attachment whose message is not sent yet, which only its uploader knows of. */
-export const unsentAttachment = sql`(${chatFile.kind} = 'attachment' and ${chatFile.messageId} is null)`;
+/** A private upload still available to attach, discard or expire. */
+export const unsentAttachment = sql`(${chatFile.kind} = 'attachment' and ${chatFile.messageId} is null and ${chatFile.queuedMessageId} is null)`;
 
 /**
  * A tool call's result too long to give the model whole, kept as one blob in

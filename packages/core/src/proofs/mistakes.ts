@@ -1369,7 +1369,10 @@ export const reachServiceMistakes = named(
 			// @ts-expect-error TS2740 [from type 'SignedInUser<unknown>'] Resetting a referral link requires a signed-in member.
 			yield* accounts.resetReferralLink(other);
 			// @ts-expect-error TS2740 [from type 'ReachesChat<unknown, unknown>'] Giving up the floor requires proven reach to the chat.
-			yield* floor.giveFloor(committed, chat);
+			yield* floor.giveFloor(committed, chat, {
+				decision: { kind: "nobody" },
+				delivery: { kind: "post" },
+			});
 
 			streams.hearingChat(reachedChat);
 			streams.hearingOwn(otherMember);
@@ -1378,7 +1381,10 @@ export const reachServiceMistakes = named(
 			yield* desktop.openComputer(reachedChat, bot);
 			yield* accounts.referralLink(otherMember);
 			yield* accounts.resetReferralLink(otherMember);
-			yield* floor.giveFloor(committed, reachedChat);
+			yield* floor.giveFloor(committed, reachedChat, {
+				decision: { kind: "nobody" },
+				delivery: { kind: "post" },
+			});
 		}),
 );
 

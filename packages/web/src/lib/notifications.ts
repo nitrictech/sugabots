@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import { readStored, writeStored } from "@/lib/browser-storage.ts";
+import { chatQuery } from "@/lib/chat-query.ts";
 import { MUTE_LENGTHS, type MuteLength } from "@/lib/notification-choices.ts";
 import { useSession } from "@/lib/session.ts";
 import { refreshEveryWorkspaceApprovals } from "./chats.ts";
@@ -224,6 +225,9 @@ export function useNotificationsInThisBrowser() {
 					void refreshEveryWorkspaceApprovals(queries);
 					void queries.invalidateQueries({ queryKey: ["projects"] });
 					void queries.invalidateQueries({ queryKey: ["bots"] });
+					void queries.invalidateQueries({ queryKey: ["chat"] });
+				} else if (update.type === "chat.changed") {
+					void queries.invalidateQueries({ queryKey: chatQuery(update.chatId).queryKey });
 				} else if (update.type === "pins.changed") {
 					const list = update.kind === "project" ? "projects" : "bots";
 					void queries.invalidateQueries({ queryKey: [list, update.workspaceId] });

@@ -7,6 +7,26 @@ import { proveReachesChat } from "../../proofs/reaches-chat.ts";
 import { proveSignedInUser } from "../../proofs/signed-in-user.ts";
 import { defineOperation } from "../operation.ts";
 
+export const changeQueuedMessage = defineOperation(
+	chatsContracts["chats.changeQueuedMessage"],
+	(principal, input) =>
+		Effect.gen(function* () {
+			const chats = yield* Chats.Service;
+			return yield* named(principal, input.chatId, (principal, chat) =>
+				Effect.gen(function* () {
+					const signedIn = yield* proveSignedInUser(principal);
+					const canTakePart = yield* proveCanTakePart(yield* proveReachesChat(principal, chat));
+					return yield* chats.changeQueuedMessage(
+						signedIn,
+						canTakePart,
+						input.messageId,
+						input.change,
+					);
+				}),
+			);
+		}),
+);
+
 export const send = defineOperation(chatsContracts["chats.send"], (principal, input) =>
 	Effect.gen(function* () {
 		const chats = yield* Chats.Service;
@@ -20,6 +40,7 @@ export const send = defineOperation(chatsContracts["chats.send"], (principal, in
 					content: input.message,
 					attachments: input.attachments,
 					replyTo: input.replyTo,
+					steerTurnId: input.steerTurnId,
 				});
 			}),
 		);

@@ -23,7 +23,7 @@ import {
 	user,
 } from "../../database/schema.ts";
 import { outerColumn } from "../../database/sql.ts";
-import { type AttachedFileRow, fileColumns, toFilePart } from "./file-parts.ts";
+import { type AttachedFileRow, orderedFiles, toFilePart } from "./file-parts.ts";
 import type { PlacedPartsOf } from "./placed-parts.ts";
 import { toToolCallPart } from "./tool-calls.ts";
 
@@ -283,7 +283,7 @@ export const messageRelations = (workspaceId: string | SQLWrapper) =>
 			orderBy: { startedAt: "asc", id: "asc" },
 			with: { decidedBy: { columns: { name: true } } },
 		},
-		files: { columns: fileColumns, orderBy: { position: "asc" } },
+		files: orderedFiles,
 		automationRun: {
 			// Older results can still link to a run outside the chat's project.
 			// Each run has at most one linked message (message_run_idx). Only

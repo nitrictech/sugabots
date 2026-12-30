@@ -149,6 +149,7 @@ export const client = {
 			setResolved: vi.fn(),
 			remove: vi.fn(),
 			interruptTurn: vi.fn(),
+			changeQueuedMessage: vi.fn(),
 			messages: vi.fn(),
 			send: vi.fn(),
 			removeFile: vi.fn(),

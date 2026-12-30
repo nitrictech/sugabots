@@ -14,7 +14,7 @@ import {
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
 import { type DomainError, userText } from "@sugabots/errors";
-import { and, count, eq, inArray, isNotNull, lt, max, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import {
 	Config,
 	Context,
@@ -48,6 +48,7 @@ import {
 	turn,
 	unsentAttachment,
 } from "../database/schema.ts";
+import { among } from "../database/sql.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
 import { turnKeepsResults } from "../proofs/runs-turn.ts";
 import { processLayer, Tier } from "../tiers.ts";
@@ -114,18 +115,19 @@ export interface Interface {
 		fileId: string;
 	}) => Effect.Effect<StoredFile, FileNotFound | BlobStore.Failure>;
 	/**
-	 * Attaches the unsent attachments `fileIds` to `messageId` in the order listed, and
-	 * returns them in that order. Each must be one of `uploaderId`'s unsent
+	 * Attaches `fileIds` to the posted message or reserves them for the queued
+	 * message, returning them in order. Each must be one of `uploaderId`'s unsent
 	 * attachments in the chat's project.
 	 * When any is missing, including one removed for
 	 * waiting too long, fails with `UnsentAttachmentsNotFound` and attaches none.
 	 */
-	readonly attach: (input: {
-		chatId: string;
-		messageId: string;
-		uploaderId: string;
-		fileIds: readonly string[];
-	}) => Effect.Effect<readonly AttachedFileRow[], UnsentAttachmentsNotFound>;
+	readonly attach: (
+		input: {
+			chatId: string;
+			uploaderId: string;
+			fileIds: readonly string[];
+		} & ({ messageId: string } | { queuedMessageId: string }),
+	) => Effect.Effect<readonly AttachedFileRow[], UnsentAttachmentsNotFound>;
 	/** The files in the chat kept as tool calls' results: each call's file id, by the call's id. */
 	readonly resultFiles: (chatId: string) => Effect.Effect<ReadonlyMap<string, string>>;
 	/**
@@ -354,21 +356,24 @@ export const make = Effect.gen(function* () {
 			operation("read", readFound(chatId, fileId, findMessageFileOrResult)),
 		readMessageFile: ({ chatId, fileId }) =>
 			operation("readMessageFile", readFound(chatId, fileId, findMessageFile)),
-		attach: ({ chatId, messageId, uploaderId, fileIds }) =>
+		attach: (input) =>
 			operation(
 				"attach",
 				transaction(
 					Effect.gen(function* () {
+						const { chatId, uploaderId, fileIds } = input;
 						const wanted = [...new Set(fileIds)];
+						if (!wanted.length) return [];
+						// Delivery keeps the queue entry's id. Only that destination can
+						// keep an existing reservation or turn it into a posted file.
+						const destination =
+							"queuedMessageId" in input ? input.queuedMessageId : input.messageId;
 						// The ids come from the client, and Postgres rejects a uuid
 						// comparison against anything that is not one.
 						const invalid = wanted.filter((id) => !isUuid(id));
 						if (invalid.length)
 							return yield* new UnsentAttachmentsNotFound({ missingFileIds: invalid });
-						const listedPosition = sql`case ${chatFile.id} ${sql.join(
-							wanted.map((id, position) => sql`when ${id}::uuid then ${position}::integer`),
-							sql` `,
-						)} end`;
+						const listedPosition = sql`array_position(${sql.param(wanted)}::uuid[], ${chatFile.id}) - 1`;
 						const attached = yield* query((db) => {
 							const projectOfChat = db
 								.select({ projectId: placedChat.projectId })
@@ -376,10 +381,19 @@ export const make = Effect.gen(function* () {
 								.where(eq(placedChat.id, chatId));
 							return db
 								.update(chatFile)
-								.set({ chatId, messageId, position: listedPosition })
+								.set(
+									"queuedMessageId" in input
+										? { queuedMessageId: input.queuedMessageId, position: listedPosition }
+										: {
+												chatId,
+												messageId: input.messageId,
+												queuedMessageId: null,
+												position: listedPosition,
+											},
+								)
 								.where(
 									and(
-										inArray(chatFile.id, wanted),
+										among(chatFile.id, wanted),
 										or(
 											eq(chatFile.uploadProjectId, projectOfChat),
 											// Uploads made to a chat, before uploads moved to projects, are sent only
@@ -388,7 +402,7 @@ export const make = Effect.gen(function* () {
 											eq(chatFile.chatId, chatId),
 										),
 										eq(chatFile.uploaderId, uploaderId),
-										unsentAttachment,
+										or(unsentAttachment, eq(chatFile.queuedMessageId, destination)),
 									),
 								)
 								.returning({
@@ -517,7 +531,13 @@ export const make = Effect.gen(function* () {
 						query((db) =>
 							db
 								.delete(chatFile)
-								.where(and(eq(chatFile.id, fileId), unsentProjectUpload(projectId, uploaderId)))
+								.where(
+									and(
+										eq(chatFile.id, fileId),
+										unsentProjectUpload(projectId, uploaderId),
+										isNull(chatFile.queuedMessageId),
+									),
+								)
 								.returning(blobPlaceColumns),
 						),
 					);
@@ -599,7 +619,8 @@ function unsentProjectUpload(projectId: string, uploaderId: string) {
 	return and(
 		eq(chatFile.uploadProjectId, projectId),
 		eq(chatFile.uploaderId, uploaderId),
-		unsentAttachment,
+		eq(chatFile.kind, "attachment"),
+		isNull(chatFile.messageId),
 	);
 }
 

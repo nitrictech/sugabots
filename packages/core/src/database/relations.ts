@@ -47,6 +47,9 @@ export const relations = defineRelations(schema, (r) => ({
 			to: r.bot.id.through(r.projectBot.botId),
 		}),
 	},
+	queuedMessage: {
+		files: r.many.chatFile({ from: r.queuedMessage.id, to: r.chatFile.queuedMessageId }),
+	},
 	message: {
 		fileEditRequest: r.one.fileEditRequest({ from: r.message.id, to: r.fileEditRequest.messageId }),
 		authorMember: r.one.user({ from: r.message.authorMemberId, to: r.user.id }),

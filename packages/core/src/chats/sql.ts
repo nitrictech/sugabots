@@ -676,6 +676,42 @@ export const message = pgTable(
 );
 
 /**
+ * A member's follow-ups stay out of chat history until their turn. The id
+ * becomes the message id on delivery. Only the oldest entry tracks the
+ * replies the queue waits for. If its list is empty the queue is paused.
+ */
+export const queuedMessage = pgTable(
+	"queued_message",
+	{
+		id: primaryKey(),
+		chatId: uuid("chat_id")
+			.notNull()
+			.references(() => chat.id, { onDelete: "cascade" }),
+		authorMemberId: uuid("author_member_id")
+			.notNull()
+			.references(() => user.id, { onDelete: "cascade" }),
+		retryKey: uuid("retry_key").notNull(),
+		content: text("content").notNull(),
+		timeZone: text("time_zone"),
+		replyToMessageId: uuid("reply_to_message_id").references(() => message.id, {
+			onDelete: "set null",
+		}),
+		/** Reject stale edits from another tab without depending on event delivery. */
+		revision: integer("revision").notNull().default(1),
+		/** Never silently redirect a queued message when the project's bots change. */
+		botIds: uuid("bot_ids").array().notNull(),
+		/** Keys of the turn workflows the oldest entry waits for. */
+		waitingFor: text("waiting_for").array().notNull(),
+		createdAt: stamp("created_at"),
+	},
+	(table) => [
+		uniqueIndex("queued_message_retry_idx").on(table.chatId, table.authorMemberId, table.retryKey),
+	],
+);
+
+export type QueuedMessageRow = typeof queuedMessage.$inferSelect;
+
+/**
  * One emoji reaction to a message, by a member or by a bot. Each adds each
  * emoji at most once. A bot reacts only with 👀, to a message it read on an
  * optional turn and chose not to answer.

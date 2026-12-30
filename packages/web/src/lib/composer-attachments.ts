@@ -203,9 +203,12 @@ export function useComposerAttachments(projectId: string | undefined, draftKey?:
 		);
 	}
 
-	function attach(files: readonly File[]): void {
+	function attach(files: readonly File[], alreadyAttached = 0): void {
 		if (!projectId) return;
-		const room = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - current.current.length);
+		const room = Math.max(
+			0,
+			MAX_ATTACHMENTS_PER_MESSAGE - alreadyAttached - current.current.length,
+		);
 		const added = files.slice(0, room).map((file) => ({
 			key: uuidv4(),
 			file,
@@ -330,7 +333,8 @@ function savedFileOf({ key, file, upload }: ComposerAttachment): SavedFile {
 	};
 }
 
-function referenceTo(key: string, attachment: UploadedAttachment): ComposerAttachment {
+/** An existing upload shown in a draft or while editing a queued message. */
+export function referenceTo(key: string, attachment: UploadedAttachment): ComposerAttachment {
 	return {
 		key,
 		file: { name: attachment.name, type: attachment.contentType },

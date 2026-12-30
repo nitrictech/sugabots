@@ -12,9 +12,8 @@
 		"import ToastProvider from @/ui/primitives/toast.tsx": 1
 	},
 	"packages/web/src/screens/ChatComposer.tsx": {
-		"<button>": 2,
+		"<button>": 1,
 		"<div>": 1,
-		"<input>": 1,
 		"IconButton": 3
 	},
 	"packages/web/src/screens/ChatLog.tsx": {

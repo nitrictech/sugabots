@@ -194,6 +194,7 @@ describe.skipIf(!process.env.DATABASE_URL)("written file tools, against Postgres
 								chatId,
 								retryKey: randomUUID(),
 								message: "Also tell me when it is done",
+								steerTurnId: turnId,
 							});
 							if (ending === "interrupted")
 								await chatsAs(adminId).interruptTurn({ chatId, turnId });

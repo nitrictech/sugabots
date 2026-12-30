@@ -28,7 +28,7 @@ import { asMember } from "@sugabots/core/operations/chats/testing";
 import { Models } from "@sugabots/core/providers/models/models";
 import { DisplayName } from "@sugabots/errors";
 import { and, eq } from "drizzle-orm";
-import { Context, Duration, Effect } from "effect";
+import { Context, Duration, Effect, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	botLoopOnPostgres,
@@ -45,7 +45,7 @@ import {
 import type { StepPlace } from "./turn.workflow.ts";
 
 /**
- * Only the asker's messages steer a turn. Other members get their own turns.
+ * Only the asker can choose to steer a turn. Other members get their own turns.
  * Project members may interrupt a reply mid-step, between steps or while it
  * waits for approval.
  */
@@ -95,10 +95,17 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 	});
 
 	/** `memberId` writes `content` to the bot in the chat, and the message they posted. */
-	const say = (memberId: string, content: string, inChat = chatId, timeZone?: string) =>
+	const say = (
+		memberId: string,
+		content: string,
+		inChat = chatId,
+		timeZone?: string,
+		steerTurnId?: string,
+	) =>
 		chatsAs(memberId).send({
 			chatId: inChat,
 			timeZone,
+			steerTurnId,
 			retryKey: randomUUID(),
 			message: `@${handle} ${content}`,
 		});
@@ -111,10 +118,19 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 	const interruptibleFor = async (memberId: string, inChat = chatId) =>
 		(await chatsAs(memberId).get(inChat)).permissions?.interruptTurns ?? [];
 
+	const redirect = async (content: string, turnId?: string, timeZone?: string) => {
+		const steerTurnId =
+			turnId ??
+			(await chatsAs(sam).get(chatId)).pendingReplies?.find((reply) => reply.botId === botId)
+				?.steerTurnId;
+		if (!steerTurnId) throw new Error("No reply for the asker to steer");
+		return say(sam, content, chatId, timeZone, steerTurnId);
+	};
+
 	/** A model that answers as `steps` script it, after `before` runs at the start of each request. */
 	const scriptedWith = (
 		before: (request: Models.StreamRequest) => Promise<unknown>,
-		...steps: ScriptedStep[]
+		...steps: (ScriptedStep | Models.RequestFailure)[]
 	) => {
 		const scripted = scriptedSteps(...steps);
 		const model = Models.fromStream((request) =>
@@ -370,6 +386,61 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 		expect(await storedTurn(ran.turnId)).toMatchObject({ status: "cancelled" });
 	});
 
+	it("finishes the current model response before delivering a follow-up, even with a stale steer target", async () => {
+		await say(sam, "Summarize.");
+		const member = chatsAs(sam);
+		let receipt: string | undefined;
+		const { model, requests } = scriptedWith(
+			async () => {
+				const input = {
+					chatId,
+					retryKey: randomUUID(),
+					message: "Give examples.",
+					steerTurnId: randomUUID(),
+				};
+				const [sent, retry] = await Promise.all([member.send(input), member.send(input)]);
+				expect(retry).toEqual(sent);
+				expect(sent.queued).toBe(true);
+				receipt = sent.id;
+			},
+			{ text: ["Summary."] },
+		);
+		const workflow = await loop.runWorkflow(chatId, { model });
+		await workflow.completed();
+		expect(requests).toHaveLength(1);
+		const next = await loop.runWorkflow(chatId, scriptedSteps({ text: ["Examples."] }));
+		expect(next.request.triggerMessageId).toBe(receipt);
+		await next.completed();
+		expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+	});
+
+	it("pauses after a failed reply and lets a new message go before the queue", async () => {
+		await say(sam, "Check the schedule.");
+		const member = chatsAs(sam);
+		const { model } = scriptedWith(
+			() => say(sam, "List the changes."),
+			new Models.ProviderQuotaExhausted({
+				provider: DisplayName.fromRecord("Test provider"),
+				model: DisplayName.fromRecord("test-model"),
+				cause: new Error("402"),
+			}),
+		);
+		const failed = await loop.runWorkflow(chatId, { model });
+		await failed.completed();
+		expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+		const { queuedMessages } = await member.get(chatId);
+		expect(queuedMessages).toMatchObject([{ paused: true }]);
+
+		const first = await say(sam, "Check a different schedule.");
+		const replacement = await loop.runWorkflow(chatId, scriptedSteps({ text: ["Checked."] }));
+		expect(replacement.request.triggerMessageId).toBe(first.id);
+		await replacement.completed();
+		const next = await loop.runWorkflow(chatId, scriptedSteps({ text: ["Listed."] }));
+		expect(next.request.triggerMessageId).toBe(queuedMessages?.[0]?.id);
+		await next.completed();
+		expect((await member.get(chatId)).queuedMessages ?? []).toEqual([]);
+	});
+
 	describe("steers", () => {
 		it("reads its asker's message at its next step, rather than give it a turn of its own", async () => {
 			await say(sam, "Resolve this chat.");
@@ -377,7 +448,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			const { model, requests } = scriptedWith(
 				async (request) => {
 					if (request.step === 0)
-						steer = (await say(sam, "And answer in French.", chatId, "Europe/Paris")).id;
+						steer = (await redirect("And answer in French.", undefined, "Europe/Paris")).id;
 				},
 				resolve(),
 				{ text: ["C'est fait."] },
@@ -398,7 +469,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await say(sam, "Say hello.");
 			const { model, requests } = scriptedWith(
 				async (request) => {
-					if (request.step === 0) await say(sam, "In French, please.");
+					if (request.step === 0) await redirect("In French, please.");
 				},
 				{ text: ["Hello."] },
 				{ text: [" Bonjour."] },
@@ -440,7 +511,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			if (!allowed || !pending) throw new Error("no calls parked");
 			await chatsAs(sam).decide({ toolCallId: allowed.id, decision: "allow_once" });
 
-			await say(sam, "Only the first, please.");
+			await redirect("Only the first, please.", ran.turnId);
 			const principal = await ran.authentication.authenticate(ran.turnId);
 			await ran.steps.step(ran.run.request, principal, { turnId: ran.turnId, attempt: 0, step: 1 });
 
@@ -457,7 +528,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			await say(sam, "Resolve this chat.");
 			const { model, requests } = scriptedWith(
 				async (request) => {
-					if (request.step === 0) await say(sam, "And say when it's done.");
+					if (request.step === 0) await redirect("And say when it's done.");
 				},
 				resolve(),
 				resolve(),
@@ -570,7 +641,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			let steer: string | undefined;
 			const failing = Models.fromStream((request) =>
 				Effect.promise(async () => {
-					steer = (await say(sam, "Shorter, please.")).id;
+					steer = (await redirect("Shorter, please.")).id;
 				}).pipe(
 					Effect.andThen(
 						scriptedSteps(
@@ -605,7 +676,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				await steps.step(run.request, principal, { turnId: opened.turnId, attempt: 0, step: 0 }),
 			).toEqual({ _tag: "Continue" });
 
-			const steer = (await say(sam, "Then tell me what you did.")).id;
+			const steer = (await redirect("Then tell me what you did.", opened.turnId)).id;
 			await chatsAs(sam).interruptTurn({ chatId, turnId: opened.turnId });
 
 			expect(await storedTurn(opened.turnId)).toMatchObject({ status: "running" });
@@ -630,7 +701,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 					clock: time.clock,
 					beforeRecord: async (method) => {
 						if (method !== "end" || requests.length !== 1) return;
-						await say(sam, "Make it shorter.");
+						await redirect("Make it shorter.");
 						await loop.call(adminPrincipal, "projects.removeMember", { projectId, memberId: sam });
 					},
 				},
@@ -659,7 +730,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 					{
 						clock: time.clock,
 						beforeRecord: async (method) => {
-							if (method === "end") await say(sam, "Make it shorter.");
+							if (method === "end") await redirect("Make it shorter.");
 						},
 					},
 				);
@@ -739,7 +810,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				}),
 			);
 
-			const steer = (await say(sam, "Then tell me what you did.")).id;
+			const steer = (await redirect("Then tell me what you did.", opened.turnId)).id;
 			await chatsAs(sam).interruptTurn({ chatId, turnId: opened.turnId });
 			await steps.step(run.request, principal, { turnId: opened.turnId, attempt: 0, step: 1 });
 
@@ -768,6 +839,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 							chatId: direct,
 							retryKey: randomUUID(),
 							message: "And the launch?",
+							steerTurnId: (await interruptibleFor(sam, direct))[0]?.turnId,
 						})
 					).id;
 					await loop.call(await chatsAs(admin).principal(), "projects.removeMember", {
@@ -808,12 +880,176 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			return { workflow, turnId, parked, execute, requests };
 		};
 
-		it("is steered by its asker's message, which withdraws the approval, and takes its lane back to read it", async () => {
+		const uploadNotes = () =>
+			chatsAs(sam).chatFiles.upload({
+				projectId,
+				name: "notes.txt",
+				type: "text/plain",
+				stream: Stream.succeed(new TextEncoder().encode("Review notes")),
+			});
+
+		it("keeps follow-ups private through approval and answers each in order with its own files", async () => {
+			const member = chatsAs(sam);
+			const first = await say(sam, "Wipe the wiki.");
+			const { workflow, turnId, parked, execute, requests } = await parkedWorkflow("Wiped.");
+			const earlier = await uploadNotes();
+			const file = await uploadNotes();
+			const next = {
+				chatId,
+				retryKey: randomUUID(),
+				message: "Check my notes.",
+				attachments: [file.id, earlier.id],
+				replyTo: first.id,
+			};
+			const before = delivered.length;
+			const second = await member.send(next);
+			expect(await member.send(next)).toEqual(second);
+			await expect(member.send({ ...next, message: "Changed." })).rejects.toMatchObject({
+				_tag: "MessageRetryKeyConflict",
+			});
+			await expect(
+				member.chatFiles.removeUnsentAttachment({ projectId, fileId: file.id }),
+			).rejects.toMatchObject({ _tag: "ResourceHidden" });
+			const third = await say(sam, "Finally, list the changes.");
+
+			expect(JSON.stringify(delivered.slice(before))).not.toContain(next.message);
+			expect(JSON.stringify(delivered.slice(before))).not.toContain(file.name);
+			expect(await steersOf(turnId)).toEqual([]);
+			expect(await callsOf(turnId)).toMatchObject([{ approvalStatus: "pending" }]);
+			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+			const details = await member.get(chatId);
+			expect(details.pendingReplies).toEqual([{ botId, steerTurnId: turnId }]);
+			expect(details.queuedMessages).toMatchObject([
+				{ id: second.id, content: next.message, files: [{ id: file.id }, { id: earlier.id }] },
+				{ id: third.id },
+			]);
+			const other = await chatsAs(vee).get(chatId);
+			expect(other.pendingReplies ?? []).toEqual([]);
+			expect(JSON.stringify(other)).not.toContain(next.message);
+			expect(JSON.stringify(other)).not.toContain(file.name);
+
+			await member.decide({ toolCallId: parked.id, decision: "allow_once" });
+			await workflow.completed();
+			expect(execute).toHaveBeenCalledOnce();
+			expect(readOf(requests[1])).not.toContain(next.message);
+			expect(await storedTurn(turnId)).toMatchObject({ status: "done" });
+			const posted = await member.send(next);
+			expect(posted).toMatchObject({ id: second.id, replyTo: { id: first.id } });
+			expect(posted.parts.filter((part) => part.type === "file").map(({ id }) => id)).toEqual(
+				next.attachments,
+			);
+			expect((await member.get(chatId)).queuedMessages).toMatchObject([{ id: third.id }]);
+
+			const review = scriptedSteps({ text: ["Reviewed."] });
+			const reviewing = await loop.runWorkflow(chatId, review);
+			expect(reviewing.request.triggerMessageId).toBe(second.id);
+			await reviewing.completed();
+			expect(readOf(review.requests[0])).toContain(next.message);
+			expect(readOf(review.requests[0])).not.toContain("Finally, list the changes.");
+			const listing = await loop.runWorkflow(chatId, scriptedSteps({ text: ["Listed."] }));
+			expect(listing.request.triggerMessageId).toBe(third.id);
+			await listing.completed();
+			expect((await member.get(chatId)).queuedMessages ?? []).toEqual([]);
+			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+		});
+
+		it("pauses after Stop and reserves a file-only message until its author resumes the queue", async () => {
+			const member = chatsAs(sam);
+			await say(sam, "Wipe the wiki.");
+			const { workflow, turnId, execute } = await parkedWorkflow("Wiped.");
+			const file = await uploadNotes();
+			const upload = { chatId, message: "", attachments: [file.id] };
+			const queued = await member.send({ ...upload, retryKey: randomUUID() });
+			expect(queued.queued).toBe(true);
+			await expect(member.send({ ...upload, retryKey: randomUUID() })).rejects.toMatchObject({
+				_tag: "UnsentAttachmentsNotFound",
+			});
+			const remove = { chatId, messageId: queued.id, change: { kind: "remove" as const } };
+			await chatsAs(vee).changeQueuedMessage(remove);
+			await member.interruptTurn({ chatId, turnId });
+			await workflow.completed();
+
+			expect(execute).not.toHaveBeenCalled();
+			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+			expect((await member.get(chatId)).queuedMessages).toMatchObject([
+				{ id: queued.id, paused: true, files: [{ id: file.id }] },
+			]);
+			const resume = { chatId, messageId: queued.id, change: { kind: "resume" as const } };
+			await expect(chatsAs(vee).changeQueuedMessage(resume)).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			await member.changeQueuedMessage(resume);
+			const next = await loop.runWorkflow(chatId, scriptedSteps({ text: ["Reviewed."] }));
+			expect(next.request.triggerMessageId).toBe(queued.id);
+			await next.completed();
+			expect((await member.get(chatId)).queuedMessages ?? []).toEqual([]);
+		});
+
+		it("allows only the author to steer with a selected, edited message while the rest stay queued", async () => {
+			const member = chatsAs(sam);
+			await say(sam, "Wipe the wiki.");
+			const { workflow, turnId, execute, requests } = await parkedWorkflow("Left it alone.");
+			const discarded = await say(sam, "Discard this.");
+			const first = await say(sam, "List pages.");
+			const file = await uploadNotes();
+			const selected = await member.send({
+				chatId,
+				message: "Wait.",
+				attachments: [file.id],
+				retryKey: randomUUID(),
+			});
+			const target = { chatId, messageId: selected.id };
+			const change = { kind: "steer" as const, turnId };
+			await expect(chatsAs(vee).changeQueuedMessage({ ...target, change })).rejects.toMatchObject({
+				_tag: "ResourceHidden",
+			});
+			await expect(
+				member.changeQueuedMessage({ ...target, change: { kind: "steer", turnId: randomUUID() } }),
+			).rejects.toMatchObject({ _tag: "ResourceHidden" });
+			const replacement = await uploadNotes();
+			await member.changeQueuedMessage({
+				...target,
+				change: {
+					kind: "edit",
+					revision: 1,
+					message: "Leave the wiki alone.",
+					attachments: [replacement.id],
+				},
+			});
+			await expect(
+				member.changeQueuedMessage({
+					...target,
+					change: { kind: "edit", revision: 1, message: "Older draft." },
+				}),
+			).rejects.toMatchObject({ _tag: "ResourceHidden" });
+			await member.changeQueuedMessage({
+				chatId,
+				messageId: discarded.id,
+				change: { kind: "remove" },
+			});
+			expect((await member.get(chatId)).queuedMessages).toMatchObject([
+				{ id: first.id, paused: false },
+				{ id: selected.id, paused: false, files: [{ id: replacement.id }] },
+			]);
+			expect(await steersOf(turnId)).toEqual([]);
+			await member.changeQueuedMessage({ ...target, change });
+			await workflow.completed();
+			expect(execute).not.toHaveBeenCalled();
+			expect(await steersOf(turnId)).toEqual([selected.id]);
+			expect(readSinceOf(requests[1])).toContain("Leave the wiki alone.");
+			expect(readSinceOf(requests[1])).not.toContain("List pages.");
+			const next = await loop.runWorkflow(chatId, scriptedSteps({ text: ["Listed."] }));
+			expect(next.request.triggerMessageId).toBe(first.id);
+			await next.completed();
+			expect(await runOnPostgres(runningTurns(chatId))).toEqual([]);
+		});
+
+		it("is redirected by its asker's explicit steer, which withdraws the approval, and takes its lane back to read it", async () => {
 			await say(sam, "Wipe the wiki.", chatId, "Australia/Sydney");
 			const { workflow, turnId, parked, execute, requests } =
 				await parkedWorkflow("Left it alone.");
 
-			const steer = (await say(sam, "Actually, don't wipe it.", chatId, "Australia/Sydney")).id;
+			const steer = (await redirect("Actually, don't wipe it.", turnId, "Australia/Sydney")).id;
 
 			expect(await chatsAs(sam).approvals(workspaceId)).toMatchObject({
 				waiting: [],
@@ -858,7 +1094,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 			const [veeRun] = await runOnPostgres(runningTurns(chatId));
 			if (!veeRun) throw new Error("no turn for vee");
 
-			const steer = (await say(sam, "Actually, don't wipe it.")).id;
+			const steer = (await redirect("Actually, don't wipe it.", turnId)).id;
 			await workflow.suspended();
 
 			expect(await steersOf(turnId)).toEqual([steer]);
@@ -937,7 +1173,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				await inOrder(
 					order,
 					async () => {
-						steer = (await say(sam, "Actually, don't wipe it.")).id;
+						steer = (await redirect("Actually, don't wipe it.", turnId)).id;
 					},
 					expire,
 				);

@@ -115,6 +115,12 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			// The chat stops working only once nobody runs the turn again.
 			...(willRetry ? [] : [listedChatChanged(workspaceId, chatId)]),
 		],
+		MessageQueueChanged: ({ chatId, memberId }) => [
+			{
+				stream: userStream(memberId),
+				event: Audience.forChat(chatId, streamEvent("chat.changed", { chatId })),
+			},
+		],
 		TurnQueued: ({ chatId }) => [onChat(chatId, streamEvent("chat.changed", { chatId }))],
 		TurnInterruptRequested: ({ chatId, turnId }) => [
 			onChat(chatId, streamEvent("turn.interrupt_requested", { chatId, turnId })),
@@ -126,7 +132,7 @@ function streamEventsFor(event: ChatEvent): PendingEvent[] {
 			outcome.state === "failed"
 				? [onChat(chatId, streamEvent("chat.changed", { chatId })), notice(chatId, outcome.error)]
 				: [],
-		// Watchers see nothing new in this; only automation settlement and the floor react to it.
+		// A release itself changes nothing visible. A message it delivers has its own event.
 		LaneReleased: () => [],
 		ToolCallStarted: (change) => [toolCallEvent("tool_call.started", change)],
 		ToolCallDecided: (change) => [

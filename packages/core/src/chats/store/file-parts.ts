@@ -13,6 +13,9 @@ import { type ChatFileRow, chatFile } from "../../database/schema.ts";
 /** The columns a file part is read from, for a relational query. */
 export const fileColumns = { id: true, name: true, contentType: true, size: true } as const;
 
+/** Files in the order chosen by the sender, before or after posting. */
+export const orderedFiles = { columns: fileColumns, orderBy: { position: "asc" } } as const;
+
 /** An attached file, read with {@link fileColumns}. */
 export type AttachedFileRow = Pick<ChatFileRow, keyof typeof fileColumns>;
 

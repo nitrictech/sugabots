@@ -28,7 +28,10 @@ import {
 	writeDraft,
 } from "@/api.test-support.tsx";
 import { client } from "@/client.test-support.ts";
+import { FakeRequest, stubAttachmentUploads } from "@/lib/attachment-upload.test-support.ts";
+import { draftKey } from "@/lib/chat-draft.ts";
 import { TYPING_SHOWN_FOR_MS } from "@/lib/chat-events.ts";
+import { writeDraftFiles } from "@/lib/draft-files.ts";
 import { createQueryClient } from "@/lib/query.ts";
 import { workspacesQuery } from "@/lib/workspace.ts";
 
@@ -393,10 +396,169 @@ describe("a bot's chat", () => {
 			}),
 		);
 
-		// Something to send puts Send back, which steers the reply rather than stopping it.
+		// A reply this member can interrupt but did not ask for cannot be steered.
 		writeDraft(composer, "Check the tests too");
 		expect(screen.queryByRole("button", { name: "Interrupt reply" })).toBeNull();
 		screen.getByRole("button", { name: "Send message" });
+	});
+
+	const notes = {
+		id: "0199a3a0-0000-7000-8000-0000000000d2",
+		name: "notes.txt",
+		contentType: "text/plain",
+		size: 14,
+	};
+
+	const queued = {
+		id: "0199a3a0-0000-7000-8000-0000000000d1",
+		content: "Check the tests too",
+		revision: 1,
+		files: [{ type: "file" as const, ...notes }],
+		botIds: [linear.id],
+		paused: false,
+	};
+
+	it.each([
+		{ key: "Enter", modified: false },
+		{ key: "Ctrl+Enter", modified: true },
+	])("uses $key for a follow-up with a file on the member's active reply", async ({ modified }) => {
+		const turnId = "0199a3a0-0000-7000-8000-0000000000e2";
+		writeDraftFiles(draftKey(sam.id, chat.id), [
+			{ key: notes.id, name: notes.name, uploaded: notes },
+		]);
+		const updates = controlledEventStream();
+		client.events.chat.mockReturnValue(updates.stream);
+		const details = botChatDetails({
+			messages: [mainMessage, { ...botMessage, status: "writing" }],
+			pendingReplies: [{ botId: linear.id, steerTurnId: turnId }],
+			permissions: {
+				approveToolCallsIn: [],
+				approveComputerRequests: false,
+				interruptTurns: [{ turnId, replyId: botMessage.id, askerId: sam.id }],
+			},
+		});
+		answerChatWith(() => Effect.succeed(details));
+		client.api.chats.send.mockReturnValue(
+			Effect.succeed(modified ? mainMessage : { ...mainMessage, id: queued.id, queued: true }),
+		);
+		const queries = createQueryClient();
+		mount(chatPage, { queries });
+		const composer = await screen.findByLabelText(`Message ${linear.name}`);
+		const refresh = pendingAnswer();
+		if (!modified) answerChatWith(() => refresh.effect);
+		writeDraft(composer, "Check the tests too");
+		screen.getByRole("button", { name: "Queue message" });
+		screen.getByRole("button", { name: "Steer" });
+		fireEvent.keyDown(composer, { key: "Enter", ctrlKey: modified });
+		await waitFor(() =>
+			expect(client.api.chats.send).toHaveBeenCalledWith({
+				params: { chatId: chat.id },
+				payload: {
+					message: "Check the tests too",
+					attachments: [notes.id],
+					retryKey: expect.any(String),
+					timeZone: expect.any(String),
+					...(modified && { steerTurnId: turnId }),
+				},
+			}),
+		);
+		expect(client.api.chats.interruptTurn).not.toHaveBeenCalled();
+		if (modified) return;
+
+		await waitFor(() => expect(queries.isFetching({ queryKey: ["chat", chat.id] })).toBe(1));
+		const log = screen.getByRole("log", { name: "Chat messages" });
+		expect(within(log).queryByText(queued.content)).toBeNull();
+		updates.emit(
+			streamEvent("message.delta", {
+				chatId: chat.id,
+				messageId: botMessage.id,
+				execution: 1,
+				offset: botMessage.content.length,
+				text: " Still working.",
+			}),
+		);
+		await waitFor(() =>
+			expect(
+				queries.getQueryData<ChatDetails>(["chat", chat.id])?.messages.at(-1)?.content,
+			).toContain("Still working."),
+		);
+		refresh.answer(Effect.succeed({ ...details, queuedMessages: [queued] }));
+		const queue = await screen.findByRole("region", { name: "Message queue" });
+		within(queue).getByText(queued.content);
+		within(queue).getByText(notes.name);
+		expect(within(log).queryByText(queued.content)).toBeNull();
+	});
+
+	it("keeps edits available to copy when the queued message is sent", async () => {
+		const queries = createQueryClient();
+		answerChatWith(() => Effect.succeed(botChatDetails({ queuedMessages: [queued] })));
+		mount(chatPage, { queries });
+		fireEvent.click(await screen.findByRole("button", { name: "Edit queued message" }));
+		const editor = await screen.findByRole("textbox", { name: "Message" });
+		fireEvent.change(editor, { target: { value: "Keep this revision" } });
+		await act(async () => {
+			queries.setQueryData(["chat", chat.id], botChatDetails({ messages: [mainMessage] }));
+		});
+		await screen.findByText(/no longer queued/);
+		expect(screen.getByRole("textbox", { name: "Message" })).toHaveProperty(
+			"value",
+			"Keep this revision",
+		);
+		expect(screen.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", true);
+	});
+
+	it("offers Queue without Steer while the bot waits for a helper", async () => {
+		answerChatWith(() =>
+			Effect.succeed(
+				botChatDetails({ messages: [mainMessage], pendingReplies: [{ botId: linear.id }] }),
+			),
+		);
+		mount(chatPage);
+		const composer = await screen.findByLabelText(`Message ${linear.name}`);
+		writeDraft(composer, "Check the tests too");
+		screen.getByRole("button", { name: "Queue message" });
+		expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+	});
+
+	it("edits a queued message without changing the draft or losing its file", async () => {
+		stubAttachmentUploads();
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		answerChatWith(() =>
+			Effect.succeed(
+				botChatDetails({ messages: [mainMessage, botMessage], queuedMessages: [queued] }),
+			),
+		);
+		client.api.chats.changeQueuedMessage.mockReturnValue(Effect.void);
+		mount(chatPage);
+		const composer = await screen.findByLabelText(`Message ${linear.name}`);
+		writeDraft(composer, "Keep this draft");
+		fireEvent.click(screen.getByRole("button", { name: "Edit queued message" }));
+		const editor = await screen.findByRole("textbox", { name: "Message" });
+		fireEvent.change(editor, { target: { value: "Review this" } });
+		const file = new File(["More"], "more.txt", { type: notes.contentType });
+		fireEvent.drop(editor, { dataTransfer: { types: ["Files"], files: [file] } });
+		const extra = { ...notes, id: "0199a3a0-0000-7000-8000-0000000000d3", name: file.name };
+		expect(FakeRequest.made).toHaveLength(1);
+		await act(async () => FakeRequest.made[0]?.answer(201, extra));
+		within(screen.getByRole("dialog")).getByRole("button", { name: "Remove more.txt" });
+		fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+		await waitFor(() =>
+			expect(client.api.chats.changeQueuedMessage).toHaveBeenCalledWith({
+				params: { chatId: chat.id, messageId: queued.id },
+				payload: {
+					change: {
+						kind: "edit",
+						revision: queued.revision,
+						message: "Review this",
+						attachments: [notes.id, extra.id],
+					},
+				},
+			}),
+		);
+		expect(composer.textContent).toBe("Keep this draft");
+		expect(client.api.chats.send).not.toHaveBeenCalled();
 	});
 
 	it.each([

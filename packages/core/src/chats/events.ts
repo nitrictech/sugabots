@@ -55,6 +55,8 @@ export type ChatEvent = Data.TaggedEnum<{
 	 * chat, so it waits to start, and will read what was posted meanwhile.
 	 */
 	TurnQueued: { readonly chatId: string };
+	/** Only the author should refresh their queued messages. */
+	MessageQueueChanged: { readonly chatId: string; readonly memberId: string };
 	/** A bot's turn opened, with its reply as an empty `writing` message. Not emitted when a suspended turn resumes. */
 	TurnStarted: {
 		readonly chatId: string;

@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQLWrapper, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import type { Executor } from "../../database/database.ts";
 import { message, type TurnReason, toolCall, turn } from "../../database/schema.ts";
@@ -22,7 +22,16 @@ export const continuesUncertainChange = Effect.fn("Turns.continuesUncertainChang
 	turnId: string,
 ) {
 	const [row] = yield* db.execute<{ uncertain: boolean }>(
-		sql`with recursive continuing as (
+		sql`select ${uncertainFor(turnId)} as uncertain`,
+		"objects",
+	);
+	return row?.uncertain ?? false;
+});
+
+/** The same check for a turn in a query over a collaboration. */
+export const uncertainFor = (
+	turnId: string | SQLWrapper,
+) => sql<boolean>`(with recursive continuing as (
 			select ${turn.id} as id, ${turn.triggerMessageId} as trigger_message_id, ${turn.reason} as reason
 			from ${turn} where ${turn.id} = ${turnId}
 		), asking (message_id, turn_id) as (
@@ -56,11 +65,7 @@ export const continuesUncertainChange = Effect.fn("Turns.continuesUncertainChang
 					and ${turn.status} = 'failed'
 					and ${turn.error} = ${new ExternalChangeUncertain().userMessage}
 			)
-		) as uncertain`,
-		"objects",
-	);
-	return row?.uncertain ?? false;
-});
+		))`;
 
 /**
  * Whether a stored call is a connector write whose outcome is unknown. A

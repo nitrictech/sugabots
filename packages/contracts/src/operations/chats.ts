@@ -58,6 +58,13 @@ const reachRefusals = [ResourceHidden, BotCannotReach] as const;
 
 /** How an operation that proves it reaches a chat or project, and may act there, refuses. */
 const refusals = [...reachRefusals, ActionForbidden] as const;
+const postRefusals = [
+	...refusals,
+	MessageRetryKeyConflict,
+	ReplyTargetNotFound,
+	UnsentAttachmentsNotFound,
+	BotHasNoModel,
+] as const;
 
 /** How an operation that proves what it may do in a workspace refuses. */
 const workspaceRefusals = [ResourceHidden, ActionForbidden] as const;
@@ -252,18 +259,12 @@ export const chatsContracts = {
 	}),
 	"chats.send": OperationContract.make("chats.send", {
 		description:
-			"Post a message in a chat, with files you uploaded to it, quoting the message it replies to. The bots it asks then answer. Sending it again returns it unchanged.",
+			"Send a message with optional files and a quote. Follow-ups wait for your current reply by default. Set steerTurnId to redirect that reply. Sending the same request again returns its receipt.",
 		input: Schema.Struct({ chatId: uuidOrStringSchema, ...newMessageSchema.fields }).check(
 			messageHasTextOrFile,
 		),
 		output: messageSchema,
-		errors: [
-			...refusals,
-			MessageRetryKeyConflict,
-			ReplyTargetNotFound,
-			UnsentAttachmentsNotFound,
-			BotHasNoModel,
-		],
+		errors: postRefusals,
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/chats/:chatId/messages", status: 201 },
 		botLoop: {
@@ -271,6 +272,31 @@ export const chatsContracts = {
 			reason:
 				"A bot's message is its turn's reply, which the bot loop writes; it posts nothing as its asker.",
 		},
+	}),
+	"chats.changeQueuedMessage": OperationContract.make("chats.changeQueuedMessage", {
+		description:
+			"Edit or remove your queued message, use it to steer a reply, or resume your paused queue.",
+		input: Schema.Struct({
+			chatId: uuidOrStringSchema,
+			messageId: uuidSchema,
+			change: Schema.Union([
+				Schema.Struct({ kind: Schema.Literal("remove") }),
+				Schema.Struct({ kind: Schema.Literal("resume") }),
+				Schema.Struct({ kind: Schema.Literal("steer"), turnId: uuidSchema }),
+				Schema.Struct({
+					kind: Schema.Literal("edit"),
+					revision: Schema.Int,
+					message: newMessageSchema.fields.message,
+					/** Omit to keep existing files. Pass [] to remove all of them. */
+					attachments: newMessageSchema.fields.attachments,
+				}).check(messageHasTextOrFile),
+			]),
+		}),
+		output: Schema.Void,
+		errors: postRefusals,
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/chats/:chatId/queue/:messageId" },
+		botLoop: membersOwn,
 	}),
 	"chats.uploadFile": OperationContract.make("chats.uploadFile", {
 		description:

@@ -1,6 +1,6 @@
 import { userText } from "@sugabots/errors";
 import { eq } from "drizzle-orm";
-import { Context } from "effect";
+import { Context, Effect, Stream } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { seedModelProvider } from "../../authentication/seed.test-support.ts";
 import { askerColumns } from "../../authentication/turn-facts.ts";
@@ -9,12 +9,14 @@ import { EventBus } from "../../database/events/bus.ts";
 import {
 	bot,
 	botManager,
+	chatFile,
 	chatParticipant,
 	message,
 	projectBot,
 	projectMember,
 	chat as storedChat,
 	turn,
+	workspace,
 } from "../../database/schema.ts";
 import {
 	closeDatabase,
@@ -61,6 +63,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 	const runs = onPostgres(Context.get(services, TurnRuns.Service));
 	let post: (content: string, timeZone?: string) => Promise<{ id: string }>;
 	let workspaceId: string;
+	let projectId: string;
 	let samId: string;
 	let chatId: string;
 	/** The project's bots, by name; `outsider` is in the workspace but not the project. */
@@ -114,6 +117,7 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 				leadBotId: bots.asker.id,
 			}),
 		);
+		projectId = project.id;
 		await onDatabase((db) =>
 			db.insert(projectBot).values(
 				[bots.helper, bots.checker, bots.scout].map(({ id }) => ({
@@ -149,6 +153,11 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		);
 		if (!run) throw new Error(`No turn of ${botId} is running`);
 		return run;
+	};
+
+	const startReply = async (name: "asker" | "helper" = "asker") => {
+		await post(`@${name} check the release`);
+		return drive(prepareTurn(await runningTurnOf(bots[name].id)));
 	};
 
 	/** `botId`'s running turn replies `content` and ends, freeing its lane as its workflow would. */
@@ -203,6 +212,64 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		await locked.release();
 		await posting;
 		expect((await running()).map(({ botId }) => botId)).toEqual([bots.checker.id]);
+	});
+
+	it("rechecks project access before posting a queued message", async () => {
+		const answering = await startReply();
+		const queued = await post("@asker prepare the announcement");
+		await drive(completeTurn(answering, "Checked."));
+		await runOnPostgres(releaseTurn(answering.run));
+		const removal = holdTransaction(
+			query((db) =>
+				db.select().from(workspace).where(eq(workspace.id, workspaceId)).for("no key update"),
+			),
+			query((db) => db.delete(projectMember).where(eq(projectMember.projectId, projectId))),
+		);
+		await removal.held;
+		const releasing = runs.announceReleased(answering.run.request);
+		await removal.waitForWaiters(1);
+		await removal.release();
+		await releasing;
+
+		expect(await running()).toEqual([]);
+		expect(
+			await onDatabase((db) => db.select().from(message).where(eq(message.id, queued.id))),
+		).toEqual([]);
+	});
+
+	it("keeps the queued message private if its bot's handle is reassigned", async () => {
+		const member = asMember(call, samId);
+		const answering = await startReply("helper");
+		const queued = await post("@helper prepare the announcement");
+		await drive(completeTurn(answering, "Checked."));
+		await runOnPostgres(releaseTurn(answering.run));
+		await giveHelperHandleToScout({ handle: "renamed" });
+		await runs.announceReleased(answering.run.request);
+
+		expect(await running()).toEqual([]);
+		const details = await member.get(chatId);
+		expect(details.messages.map(({ id }) => id)).not.toContain(queued.id);
+		expect(details.queuedMessages).toMatchObject([{ id: queued.id, paused: true }]);
+		await expect(
+			member.changeQueuedMessage({
+				chatId,
+				messageId: queued.id,
+				change: {
+					kind: "edit",
+					revision: 1,
+					message: "@helper prepare a short announcement for @here",
+				},
+			}),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+		await member.changeQueuedMessage({
+			chatId,
+			messageId: queued.id,
+			change: { kind: "edit", revision: 1, message: "@renamed prepare the announcement" },
+		});
+		await member.changeQueuedMessage({ chatId, messageId: queued.id, change: { kind: "resume" } });
+		expect(await running()).toEqual([
+			{ botId: bots.helper.id, reason: "mention", triggerMessageId: queued.id },
+		]);
 	});
 
 	it("does not ask the new holder of a handle reassigned while the bot was writing", async () => {
@@ -332,12 +399,182 @@ describe.skipIf(!process.env.DATABASE_URL)("collaborations, against Postgres", a
 		expect(read).not.toContain(later?.id);
 	});
 
+	it("delivers a follow-up once when the reply finishes while its file is being claimed", async () => {
+		const member = asMember(call, samId);
+		const answering = await startReply();
+		const upload = await member.chatFiles.upload({
+			projectId,
+			name: "release.txt",
+			type: "text/plain",
+			stream: Stream.succeed(new TextEncoder().encode("Release notes")),
+		});
+		const held = holdTransaction(
+			query((db) => db.select().from(chatFile).where(eq(chatFile.id, upload.id)).for("update")),
+		);
+		await held.held;
+		const posting = member.send({
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: "@asker check the notes",
+			attachments: [upload.id],
+		});
+		await held.waitForWaiters(1);
+		await drive(completeTurn(answering, "Ready."));
+		await runOnPostgres(releaseTurn(answering.run));
+		const releasing = runs.announceReleased(answering.run.request);
+		await held.release();
+		const [posted] = await Promise.all([posting, releasing]);
+		expect(posted.queued).toBe(true);
+		await runs.announceReleased(answering.run.request);
+		expect(await running()).toEqual([
+			{ botId: bots.asker.id, triggerMessageId: posted.id, reason: "mention" },
+		]);
+		expect(await runOnPostgres(waitingTurns({ chatId, botId: bots.asker.id }))).toEqual([]);
+		expect((await member.get(chatId)).queuedMessages ?? []).toEqual([]);
+	});
+
+	it("waits for the other recipient's reply when the member resumes after a stop", async () => {
+		const member = asMember(call, samId);
+		await post("@asker @checker check the release");
+		const asking = await drive(prepareTurn(await runningTurnOf(bots.asker.id)));
+		const checking = await drive(prepareTurn(await runningTurnOf(bots.checker.id)));
+		const queued = await post("@asker @checker prepare the announcement");
+		await member.interruptTurn({ chatId, turnId: asking.turnId });
+		await drive(endTurn(asking, { kind: "cancelled" }));
+		await runOnPostgres(releaseTurn(asking.run));
+		await runs.announceReleased(asking.run.request);
+		expect((await member.get(chatId)).queuedMessages).toMatchObject([
+			{ id: queued.id, paused: true },
+		]);
+		await member.changeQueuedMessage({ chatId, messageId: queued.id, change: { kind: "resume" } });
+		expect((await member.get(chatId)).queuedMessages).toMatchObject([
+			{ id: queued.id, paused: false },
+		]);
+		await drive(completeTurn(checking, "Ready."));
+		await runOnPostgres(releaseTurn(checking.run));
+		await runs.announceReleased(checking.run.request);
+		expect((await running()).map(({ triggerMessageId }) => triggerMessageId)).toEqual([
+			queued.id,
+			queued.id,
+		]);
+	});
+
+	it.each(["queued", "fresh"])(
+		"keeps a %s steer behind earlier work when the reply ends mid-send",
+		async (source) => {
+			const member = asMember(call, samId);
+			const answering = await startReply();
+			const queued = await post("@asker check the notes too");
+			const finishing = holdTransaction(
+				query((db) => db.select().from(turn).where(eq(turn.id, answering.turnId)).for("update")),
+				Effect.provideContext(completeTurn(answering, "Ready."), services),
+			);
+			await finishing.held;
+			const steering =
+				source === "queued"
+					? member.changeQueuedMessage({
+							chatId,
+							messageId: queued.id,
+							change: { kind: "steer", turnId: answering.turnId },
+						})
+					: member.send({
+							chatId,
+							retryKey: crypto.randomUUID(),
+							message: "@asker update the notes",
+							steerTurnId: answering.turnId,
+						});
+			await finishing.waitForWaiters(1);
+			await Promise.all([
+				finishing.release(),
+				source === "queued"
+					? expect(steering).rejects.toMatchObject({ _tag: "ResourceHidden" })
+					: expect(steering).resolves.toMatchObject({ queued: true }),
+			]);
+			const details = await member.get(chatId);
+			expect(details.queuedMessages?.[0]?.id).toBe(queued.id);
+			expect(details.messages.map(({ id }) => id)).not.toContain(queued.id);
+		},
+	);
+
+	it.each([
+		["stopped", "helper"],
+		["unavailable", "helper"],
+		["unavailable", "asker"],
+	])(
+		"pauses when the helper is %s and the %s announces its release first",
+		async (reason, first) => {
+			const member = asMember(call, samId);
+			const asking = await startReply();
+			const queued = await post("@asker check the notes too");
+			await drive(completeTurn(asking, "@helper, check the docs."));
+			await runOnPostgres(releaseTurn(asking.run));
+			const helper = await runningTurnOf(bots.helper.id);
+			if (reason === "stopped") {
+				const helping = await drive(prepareTurn(helper));
+				await member.interruptTurn({ chatId, turnId: helping.turnId });
+				await drive(endTurn(helping, { kind: "cancelled" }));
+			} else {
+				await onDatabase((db) =>
+					db.update(bot).set({ model: null }).where(eq(bot.id, bots.helper.id)),
+				);
+				expect(await runs.open(helper)).toMatchObject({ _tag: "NotRunnable" });
+			}
+			await runOnPostgres(releaseTurn(helper));
+			const order = first === "helper" ? [helper, asking.run] : [asking.run, helper];
+			for (const run of order) await runs.announceReleased(run.request);
+			expect((await member.get(chatId)).queuedMessages).toMatchObject([
+				{ id: queued.id, paused: true },
+			]);
+			expect(await running()).toEqual([]);
+		},
+	);
+
+	it("keeps an edited follow-up for another bot behind both a helper and the reply it hands back", async () => {
+		const answering = await startReply();
+		const next = await post("@asker what comes after release?");
+		const member = asMember(call, samId);
+		await member.changeQueuedMessage({
+			chatId,
+			messageId: next.id,
+			change: {
+				kind: "edit",
+				revision: 1,
+				message: "@checker what comes after release?",
+				attachments: [],
+			},
+		});
+		await drive(completeTurn(answering, "@helper, check the docs."));
+		await runOnPostgres(releaseTurn(answering.run));
+		await runs.announceReleased(answering.run.request);
+		const helper = await runningTurnOf(bots.helper.id);
+
+		expect((await member.get(chatId)).pendingReplies).toContainEqual({ botId: bots.asker.id });
+		expect(await running()).toEqual([
+			{ botId: bots.helper.id, triggerMessageId: answering.reply.id, reason: "collaboration" },
+		]);
+		await answer(bots.helper.id, "The docs are ready.");
+		await runs.announceReleased(helper.request);
+		const handBack = await runningTurnOf(bots.asker.id);
+		expect(handBack.request.reason).toBe("hand_back");
+		expect(await runOnPostgres(waitingTurns({ chatId, botId: bots.asker.id }))).toEqual([]);
+		await answer(bots.asker.id, "The release is ready.");
+		await runs.announceReleased(handBack.request);
+		expect(await running()).toEqual([
+			{ botId: bots.checker.id, triggerMessageId: next.id, reason: "mention" },
+		]);
+	});
+
 	it("lets the asker steer a helper's turn, which answers for them", async () => {
 		await post("@asker is the release ready?");
 		await answer(bots.asker.id, "@helper, can you check?");
 		const helping = await drive(prepareTurn(await runningTurnOf(bots.helper.id)));
 
-		const steer = await post("@helper check the docs too.");
+		const steer = await asMember(call, samId).send({
+			chatId,
+			retryKey: crypto.randomUUID(),
+			message: "@helper check the docs too.",
+			steerTurnId: helping.turnId,
+		});
 
 		const [stored] = await onDatabase((db) =>
 			db.select({ steers: turn.steers }).from(turn).where(eq(turn.id, helping.turnId)),

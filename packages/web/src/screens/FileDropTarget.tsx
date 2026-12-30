@@ -20,7 +20,10 @@ export function FileDropTarget({
 	const [filesOver, setFilesOver] = useState(false);
 	// Entering a child leaves its parent, so the area is left only once every enter has its leave.
 	const enters = useRef(0);
-	const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+	// Drops in a dialog portal belong to its editor, never the chat underneath.
+	const hasFiles = (event: DragEvent) =>
+		event.dataTransfer.types.includes("Files") &&
+		event.currentTarget.contains(event.target as Node);
 
 	return (
 		// biome-ignore lint/a11y/noStaticElementInteractions: dropping is a pointer shortcut; the composer's + and paste attach the same files from a keyboard.
