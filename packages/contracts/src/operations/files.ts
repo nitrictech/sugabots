@@ -179,14 +179,25 @@ const readByBotsAsText = <const What extends string>(what: What) =>
 		reason: `It is ${what}, for a member's browser; a bot reads a file's text with file_read.`,
 	}) as const;
 
+const memberFileTitle = fileTitleSchema.check(Schema.isPattern(/^[^\p{Cc}]*$/u));
+
 export const filesContracts = {
 	"files.create": OperationContract.make("files.create", {
-		description: "Create a document or slide deck from the project's Files page.",
+		description:
+			"Create a document or slide deck, or save an original upload in the project's Files.",
 		input: Schema.Struct({
 			projectId: uuidSchema,
-			kind: Schema.Literals(LIVE_FILE_KINDS),
+			kind: Schema.Literals([...LIVE_FILE_KINDS, "upload"]),
 			uploadId: Schema.optionalKey(uuidSchema),
-		}),
+			/** A folder upload can show its relative path while keeping the original download name. */
+			title: Schema.optionalKey(memberFileTitle),
+		}).check(
+			Schema.makeFilter(
+				({ kind, uploadId, title }) =>
+					kind === "upload" ? uploadId !== undefined : title === undefined,
+				{ message: "Only an original upload can supply a title, and it requires an upload ID" },
+			),
+		),
 		output: Schema.Struct({ fileId: uuidSchema }),
 		errors: [ResourceHidden, BotCannotReach, ActionForbidden],
 		changes: true,
@@ -223,7 +234,7 @@ export const filesContracts = {
 		description: "Set a file's title independently of its content.",
 		input: Schema.Struct({
 			fileId: uuidSchema,
-			title: fileTitleSchema.check(Schema.isPattern(/^[^\p{Cc}]*$/u)),
+			title: memberFileTitle,
 		}),
 		output: Schema.Void,
 		errors: [ResourceHidden, BotCannotReach, ActionForbidden],

@@ -46,12 +46,11 @@ import {
 } from "react";
 import { client } from "@/api.ts";
 import { useLeave } from "@/lib/back-navigation.ts";
-import { removeUnsentAttachment, uploadAttachment } from "@/lib/chat-files.ts";
 import { API_DID_NOT_ANSWER, failureMessage } from "@/lib/failure.ts";
 import { classifyFileLook, fileSizeLabel } from "@/lib/file-looks.ts";
 import {
+	createFile,
 	downloadBlob,
-	useCreateFile,
 	useDeleteFile,
 	useFile,
 	useFiles,
@@ -128,7 +127,7 @@ import type { JoinedLiveFile, LiveFileExports } from "./LiveFileEditor.tsx";
 import type { Editing, Present } from "./live-editor.tsx";
 import { OutOfDateNotice } from "./live-editor-notices.tsx";
 import { MessageFiles } from "./MessageFiles.tsx";
-import { NewFileMenu, type NewFileProps } from "./NewFile.tsx";
+import { FileListActions, type NewFileProps } from "./NewFile.tsx";
 
 type Loading = "loading" | "failed";
 
@@ -164,45 +163,38 @@ export function FilesPage({
 	const projectId = resourceProjectId(owner);
 	const now = useNow(MINUTE_MS, !selectedId);
 	const { data, error, isError } = useFiles(projectId, !selectedId);
-	const create = useCreateFile(projectId);
 	const rename = useRenameFile();
 	const remove = useDeleteFile();
 	const permissions = resourcePermissions(owner);
 	const uploadRequest = useRef<AbortController | null>(null);
 	useEffect(() => () => uploadRequest.current?.abort(), []);
-	const [importing, setImporting] = useState(false);
-	const [importError, setImportError] = useState<string>();
+	const [creating, setCreating] = useState(false);
+	const [createError, setCreateError] = useState<string>();
 	const navigate = useNavigate();
 	const fileHref = useFileHref();
 	const { leaveForPage } = useLeave();
-	async function importAsNewFile(source: File) {
-		const kind = importKind(source.name);
+	async function create(source: LiveFileKind | File) {
+		const kind = typeof source === "string" ? source : importKind(source.name);
 		if (!kind) {
-			setImportError("Choose a Word (.docx), PowerPoint (.pptx) or Markdown (.md) file.");
+			setCreateError("Choose a Word (.docx), PowerPoint (.pptx) or Markdown (.md) file.");
 			return;
 		}
-		setImportError(undefined);
-		setImporting(true);
+		setCreateError(undefined);
+		setCreating(true);
 		const request = new AbortController();
 		uploadRequest.current = request;
 		try {
-			const upload = await uploadAttachment({
-				projectId,
-				file: source,
-				signal: request.signal,
-				onProgress: () => {},
-			});
-			const created = await create.mutateAsync({ kind, uploadId: upload.id }).catch(() => {
-				removeUnsentAttachment(projectId, upload.id);
-			});
-			if (!created || request.signal.aborted) return;
-			holdFileImport(created.fileId, source);
-			await navigate({ href: fileHref(owner, created.fileId) });
+			const upload =
+				typeof source === "string" ? undefined : { file: source, signal: request.signal };
+			const { fileId } = await createFile(projectId, { kind, upload });
+			if (request.signal.aborted) return;
+			if (upload) holdFileImport(fileId, upload.file);
+			await navigate({ href: fileHref(owner, fileId) });
 		} catch (failure) {
-			setImportError(failureMessage(failure));
+			setCreateError(failureMessage(failure));
 		} finally {
 			uploadRequest.current = null;
-			setImporting(false);
+			setCreating(false);
 		}
 	}
 	if (selectedId) {
@@ -226,20 +218,10 @@ export function FilesPage({
 			files={fileAccessDenied(error) ? "failed" : (data ?? (isError ? "failed" : "loading"))}
 			newFile={
 				permissions.editFiles
-					? {
-							creating: importing ? "import" : create.isPending ? create.variables.kind : undefined,
-							importFile: (source) => void importAsNewFile(source),
-							create: (kind) => {
-								setImportError(undefined);
-								create.mutate(
-									{ kind },
-									{ onSuccess: ({ fileId }) => void navigate({ href: fileHref(owner, fileId) }) },
-								);
-							},
-						}
+					? { creating, create, clearError: () => setCreateError(undefined) }
 					: undefined
 			}
-			createError={importError ?? (create.isError ? failureMessage(create.error) : undefined)}
+			createError={createError}
 			renameFile={
 				permissions.editFiles ? (fileId, title) => rename.mutateAsync({ fileId, title }) : undefined
 			}
@@ -253,7 +235,7 @@ interface FileDirectoryProps {
 	owner: ResourceOwner;
 	/** Newest change first. */
 	files: readonly ListedFile[] | Loading;
-	/** Without it, there is no New file. */
+	/** Without it, there is no New file or drop action. */
 	newFile?: NewFileProps;
 	createError?: string;
 	/** Without it, no row has Rename file. */
@@ -450,11 +432,13 @@ export function FileListView({
 				empty && {
 					title: `No files from ${ownerName(owner)} yet`,
 					icon: <FolderOpen />,
-					description: "Documents, slide decks and files shared in chats appear here.",
+					description: newFile
+						? "Drop files and folders here or choose New file. Files shared in chats also appear here."
+						: "Documents, slide decks and files shared in chats appear here.",
 				}
 			}
 			place={{ kind: "owner", owner }}
-			add={newFile && { label: "New file", menu: true, pending: Boolean(newFile.creating) }}
+			add={newFile && { label: "New file", menu: true, pending: newFile.creating }}
 			toolbar={
 				loaded.length > 0 && (
 					<FilterField label="Filter files" value={search.query} onChange={search.setQuery} />
@@ -521,7 +505,16 @@ export function FileListView({
 			)}
 		</DirectoryPage>
 	);
-	return newFile ? <NewFileMenu {...newFile}>{directory}</NewFileMenu> : directory;
+	return (
+		<FileListActions
+			owner={owner}
+			newFile={newFile}
+			dialogOpen={dialog?.open}
+			clearFilter={() => search.setQuery("")}
+		>
+			{directory}
+		</FileListActions>
+	);
 }
 
 /** Renaming a file from its row. Save is off until the name changes; while saving fails, the dialog stays open and says why. */

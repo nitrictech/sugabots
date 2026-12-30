@@ -109,6 +109,38 @@ describe("attachments and approvals in a chat", () => {
 		);
 	});
 
+	it("saves an upload in its project without a chat and keeps the original download name", async () => {
+		const projectId = a.project;
+		const name = "sales.csv";
+		const bytes = new TextEncoder().encode("date,total");
+		const { id: uploadId } = await call(who.ed, "chats.uploadFile", {
+			projectId,
+			name,
+			type: "text/csv",
+			content: Stream.succeed(bytes),
+		});
+		const input = { projectId, kind: "upload" as const, uploadId, title: `Reports/Q4/${name}` };
+		await expect(call(who.admin, "files.create", input)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+		await expect(
+			call(who.ed, "files.create", { ...input, projectId: a.otherProject }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+
+		const { fileId } = await call(who.ed, "files.create", input);
+		expect(await call(who.admin, "files.listInProject", { projectId })).toContainEqual(
+			expect.objectContaining({ id: fileId, chatId: null, kind: "upload", title: input.title }),
+		);
+		expect(await downloaded(call(who.admin, "files.original", { fileId }))).toEqual({
+			name,
+			contentType: "text/csv",
+			bytes,
+		});
+		await expect(call(who.ed, "files.create", input)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+	});
+
 	it.each(["Files", "chat"])(
 		"keeps an independent original and one editable version when imported from %s",
 		async (origin) => {

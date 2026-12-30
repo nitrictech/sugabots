@@ -23,8 +23,8 @@ export class UploadInterrupted extends Error {
 }
 
 /**
- * Uploads `file` to the project, ready to attach to a message, reporting how much
- * of it has gone as a fraction from 0 to 1. Sent with XMLHttpRequest, because
+ * Uploads `file` to the project, ready to save in Files or attach to a message.
+ * Reports progress as a fraction from 0 to 1. Sent with XMLHttpRequest, because
  * fetch cannot report an upload's progress. Fails with the API's failure when
  * it refuses the file, or `UploadInterrupted` when there is no answer,
  * including when `signal` aborts it.
@@ -37,7 +37,7 @@ export function uploadAttachment({
 }: {
 	projectId: string;
 	file: File;
-	onProgress: (fraction: number) => void;
+	onProgress?: (fraction: number) => void;
 	signal: AbortSignal;
 }): Promise<UploadedAttachment> {
 	return new Promise((resolve, reject) => {
@@ -56,7 +56,7 @@ export function uploadAttachment({
 		request.withCredentials = true;
 		request.responseType = "json";
 		request.upload.addEventListener("progress", (event) => {
-			if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+			if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
 		});
 		request.addEventListener("load", () => {
 			if (request.status !== 201) {
@@ -75,7 +75,10 @@ export function uploadAttachment({
 			reject(new UploadInterrupted());
 			return;
 		}
-		signal.addEventListener("abort", () => request.abort(), { once: true });
+		// A folder can share one signal across thousands of requests.
+		const abort = () => request.abort();
+		signal.addEventListener("abort", abort, { once: true });
+		request.addEventListener("loadend", () => signal.removeEventListener("abort", abort));
 		request.send(file);
 	});
 }

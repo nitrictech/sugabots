@@ -595,7 +595,7 @@ export interface UnsentAttachment extends FileDescription {
 	name: string;
 }
 
-function unsentProjectUpload(projectId: string, uploaderId: string) {
+export function unsentProjectUpload(projectId: string, uploaderId: string) {
 	return and(
 		eq(chatFile.uploadProjectId, projectId),
 		eq(chatFile.uploaderId, uploaderId),

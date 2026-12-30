@@ -16,7 +16,7 @@ export const create = defineOperation(filesContracts["files.create"], (principal
 				const files = yield* Files.Service;
 				const member = yield* proveSignedInUser(who);
 				const reach = yield* proveReachesProject(who, project);
-				return yield* files.createInProject(reach, member, input.kind, input.uploadId);
+				return yield* files.createInProject(reach, member, input);
 			}),
 		);
 	return input.uploadId ? underProjectsLock(principal, input.projectId, createFile) : createFile();

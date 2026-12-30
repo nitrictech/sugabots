@@ -2929,6 +2929,7 @@ function showFilesPage(fileId = importedId) {
 	let kind: LiveFileKind;
 	vi.spyOn(client.api.files, "create").mockImplementation(({ payload }) => {
 		const picked = FakeRequest.made[0]?.body as File;
+		if (payload.kind === "upload") throw new Error("Expected an editable import");
 		kind = payload.kind;
 		if (payload.uploadId !== fileId) throw new Error("Missing original");
 		created = {

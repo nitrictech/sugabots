@@ -17,6 +17,7 @@ import {
 import { Effect, Stream } from "effect";
 import { useId } from "react";
 import { client } from "@/api.ts";
+import { removeUnsentAttachment, uploadAttachment } from "@/lib/chat-files.ts";
 
 /*
  * Files: a project's, a bot's being its default project's, each opened by version. They refetch on every visit, and whenever a chat the
@@ -44,7 +45,7 @@ export const fileKey = (fileId: string, version?: number) => [
 	version ?? "current",
 ];
 
-/** The files from the chats of the project `projectId`, which for a bot is its default project. */
+/** Files in the project, including files saved directly and files shared in chats. */
 export function useFiles(projectId: string, enabled = true) {
 	return useQuery({
 		queryKey: filesKey(projectId),
@@ -102,14 +103,29 @@ export function useRenameFile() {
 	});
 }
 
-export function useCreateFile(projectId: string) {
-	const queries = useQueryClient();
-	return useMutation({
-		mutationKey: ["files", "create", projectId],
-		mutationFn: (payload: { kind: LiveFileKind; uploadId?: string }) =>
-			Effect.runPromise(client.api.files.create({ params: { projectId }, payload })),
-		onSuccess: () => queries.invalidateQueries({ queryKey: filesKey(projectId) }),
-	});
+type Upload = Omit<Parameters<typeof uploadAttachment>[0], "projectId">;
+
+/** Create a blank file or save an original, including the original of an editable import. */
+export async function createFile(
+	projectId: string,
+	{
+		upload,
+		...source
+	}: { kind: LiveFileKind; upload?: Upload } | { kind: "upload"; upload: Upload; title?: string },
+) {
+	const draft = upload && (await uploadAttachment({ projectId, ...upload }));
+	try {
+		upload?.signal.throwIfAborted();
+		return await Effect.runPromise(
+			client.api.files.create({
+				params: { projectId },
+				payload: draft ? { ...source, uploadId: draft.id } : source,
+			}),
+		);
+	} catch (error) {
+		if (draft) removeUnsentAttachment(projectId, draft.id);
+		throw error;
+	}
 }
 
 /**

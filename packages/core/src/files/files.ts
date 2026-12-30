@@ -81,7 +81,6 @@ import {
 	message,
 	placedChat,
 	turn,
-	unsentAttachment,
 	user,
 } from "../database/schema.ts";
 import { Ids, isUuid } from "../ids/ids.ts";
@@ -127,8 +126,7 @@ export interface Interface {
 	readonly createInProject: <P, J>(
 		reach: ReachesProject<P, J>,
 		member: SignedInUser<P>,
-		kind: LiveFileKind,
-		uploadId?: string,
+		source: Omit<InputOf<"files.create">, "projectId">,
 	) => Effect.Effect<{ fileId: string }, ActionForbidden | ResourceHidden>;
 	readonly original: <P, F>(
 		reach: ReachesFile<P, F>,
@@ -429,14 +427,15 @@ export const make = Effect.gen(function* () {
 		});
 
 	return Service.of({
-		createInProject: (reach, member, kind, uploadId) =>
+		createInProject: (reach, member, { kind, uploadId, title }) =>
 			operation(
 				"createInProject",
 				Effect.gen(function* () {
 					if (!changesIn(reach.as, reach.facts))
 						return yield* new ActionForbidden({ proof: "CanEditFile" });
 					if (uploadId)
-						return yield* saveUpload(uploadId, reach.project.value, member.userId, kind);
+						return yield* saveUpload(uploadId, reach.project.value, member.userId, kind, title);
+					if (kind === "upload") return yield* new ResourceHidden({ resource: "file" });
 					const content = kind === "slides" ? htmlOfDeck(deckFromHtml("", readHtml)) : "# ";
 					const result = yield* createWrittenFile(
 						blobs,
@@ -1278,24 +1277,23 @@ function importedTitle(name: string) {
 }
 
 /** Only the uploader can consume a private draft, in its own project and once. */
-const saveUpload = (id: string, projectId: string, memberId: string, kind: LiveFileKind) =>
+const saveUpload = (
+	id: string,
+	projectId: string,
+	memberId: string,
+	kind: LiveFileKind | "upload",
+	title?: string,
+) =>
 	transaction(
 		Effect.gen(function* () {
 			const [upload] = yield* query((db) =>
 				db
 					.select()
 					.from(chatFile)
-					.where(
-						and(
-							eq(chatFile.id, id),
-							eq(chatFile.uploaderId, memberId),
-							eq(chatFile.uploadProjectId, projectId),
-							unsentAttachment,
-						),
-					)
+					.where(and(eq(chatFile.id, id), ChatFileStore.unsentProjectUpload(projectId, memberId)))
 					.for("update"),
 			);
-			if (!upload || importKind(upload.name) !== kind)
+			if (!upload || (kind !== "upload" && importKind(upload.name) !== kind))
 				return yield* new ResourceHidden({ resource: "file" });
 			const fileId = upload.id;
 			yield* query((db) =>
@@ -1303,7 +1301,7 @@ const saveUpload = (id: string, projectId: string, memberId: string, kind: LiveF
 					id: fileId,
 					projectId,
 					kind: "upload",
-					title: upload.name,
+					title: title ?? upload.name,
 					currentVersion: 1,
 					createdByMemberId: memberId,
 				}),

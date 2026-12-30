@@ -3,6 +3,7 @@ import {
 	type ListedUpload,
 	type ListedWrittenFile,
 	MARKDOWN_FILE_KIND,
+	MAX_ATTACHMENT_BYTES,
 	type ToolCallPart,
 	type WrittenFile,
 } from "@sugabots/contracts";
@@ -13,7 +14,7 @@ import { documentFromMarkdown, liveDocumentSchema } from "@sugabots/contracts/li
 import { userText } from "@sugabots/errors";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Node } from "@tiptap/pm/model";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { type ReactNode, useEffect, useState } from "react";
 import { expect, fn, screen, spyOn, type UserEventObject, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
@@ -173,7 +174,7 @@ const meta = preview.meta({
 
 const createFile = fn();
 const renameFile = fn<(name: string) => void>();
-const newFile = { create: createFile, importFile: fn() };
+const newFile = { create: createFile };
 
 /** The breadcrumb above the files also has a list of its own. */
 function fileRows(canvas: ReturnType<typeof within>): HTMLElement[] {
@@ -257,6 +258,132 @@ export const List = meta.story({
 	},
 });
 
+function dragFiles(target: Element, event: "dragenter" | "drop", ...files: File[]) {
+	const dataTransfer = new DataTransfer();
+	for (const file of files) dataTransfer.items.add(file);
+	target.dispatchEvent(new DragEvent(event, { dataTransfer, bubbles: true, cancelable: true }));
+}
+
+/** Dragging over a row identifies the destination for the whole selection. */
+export const DroppingFilesAndFolders = meta.story({
+	render: List.input.render,
+	play: async ({ canvas }) => {
+		const row = canvas.getByRole("link", { name: /Q4 outreach review/ });
+		dragFiles(row, "dragenter", new File(["%PDF"], "Brief.pdf", { type: "application/pdf" }));
+		await expect(
+			await canvas.findByText(`Drop files and folders into ${revenue.name}`),
+		).toBeVisible();
+		await expect(canvas.getByText("Up to 30 MB per file")).toBeVisible();
+	},
+});
+
+const revenueUrl = `${import.meta.env.VITE_API_URL}/projects/${revenue.id}`;
+
+function uploadHandlers(uploads = new Map<string, ListedUpload["original"]>()) {
+	return [
+		http.post(`${revenueUrl}/uploads`, async ({ request }) => {
+			const query = new URL(request.url).searchParams;
+			const original = {
+				name: query.get("name") ?? "",
+				contentType: query.get("type") ?? "application/octet-stream",
+				size: (await request.blob()).size,
+			};
+			const id = `0199a3a0-0000-7000-8000-${String(uploads.size + 1).padStart(12, "0")}`;
+			uploads.set(id, original);
+			return HttpResponse.json({ id, ...original }, { status: 201 });
+		}),
+		http.delete(`${revenueUrl}/uploads/:id`, () => new HttpResponse(null, { status: 204 })),
+	];
+}
+
+/** A drop on the empty page saves originals and leaves the member in Files. */
+export const UploadToFiles = meta.story({
+	beforeEach({ msw }) {
+		const uploads = new Map<string, ListedUpload["original"]>();
+		const saved: ListedUpload[] = [];
+		msw.use(
+			http.get(`${revenueUrl}/files`, () => HttpResponse.json(saved)),
+			...uploadHandlers(uploads),
+			http.post(`${revenueUrl}/files`, async ({ request }) => {
+				const { kind, uploadId, title } = (await request.json()) as {
+					kind: string;
+					uploadId: string;
+					title?: string;
+				};
+				const original = uploads.get(uploadId);
+				if (!original || kind !== "upload") return new HttpResponse(null, { status: 400 });
+				saved.unshift({
+					...brief,
+					id: uploadId,
+					chatId: null,
+					title: title ?? original.name,
+					original,
+				});
+				return HttpResponse.json({ fileId: uploadId }, { status: 201 });
+			}),
+		);
+	},
+	render: () => (
+		<div className="min-w-0 flex-1">
+			<StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/files`} />
+		</div>
+	),
+	play: async ({ canvas }) => {
+		const empty = await canvas.findByRole("heading", { name: `No files from ${revenue.name} yet` });
+		dragFiles(
+			empty,
+			"drop",
+			new File(["%PDF"], "Overview.pdf", { type: "application/pdf" }),
+			new File(["# Notes"], "Notes.md", { type: "text/markdown" }),
+		);
+		await expect(await canvas.findByRole("link", { name: /Overview\.pdf/ })).toBeVisible();
+		await expect(canvas.getByRole("link", { name: /Notes\.md/ })).toBeVisible();
+		await expect(canvas.getByText("Uploaded 2 files")).toBeVisible();
+	},
+});
+
+/** The member can keep adding files and folders while earlier selections upload. */
+export const UploadingFiles = meta.story({
+	beforeEach({ msw }) {
+		const project = `${import.meta.env.VITE_API_URL}/projects/${growthDesk.defaultProjectId}`;
+		msw.use(http.post(`${project}/uploads`, () => delay("infinite")));
+	},
+	render: () => (
+		<FileListView owner={{ bot: growthDesk }} files={[brief]} now={now} newFile={newFile} />
+	),
+	play: async ({ canvas, userEvent }) => {
+		dragFiles(canvas.getByText(brief.title), "drop", new File(["data"], "Contacts.csv"));
+		await expect(await canvas.findByRole("progressbar", { name: "Upload progress" })).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: "New file" }));
+		await expect(await screen.findByRole("menuitem", { name: "Upload files" })).toBeEnabled();
+		await expect(screen.getByRole("menuitem", { name: "Upload folders" })).toBeEnabled();
+		await expect(screen.getByRole("menuitem", { name: "Import" })).toHaveAttribute(
+			"aria-disabled",
+			"true",
+		);
+	},
+});
+
+/** A file that was too large doesn't stop the other files in its folder. */
+export const SomeFilesTooLarge = meta.story({
+	...UploadToFiles.input,
+	globals: { viewport: { value: "mobile1" } },
+	play: async ({ canvas, userEvent }) => {
+		const picker = await canvas.findByLabelText("Folders to upload");
+		const list = new File(["names"], "Account list.csv");
+		const video = new File([], "First call.mp4");
+		Object.defineProperty(list, "webkitRelativePath", { value: "Outreach/Account list.csv" });
+		Object.defineProperties(video, {
+			webkitRelativePath: { value: "Outreach/Recordings/First call.mp4" },
+			size: { value: MAX_ATTACHMENT_BYTES + 1 },
+		});
+		await userEvent.upload(picker, [list, video]);
+		await expect(await canvas.findByText("Uploaded 1 file. 1 failed.")).toBeVisible();
+		await expect(await canvas.findByText("Outreach/Account list.csv")).toBeVisible();
+		await expect(canvas.getByText(/Outreach\/Recordings\/First call.mp4/)).toBeVisible();
+	},
+});
+
 /** With only older files, the dates on the rows give all the context the list needs. */
 export const OnlyOlderFiles = meta.story({
 	render: () => (
@@ -331,7 +458,7 @@ export const Creating = meta.story({
 			owner={{ project: revenue }}
 			files={[deck, plan]}
 			now={now}
-			newFile={{ ...newFile, creating: "markdown" }}
+			newFile={{ ...newFile, creating: true }}
 		/>
 	),
 	play: async ({ canvas }) => {
@@ -1013,23 +1140,7 @@ export const ExitFullScreen = meta.story({
 /** A member picks a brief for a new file chat and writes the instruction that will start the chat. */
 export const FirstEditWithAnAttachment = meta.story({
 	beforeEach({ msw }) {
-		const uploads = `${import.meta.env.VITE_API_URL}/projects/${revenue.id}/uploads`;
-		const fileId = "0199a3a0-0000-7000-8000-0000000000f6";
-		msw.use(
-			http.post(uploads, async ({ request }) => {
-				const query = new URL(request.url).searchParams;
-				return HttpResponse.json(
-					{
-						id: fileId,
-						name: query.get("name"),
-						contentType: query.get("type"),
-						size: (await request.blob()).size,
-					},
-					{ status: 201 },
-				);
-			}),
-			http.delete(`${uploads}/${fileId}`, () => new HttpResponse(null, { status: 204 })),
-		);
+		msw.use(...uploadHandlers());
 	},
 	render: () => (
 		<EditedLive file={{ ...livePlan, id: "0199a3a0-0000-7000-8000-0000000000f5", chatId: null }} />
