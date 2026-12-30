@@ -1,4 +1,4 @@
-import { ArrowUp, AtSign, Paperclip, Plus, Plus20, Square12, Trash, X12 } from "@nitric/suga-icons";
+import { ArrowUp, AtSign, Paperclip, Plus, Plus20, Square12, Trash } from "@nitric/suga-icons";
 import {
 	type BotParticipant,
 	canStartMention,
@@ -30,7 +30,6 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
-import { Button } from "@/ui/primitives/button.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -680,11 +679,12 @@ function RemovableChip({
 	return (
 		<Tooltip>
 			<TooltipTrigger
-				render={<Button variant="ghost" size="xs" className="min-w-0 shrink" />}
+				type="button"
+				className="group/chip inline-flex min-h-6 min-w-0 items-center"
 				aria-label={label}
 				onClick={onRemove}
 			>
-				<MentionChip target={target} className="mx-0 items-center" after={<X12 aria-hidden />} />
+				<MentionChip target={target} removable />
 			</TooltipTrigger>
 			<TooltipContent>{label}</TooltipContent>
 		</Tooltip>
