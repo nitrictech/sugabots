@@ -54,6 +54,7 @@ import { groupMentionsBy, heldHandleAt } from "./mentions.tsx";
 import { ToolApprovalCard } from "./ToolApprovalCard.tsx";
 import { WorkedFor } from "./ToolLine.tsx";
 import { type Typer, TypingIndicator } from "./TypingIndicator.tsx";
+import { awaitsApproval } from "./tool-activity.ts";
 
 /*
  * A bot's message is drawn open on the page, its face and name at the head of
@@ -87,6 +88,7 @@ export function ChatMessages({
 	fileRequests,
 	previews = true,
 	approvalPermissions,
+	approvalsByComposer = false,
 	compact = false,
 	queued = NONE_QUEUED,
 	sending = NONE_SENDING,
@@ -149,6 +151,8 @@ export function ChatMessages({
 
 	/** What the member may decide of the approvals the chat raises. */
 	approvalPermissions?: ApprovalPermissions;
+	/** The composer shows actionable requests. Keep waiting and closed notices in the reply. */
+	approvalsByComposer?: boolean;
 	/** The sidebar's narrower chat: smaller faces and words. */
 	compact?: boolean;
 	/**
@@ -247,6 +251,7 @@ export function ChatMessages({
 							markedConnectors={markedConnectors}
 							fileNames={fileNames}
 							approvalPermissions={approvalPermissions}
+							approvalsByComposer={approvalsByComposer}
 							compact={compact}
 							arrivedLive={watchedWritten.has(message.id)}
 							queued={queued.has(message.id)}
@@ -375,6 +380,7 @@ function ChatMessage({
 	markedConnectors,
 	fileNames,
 	approvalPermissions,
+	approvalsByComposer,
 	compact,
 	arrivedLive,
 	queued,
@@ -412,6 +418,7 @@ function ChatMessage({
 	/** The chat's files by id, for the work line's calls that read them. */
 	fileNames: ReadonlyMap<string, string>;
 	approvalPermissions: ApprovalPermissions | undefined;
+	approvalsByComposer: boolean;
 	compact: boolean;
 	/** Finished while the chat was open, so it arrives rather than simply being there. */
 	arrivedLive: boolean;
@@ -486,6 +493,8 @@ function ChatMessage({
 		if (segment.type === "tool_call") {
 			const call = segment.toolCall;
 			if (!bot) return null;
+			const canApprove = mayAnswer(call, message.id, approvalPermissions);
+			if (approvalsByComposer && canApprove && awaitsApproval(call)) return null;
 			return (
 				<div key={segment.key} className="w-full max-w-md pt-1.5 pb-1">
 					<ToolApprovalCard
@@ -493,7 +502,7 @@ function ChatMessage({
 						bot={bot}
 						chatId={message.chatId}
 						projectId={projectId}
-						canApprove={mayAnswer(call, message.id, approvalPermissions)}
+						canApprove={canApprove}
 						connector={markedConnectors.get(splitToolKey(call.tool).handle)}
 					/>
 				</div>

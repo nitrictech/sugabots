@@ -74,6 +74,25 @@ beforeEach(() => {
 });
 
 describe("an approval request", () => {
+	it.each([
+		["Allow for this chat", "allow_chat"],
+		["Always allow", "allow_always"],
+	] as const)("sends %s for the web page request shown", async (label, decision) => {
+		const page = asking(
+			{ url: "https://example.com/" },
+			{ ...pendingApproval, canRememberWebPages: true },
+		);
+		show({ ...page, tool: "web_fetch" });
+		fireEvent.click(screen.getByRole("button", { name: /More ways to allow/ }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: new RegExp(`^${label}`) }));
+		await waitFor(() =>
+			expect(client.api.approvals.decide).toHaveBeenCalledWith({
+				params: { toolCallId: page.id },
+				payload: { approvalId: pendingApproval.id, decision },
+			}),
+		);
+	});
+
 	it("says who wants to use what, shows the request, and allows it once", async () => {
 		const approval = client.api.approvals.decide;
 		show(asking({ team: "Platform" }));
@@ -81,6 +100,7 @@ describe("an approval request", () => {
 		const card = screen.getByRole("region", { name: "Approval request: Update issue in Linear" });
 		within(card).getByText("Linear Handler wants to use Linear");
 		within(card).getByText("Platform");
+		expect(within(card).queryByRole("button", { name: /More ways to allow/ })).toBeNull();
 		fireEvent.click(inCard(/^Allow/));
 
 		await waitFor(() => expect(approval).toHaveBeenCalled());
@@ -116,6 +136,8 @@ describe("an approval request", () => {
 		const { recorded } = show(first);
 		fireEvent.click(inCard(/^Allow/));
 		await waitFor(() => expect(inCard(/^Allow/).hasAttribute("disabled")).toBe(true));
+
+		expect(inCard(/^Deny/).hasAttribute("disabled")).toBe(true);
 
 		recorded(
 			asking(
@@ -175,7 +197,7 @@ describe("an approval request", () => {
 			canApprove: true,
 			addressVisible: true,
 			revision: 3,
-			status: "allowed",
+			status: "denied",
 			showsDestination: false,
 		},
 	] as const)(
@@ -213,11 +235,9 @@ describe("an approval request", () => {
 				asking(
 					{ title: "Move the release" },
 					{
-						id: "approval-1",
+						...pendingApproval,
 						status,
-						approvers: "chat",
-						decidedByName: null,
-						decidedAt: null,
+						...(status === "denied" && { closedBecause: "connectorChanged" as const }),
 						connector: { id: connectorId, revision: 2 },
 					},
 				),
@@ -234,29 +254,6 @@ describe("an approval request", () => {
 			).toBe(status === "pending" && revision !== 2);
 		},
 	);
-
-	it("keeps the answer given until the turn records it, then announces it", async () => {
-		const { recorded } = show(asking({ team: "Platform" }));
-
-		fireEvent.click(inCard(/^Allow/));
-		await waitFor(() => expect(inCard(/^Allow/).hasAttribute("disabled")).toBe(true));
-		expect(inCard(/^Deny/).hasAttribute("disabled")).toBe(true);
-		recorded({
-			...asking(
-				{ team: "Platform" },
-				{
-					id: "approval-1",
-					status: "allowed",
-					approvers: "chat",
-					decidedByName: "You",
-					decidedAt: "2026-09-18T09:01:00.000Z",
-				},
-			),
-			status: "running",
-		});
-
-		expect(screen.getByRole("status").textContent).toContain("Allowed by You");
-	});
 
 	it("lets the answer be given again if sending it failed", async () => {
 		const approval = client.api.approvals.decide;
@@ -345,31 +342,4 @@ describe("an approval request", () => {
 		screen.getByText("Waiting for someone with permission to answer this.");
 		expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull();
 	});
-
-	it.each(["allowed", "denied"] as const)(
-		"keeps the request readable once %s, and says who answered it without announcing it",
-		(status) => {
-			show(
-				asking(
-					{ team: "Platform" },
-					{
-						id: "approval-1",
-						status,
-						approvers: "chat",
-						decidedByName: "Mia Chen",
-						decidedAt: "2026-09-18T09:01:00.000Z",
-					},
-				),
-			);
-
-			const card = screen.getByRole("region", { name: "Approval request: Update issue in Linear" });
-			within(card).getByText("Platform");
-			expect(within(card).queryByRole("button", { name: /^(Allow|Deny)/ })).toBeNull();
-			within(card).getByText(`${status === "allowed" ? "Allowed" : "Denied"} by Mia Chen`, {
-				exact: false,
-			});
-			// An answer already in the history is read, not announced as it loads.
-			expect(within(card).queryByRole("status")).toBeNull();
-		},
-	);
 });

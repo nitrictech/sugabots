@@ -34,6 +34,7 @@ import {
 	type DirectAccess,
 	directChatAccessFor,
 	type ProjectSelection,
+	webPageAccessFor,
 } from "./direct-chat-access.ts";
 import { defineProof, type Named, named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
@@ -343,11 +344,15 @@ const proveApproval = <
 							: undefined,
 					)
 				: undefined;
+		const settings =
+			acting._tag === "BotForAsker" && rule.operation === "web.fetch"
+				? yield* webPageAccessFor(acting)
+				: access;
 		const resolveApprovalTargets =
 			resolveTarget ??
 			(rule.operation === "computers.useBrowser"
 				? Effect.fail(new ApprovalRefused())
-				: Effect.succeed(computer ?? access?.targets ?? otherTargets));
+				: Effect.succeed(computer ?? settings?.targets ?? otherTargets));
 		const inputTool = "tool" in input ? input.tool : undefined;
 		if (connectorUse && inputTool !== connectorUse.tool) return yield* new ApprovalRefused();
 		const usesToolArguments =
@@ -399,10 +404,10 @@ const proveApproval = <
 		if (call.kind === "approvalCheck") {
 			if (connectorUse?.access === "off") return yield* new ApprovalRefused();
 			const resolvedTargets = call.forDecision
-				? (access?.targets ?? otherTargets)
+				? (settings?.targets ?? otherTargets)
 				: yield* resolveApprovalTargets;
 			return yield* ApprovalCheckReached.for({
-				...(access && { projectApproval: access.ask }),
+				...(settings && { requiresApproval: settings.ask }),
 				...(computerProjectId && { computerProjectId }),
 				...(call.forDecision && computer && { computerTarget: computer }),
 				...(resolvedTargets && { resolvedTargets }),
@@ -413,8 +418,8 @@ const proveApproval = <
 		if (acting._tag === "UserSession") return approved(null);
 		const facts = yield* query((db) => turnFacts(db, acting.turn));
 		if (!facts) return yield* Effect.fail(new ApprovalRefused());
-		let need: Need = access
-			? access.ask
+		let need: Need = settings
+			? settings.ask
 				? "approver"
 				: "nothing"
 			: approvalNeed(facts, rule, connectorUse);

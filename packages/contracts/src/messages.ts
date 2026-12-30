@@ -331,6 +331,8 @@ export const toolCallPartSchema = Schema.Struct({
 			decidedByName: Schema.NullOr(Schema.String),
 			decidedAt: Schema.NullOr(isoTimestampSchema),
 			closedBecause: Schema.optional(approvalClosureReasonSchema),
+			/** The asker may allow page reads in this chat or all their direct chats with this bot. */
+			canRememberWebPages: Schema.optionalKey(Schema.Literal(true)),
 			browserUrl: Schema.optional(Schema.String),
 			gitHub: Schema.optional(
 				Schema.Struct({

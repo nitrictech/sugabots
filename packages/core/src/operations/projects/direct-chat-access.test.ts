@@ -93,6 +93,7 @@ describe.skipIf(!process.env.DATABASE_URL)("project access in direct chats", () 
 			settings: {
 				...settings,
 				default: "allow" as const,
+				webPages: "all" as const,
 				projects: { [a.project]: { change: "deny" as const } },
 			},
 		};
@@ -137,7 +138,9 @@ describe.skipIf(!process.env.DATABASE_URL)("project access in direct chats", () 
 		).rejects.toMatchObject({
 			_tag: "DirectChatAccessChanged",
 		});
-		expect(await call(ed, "projects.directChatAccess", home)).toMatchObject({
+		const renewed = await call(ed, "projects.directChatAccess", home);
+		expect(renewed.settings.webPages).toBeUndefined();
+		expect(renewed).toMatchObject({
 			botChanged: true,
 			settings: { default: "ask", projects: { [a.project]: { change: "deny" } } },
 		});

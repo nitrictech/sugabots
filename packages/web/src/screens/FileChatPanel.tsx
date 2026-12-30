@@ -35,6 +35,7 @@ import { FileDropTarget } from "./FileDropTarget.tsx";
 import type { AskedBot, FileChatFile } from "./file-chat.ts";
 import { type FileRequests, requestedFileIn, useOpenFileRequest } from "./file-requests.ts";
 import { mentionableIn } from "./mentions.tsx";
+import { ComposerApprovals } from "./ToolApprovalCard.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
 export const MIN_FILE_CHAT_WIDTH_PX = 240;
@@ -298,6 +299,7 @@ export function FileChatPanel({
 								viewerId={memberId}
 								previews={false}
 								approvalPermissions={details.permissions}
+								approvalsByComposer={!readOnly}
 								buildFileUrl={(id) => chatFileUrl(chatId, id)}
 								onOpenFile={(fileId, version) =>
 									void navigate(owner, { page: "file", fileId, version })
@@ -324,6 +326,7 @@ export function FileChatPanel({
 					<>
 						<EditSubmissionStatus submissions={submissions} />
 						<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
+							{details && <ComposerApprovals details={details} />}
 							<ChatComposer
 								label={`Message ${bot.name} about this file`}
 								value={draft}

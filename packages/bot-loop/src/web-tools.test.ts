@@ -139,6 +139,106 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 		expect(reply).toMatchObject({ status: "complete", content: "Looking. Found it." });
 	});
 
+	async function askToRead(botId: string, member = adminId) {
+		const { chat } = await startBotChat(chatsAs(member), {
+			botId,
+			messageId: crypto.randomUUID(),
+			content: "Read the example page.",
+		});
+		return chat.id;
+	}
+
+	it("applies a chat choice to waiting pages, later steps and later replies in that chat", async () => {
+		await enableWebSearch(workspaceId, adminId);
+		const chats = chatsAs(adminId);
+		const selected = await seedBot(workspaceId, {
+			createdById: adminId,
+			model: "m",
+			visibility: "personal",
+		});
+		const directChat = await askToRead(selected.id);
+		const webFetch = vi.fn(async () => examplePage.response());
+		const egress = unimplemented(Egress.Service, { webFetch });
+		const read = (page: string) => ({
+			toolCallId: page,
+			toolName: WEB_FETCH_TOOL,
+			input: { url: `${examplePage.url}?${page}` },
+		});
+		const { model } = scriptedSteps(
+			{ calls: [read("first"), read("second")] },
+			{ calls: [read("third")] },
+			{ text: ["Done."] },
+		);
+		const workflow = await loop.runWorkflow(directChat, { model, egress });
+		await workflow.suspended();
+		const { waiting } = await chats.approvals(workspaceId);
+		expect(waiting).toHaveLength(2);
+		const first = waiting[0];
+		if (!first) throw new Error("No page waiting for approval");
+		expect(first.call.approval?.canRememberWebPages).toBe(true);
+		expect(webFetch).not.toHaveBeenCalled();
+		await chats.decide({ toolCallId: first.call.id, decision: "allow_chat" });
+		await workflow.completed();
+		expect(webFetch).toHaveBeenCalledTimes(3);
+		await chats.send({
+			chatId: directChat,
+			retryKey: crypto.randomUUID(),
+			message: "Another page.",
+		});
+		const fetchPage = (id: string) =>
+			loop.runTurn(id, { model: calling(WEB_FETCH_TOOL, read("fourth").input).model, egress });
+		expect((await fetchPage(directChat)).outcomes.at(-1)?._tag).toBe("Finished");
+		expect((await fetchPage(await askToRead(selected.id))).outcomes.at(-1)?._tag).toBe("Waiting");
+		expect(webFetch).toHaveBeenCalledTimes(4);
+	});
+
+	it("remembers a member's choice across direct chats with one bot until revoked", async () => {
+		await enableWebSearch(workspaceId, adminId);
+		const chats = chatsAs(adminId);
+		const botOptions = { createdById: adminId, model: "m", visibility: "public" } as const;
+		const selected = await seedBot(workspaceId, botOptions);
+		const webFetch = vi.fn(async () => examplePage.response());
+		const fetchPage = async (member = adminId, botId = selected.id) =>
+			loop.runTurn(await askToRead(botId, member), {
+				model: calling(WEB_FETCH_TOOL, { url: examplePage.url }).model,
+				egress: unimplemented(Egress.Service, { webFetch }),
+			});
+		const first = await fetchPage();
+		const [call] = await callsOf(first.turnId);
+		if (!call) throw new Error("No page waiting for approval");
+		await chats.decide({ toolCallId: call.id, decision: "allow_always" });
+		expect(await resumeAt(first, 1)).toEqual({ _tag: "Finished" });
+		expect((await fetchPage()).outcomes.at(-1)?._tag).toBe("Finished");
+		const other = await seedMember(workspaceId, "editor");
+		expect((await fetchPage(other)).outcomes.at(-1)?._tag).toBe("Waiting");
+		const otherBot = await seedBot(workspaceId, botOptions);
+		expect((await fetchPage(adminId, otherBot.id)).outcomes.at(-1)?._tag).toBe("Waiting");
+
+		const user = await chats.principal();
+		const home = await chats.openBot(selected.id);
+		const { settings } = await loop.call(user, "projects.directChatAccess", home);
+		expect(settings.webPages).toBe("all");
+		await loop.call(user, "projects.setDirectChatAccess", {
+			...home,
+			settings: { ...settings, webPages: undefined },
+		});
+		const afterReset = await fetchPage();
+		expect(afterReset.outcomes.at(-1)?._tag).toBe("Waiting");
+		const [pending] = await callsOf(afterReset.turnId);
+		if (!pending) throw new Error("No page waiting for approval after reset");
+		await loop.call(user, "bots.update", {
+			botId: selected.id,
+			changes: { instructions: "Use the new research policy." },
+		});
+		await expect(
+			chats.decide({ toolCallId: pending.id, decision: "allow_always" }),
+		).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "projectAccessChanged" });
+		expect(
+			(await loop.call(user, "projects.directChatAccess", home)).settings.webPages,
+		).toBeUndefined();
+		expect(webFetch).toHaveBeenCalledTimes(2);
+	});
+
 	it.each([
 		{
 			source: "webhook",
@@ -170,12 +270,7 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			const approver = source === "webhook" ? await seedMember(workspaceId, "admin") : member;
 			let sourceChat: string;
 			if (direct) {
-				const { chat } = await startBotChat(chatsAs(member), {
-					botId: selected.id,
-					messageId: crypto.randomUUID(),
-					content: "Read the example page.",
-				});
-				sourceChat = chat.id;
+				sourceChat = await askToRead(selected.id, member);
 			} else {
 				const projectId = await seedProject(workspaceId, {
 					leadBotId: selected.id,
@@ -214,9 +309,16 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 			const [parked] = await callsOf(turnId);
 			if (!parked) throw new Error("No call waiting for approval");
 			expect(webFetch).not.toHaveBeenCalled();
-			expect((await chatsAs(approver).approvals(workspaceId)).waiting).toMatchObject([
+			const { waiting } = await chatsAs(approver).approvals(workspaceId);
+			expect(waiting).toMatchObject([
 				{ call: { id: parked.id, tool: WEB_FETCH_TOOL, input: { url } } },
 			]);
+			if (!direct) {
+				expect(waiting[0]?.call.approval?.canRememberWebPages).toBeUndefined();
+				await expect(
+					chatsAs(approver).decide({ toolCallId: parked.id, decision: "allow_always" }),
+				).rejects.toMatchObject({ _tag: "ActionForbidden" });
+			}
 			await expect(
 				chatsAs(other).decide({ toolCallId: parked.id, decision: "allow_once" }),
 			).rejects.toMatchObject({
@@ -229,8 +331,15 @@ describe.skipIf(!process.env.DATABASE_URL)("a turn's web tools, against Postgres
 					changes: { disabledTools: [WEB_FETCH_TOOL] },
 				});
 				await expect(
-					chatsAs(approver).decide({ toolCallId: parked.id, decision: "allow_once" }),
+					chatsAs(approver).decide({ toolCallId: parked.id, decision: "allow_always" }),
 				).rejects.toMatchObject({ _tag: "ToolApprovalConflict", reason: "toolSwitchedOff" });
+				const home = await chatsAs(member).openBot(selected.id);
+				const access = await loop.call(
+					await chatsAs(member).principal(),
+					"projects.directChatAccess",
+					home,
+				);
+				expect(access.settings.webPages).toBeUndefined();
 				expect(await resumeAt(ran, 1)).toEqual({ _tag: "Finished" });
 				expect(await callsOf(turnId)).toMatchObject([
 					{ id: parked.id, status: "failed", approvalStatus: "denied", decidedById: null },

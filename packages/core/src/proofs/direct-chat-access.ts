@@ -12,6 +12,46 @@ import { admittedProjectReach } from "./facts.ts";
 /** A single project, a search across projects, or an explicit request for personal activity. */
 export type ProjectSelection = { projectId: string } | "all" | "activity" | "directory";
 
+function readHome(acting: BotForAsker) {
+	const run = acting.bounds.kind === "privateRun" ? acting.bounds : undefined;
+	return query((db) =>
+		db
+			.select({
+				saved: run ? automationAccess(run.automation) : project.directChatAccess,
+				revision: bot.accessRevision,
+				workspaceSlug: workspace.slug,
+				member: project.personalMemberId,
+			})
+			.from(project)
+			.innerJoin(bot, eq(bot.id, project.defaultOfBotId))
+			.innerJoin(workspace, eq(workspace.id, project.workspaceId))
+			.where(
+				and(
+					eq(project.id, acting.bounds.project),
+					run ? eq(project.personalMemberId, acting.asker) : undefined,
+					eq(bot.id, acting.bot),
+					eq(bot.deleted, false),
+					reachesProjectFor(project.id, acting.asker),
+				),
+			),
+	);
+}
+
+/** Only the owner's direct chats with this bot share web page permissions. */
+export const webPageAccessFor = (acting: BotForAsker) =>
+	Effect.gen(function* () {
+		if (acting.bounds.kind !== "member") return undefined;
+		const [home] = yield* readHome(acting);
+		if (home?.member !== acting.asker) return undefined;
+		if (acting.admission && home.revision !== (acting.admission.botRevision ?? 0))
+			return yield* new ApprovalRefused();
+		const { webPages } = currentAccess(home.saved, home.revision, "ask").settings;
+		return {
+			ask: webPages !== "all" && !webPages?.includes(acting.chat),
+			targets: { webPageBotRevision: String(home.revision) },
+		};
+	});
+
 /**
  * Decide before searching. A broad search skips denied projects, but a
  * request for one of them fails. The same ids limit the query and bind a
@@ -36,26 +76,7 @@ export const directChatAccessFor = (
 				? ["read", "change"]
 				: [rule.changes ? "change" : "read"];
 		const joining = operation === "projects.join";
-		const [row] = yield* query((db) =>
-			db
-				.select({
-					saved: run ? automationAccess(run.automation) : project.directChatAccess,
-					revision: bot.accessRevision,
-					workspaceSlug: workspace.slug,
-				})
-				.from(project)
-				.innerJoin(bot, eq(bot.id, project.defaultOfBotId))
-				.innerJoin(workspace, eq(workspace.id, project.workspaceId))
-				.where(
-					and(
-						eq(project.id, home),
-						run ? eq(project.personalMemberId, acting.asker) : undefined,
-						eq(bot.id, acting.bot),
-						eq(bot.deleted, false),
-						reachesProjectFor(project.id, acting.asker),
-					),
-				),
-		);
+		const [row] = yield* readHome(acting);
 		if (!row) return yield* new ApprovalRefused();
 		const { settings, botChanged } = currentAccess(row.saved, row.revision, run ? "deny" : "ask");
 		const candidates = yield* query((db) =>

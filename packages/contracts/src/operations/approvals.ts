@@ -14,7 +14,7 @@ import { OperationContract } from "./operation.ts";
 export const approvalsContracts = {
 	"approvals.decide": OperationContract.make("approvals.decide", {
 		description:
-			"Allow or deny the exact tool call shown. For a host request in a project members made, a project Manager decides. In a bot's default project, whoever can change the bot's settings decides. Project members who can perform an action can approve it for a project run. Only the member whose private automation is running can approve its calls. For an interactive reply, the asker decides.",
+			"Allow or deny the tool call shown. For eligible web page requests the asker can also allow page reads in this chat or all their direct chats with this bot. For a host request in a project members made, a project Manager decides. In a bot's default project, whoever can change the bot's settings decides. Project members who can perform an action can approve it for a project run. Only the member whose private automation is running can approve its calls. For an interactive reply, the asker decides.",
 		input: Schema.Struct({
 			toolCallId: uuidOrStringSchema,
 			/**

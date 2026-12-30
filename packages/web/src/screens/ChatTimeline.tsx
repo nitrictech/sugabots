@@ -121,6 +121,7 @@ export function ChatTimeline({
 							buildFileUrl={(fileId) => chatFileUrl(chatId, fileId)}
 							previews={previews}
 							approvalPermissions={details.permissions}
+							approvalsByComposer={!!onReply}
 							queued={queued}
 							sending={sending}
 							answeringFace={answeringFace}

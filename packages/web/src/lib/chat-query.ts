@@ -201,7 +201,12 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
 					},
 				}),
 			),
-		onSuccess: refresh,
+		onSuccess: (_, { decision }) => {
+			if (decision === "allow_chat" || decision === "allow_always") {
+				void queries.invalidateQueries({ queryKey: ["project-access"] });
+			}
+			return refresh();
+		},
 		onError: (error) => {
 			if (isApiFailure(error) && error._tag === "Conflict") void refresh();
 		},
@@ -209,7 +214,8 @@ export function useReviewToolCall(chatId: string | null, approvalId: string | un
 	const current = review.variables?.call.approval?.id === approvalId;
 	return {
 		mutate: review.mutate,
-		isPending: current && review.isPending,
+		// Keep the controls disabled until the chat receives the decision.
+		sent: current && (review.isPending || review.isSuccess),
 		isSuccess: current && review.isSuccess,
 		error: current ? review.error : null,
 	};

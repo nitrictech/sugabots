@@ -389,7 +389,9 @@ export const AddWhileTypingOnAPhone = OnAPhone.extend({
 		const released = document.elementFromPoint(coords.clientX, coords.clientY);
 		await userEvent.pointer({ keys: "[/MouseLeft]", target: released ?? document.body, coords });
 		const body = within(document.body);
-		await expect(await body.findByRole("menuitem", { name: "Mention a bot" })).toBeVisible();
+		await waitFor(() =>
+			expect(body.getByRole("menuitem", { name: "Mention a bot" })).toBeVisible(),
+		);
 		await expect(draft).toHaveTextContent(/^@$/);
 	},
 });

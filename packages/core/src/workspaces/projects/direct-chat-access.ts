@@ -75,15 +75,19 @@ export const readPrivateAccess = <P, J, A>(
 		return currentAccess(row.saved, row.revision, "automation" in reach ? "deny" : "ask");
 	});
 
+/** An approval edits the latest settings under the lock. A settings form supplies its own version. */
+type AccessEdit<Settings> = Settings | ((current: DirectChatAccess) => Settings);
+
 export const nextPrivateAccess = <P, W, J, A, Settings extends DirectChatAccess>(
 	_lock: HoldsWorkspaceLock<P, W>,
 	user: SignedInUser<NoInfer<P>>,
 	reach: Subject<NoInfer<P>, J, A>,
-	settings: Settings,
+	edit: AccessEdit<Settings>,
 ) =>
 	Effect.gen(function* () {
 		yield* Transaction;
 		const current = yield* readPrivateAccess(user, reach);
+		const settings = typeof edit === "function" ? edit(current.settings) : edit;
 		if (
 			settings.botRevision !== current.settings.botRevision ||
 			settings.version !== current.settings.version
@@ -96,7 +100,7 @@ export const saveDirectChatAccess = <P, W, J>(
 	lock: HoldsWorkspaceLock<P, W>,
 	user: SignedInUser<NoInfer<P>>,
 	reach: ReachesProject<NoInfer<P>, J>,
-	settings: DirectChatAccess,
+	settings: AccessEdit<DirectChatAccess>,
 ) =>
 	Effect.gen(function* () {
 		const next = yield* nextPrivateAccess(lock, user, reach, settings);

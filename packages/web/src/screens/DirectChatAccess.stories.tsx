@@ -25,17 +25,20 @@ const meta = preview.meta({
 	},
 });
 
+function accessHandlers(settings: DirectChatAccess) {
+	return [
+		http.get(endpoint, () => HttpResponse.json({ botChanged: false, settings })),
+		http.put(endpoint, async ({ request }) => {
+			({ settings } = (await request.json()) as { settings: DirectChatAccess });
+			return new HttpResponse(null, { status: 204 });
+		}),
+	];
+}
+
 /** Saving a choice for one project leaves the default alone and updates the summary beside Edit. */
 export const Customize = meta.story({
 	beforeEach({ msw }) {
-		let settings: DirectChatAccess = { botRevision: 0, version: 0, default: "ask", projects: {} };
-		msw.use(
-			http.get(endpoint, () => HttpResponse.json({ botChanged: false, settings })),
-			http.put(endpoint, async ({ request }) => {
-				({ settings } = (await request.json()) as { settings: DirectChatAccess });
-				return new HttpResponse(null, { status: 204 });
-			}),
-		);
+		msw.use(...accessHandlers({ botRevision: 0, version: 0, default: "ask", projects: {} }));
 	},
 	play: async ({ canvas, canvasElement, userEvent }) => {
 		const body = within(canvasElement.ownerDocument.body);
@@ -53,6 +56,31 @@ export const Customize = meta.story({
 		await expect(await access.findByText("1 project customized")).toBeVisible();
 		await expect(access.getByText("Ask by default")).toBeVisible();
 		await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
+	},
+});
+
+/** A member can restore web page prompts without changing any project permissions. */
+export const RememberedWebPages = meta.story({
+	tags: ["ai-generated"],
+	beforeEach({ msw }) {
+		msw.use(
+			...accessHandlers({
+				botRevision: 0,
+				version: 2,
+				default: "deny",
+				projects: {},
+				webPages: "all",
+			}),
+		);
+	},
+	play: async ({ canvas, userEvent }) => {
+		const pages = await canvas.findByRole("region", { name: "Web pages" });
+		await expect(pages).toHaveTextContent(
+			"All your direct chats with Growth Desk in this workspace",
+		);
+		await userEvent.click(within(pages).getByRole("button", { name: "Ask every time" }));
+		await waitFor(() => expect(pages).not.toBeInTheDocument());
+		await expect(canvas.getByText("Deny by default")).toBeVisible();
 	},
 });
 

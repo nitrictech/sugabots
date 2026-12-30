@@ -70,17 +70,6 @@ const bigLinearIssue = asking({
 	},
 });
 
-const decided = (status: "allowed" | "denied", by: string) =>
-	asking({
-		approval: {
-			id: "approval-1",
-			status,
-			approvers: "chat",
-			decidedByName: by,
-			decidedAt: "2026-11-10T09:02:00.000Z",
-		},
-	});
-
 const meta = preview.meta({
 	title: "Product/ToolApprovalCard",
 	component: ToolApprovalCard,
@@ -235,14 +224,6 @@ export const ViewerCantAnswer = meta.story({
 		await expect(
 			canvas.getByText("Waiting for someone with permission to answer this."),
 		).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
-	},
-});
-
-/** Answered keeps the request readable after the answer, and says under it how it went and who answered. */
-export const Answered = meta.story({
-	args: { call: decided("allowed", "Rowan") },
-	play: async ({ canvas }) => {
 		await expect(canvas.queryByRole("button", { name: /^Allow/ })).toBeNull();
 	},
 });
@@ -495,33 +476,6 @@ export const BrowserPage = meta.story({
 		await expect(request).toHaveTextContent(
 			"Allowing this lets Trip Planner act anywhere on this page, which may change before you decide.",
 		);
-	},
-});
-
-/** AnsweredBrowserPage is a browser request already answered: its full view no longer says the page may change before you decide. */
-export const AnsweredBrowserPage = meta.story({
-	globals: PHONE,
-	args: {
-		call: asking({
-			tool: "browser_click",
-			input: { target: "Submit order" },
-			status: "completed",
-			approval: {
-				id: "approval-1",
-				status: "allowed",
-				approvers: "chat",
-				decidedByName: "Rowan",
-				decidedAt: "2026-11-10T09:02:00.000Z",
-				browserUrl: "https://travel.example.com/checkout",
-			},
-		}),
-		connector: undefined,
-	},
-	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "See request" }));
-		const request = await screen.findByRole("dialog");
-		await expect(request).toHaveTextContent("On the page https://travel.example.com/checkout");
-		await expect(request).not.toHaveTextContent("may change before you decide");
 	},
 });
 

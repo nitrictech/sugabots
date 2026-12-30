@@ -68,10 +68,7 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 	const { request } = found;
 	const { call, bot } = request;
 	const answerable = found.kind === "waiting" && awaitsApproval(call);
-	const { connector, toolSourceName, action, hostRequest } = useApprovalToolSource(
-		request,
-		answerable,
-	);
+	const { connector, toolSourceName, action, builtIn } = useApprovalToolSource(request, answerable);
 	const [accessSaved, setAccessSaved] = useState(false);
 	const review = useReviewToolCall(request.chatId, call.approval?.id);
 	const answer = found.kind === "answered" ? found.request.answer : undefined;
@@ -91,14 +88,14 @@ function ApprovalDetail({ found }: { found: ListedRequest }) {
 							<ConnectorMark
 								markId={connector?.markId}
 								name={toolSourceName}
-								icon={hostRequest?.icon}
+								icon={builtIn?.icon}
 								size="sm"
 							/>
 							<Stack gap={1} className="min-w-0 wrap-anywhere">
 								<Text size="sm">
 									{call.approval?.instructionVisibility
 										? `${bot.name} suggested new instructions`
-										: (hostRequest?.description ?? `${bot.name} wants to use ${toolSourceName}`)}
+										: (builtIn?.description ?? `${bot.name} wants to use ${toolSourceName}`)}
 								</Text>
 								<Text size="xs" tone="muted">
 									Asked {askedIn}
@@ -167,11 +164,10 @@ export function PendingApprovalAnswer({
 	}
 	return (
 		<Answer
-			pending={review.isPending || review.isSuccess}
-			error={review.error}
-			onDecide={(decision) => review.mutate({ call, decision })}
+			call={call}
+			botName={bot.name}
+			review={review}
 			actionLabel={actionLabel}
-			instructionVisibility={call.approval?.instructionVisibility}
 			pinned={phone}
 		/>
 	);

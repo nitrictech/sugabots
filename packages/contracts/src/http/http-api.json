@@ -11,7 +11,7 @@
 			"query": {},
 			"body": {
 				"approvalId": "string",
-				"decision": "\"allow_once\" | \"deny\"",
+				"decision": "\"allow_once\" | \"allow_chat\" | \"allow_always\" | \"deny\"",
 				"approveAndPublish": "optional true"
 			},
 			"errors": {
@@ -2457,7 +2457,7 @@
 			},
 			"query": {},
 			"body": {
-				"settings": "{ botRevision: integer; version: integer; default: \"allow\" | \"ask\" | \"deny\"; projects: object }"
+				"settings": "{ botRevision: integer; version: integer; default: \"allow\" | \"ask\" | \"deny\"; projects: object; webPages?: \"all\" | Array<uuid> | null }"
 			},
 			"errors": {
 				"ActionForbidden": 403,

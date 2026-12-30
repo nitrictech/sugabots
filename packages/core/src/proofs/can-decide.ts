@@ -1,7 +1,8 @@
 import { ActionForbidden, ResourceHidden } from "@sugabots/contracts/errors/proofs";
+import { WEB_FETCH_TOOL } from "@sugabots/contracts/operations/web";
 import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { turnFacts } from "../authentication/turn-facts.ts";
+import { hasMemberBounds, turnFacts } from "../authentication/turn-facts.ts";
 import { approversOf } from "../chats/tools/approvers.ts";
 import { query } from "../database/database.ts";
 import { chat, membership, toolCall, workspace } from "../database/schema.ts";
@@ -25,6 +26,8 @@ export interface CanDecide<P, X> extends Proof<"CanDecide", [P, X]> {
 	readonly computerProjectId: string | undefined;
 	/** Whether P reaches X's chat, and so may read what the model wrote there. */
 	readonly reachesChat: boolean;
+	/** Where the asker can remember web page access for their own direct chats. */
+	readonly webPages?: { workspace: string; project: string; chat: string };
 }
 
 const CanDecideProof = defineProof("CanDecide");
@@ -40,6 +43,7 @@ export const proveCanDecide = <P, X>(signedIn: SignedInUser<P>, callId: Named<X,
 							turn: toolCall.turnId,
 							writeOrDelete: toolCall.writeOrDelete,
 							tool: toolCall.tool,
+							connector: toolCall.connectorId,
 							computerProjectId: toolCall.approvalComputerProjectId,
 						})
 						.from(toolCall)
@@ -80,6 +84,14 @@ export const proveCanDecide = <P, X>(signedIn: SignedInUser<P>, callId: Named<X,
 			rule,
 			computerProjectId,
 			reachesChat,
+			...(call.tool === WEB_FETCH_TOOL &&
+				!call.connector &&
+				!call.writeOrDelete &&
+				rule === "asker" &&
+				facts.project &&
+				hasMemberBounds(facts, signedIn.userId) && {
+					webPages: { workspace: facts.workspace, project: facts.project, chat: facts.chat },
+				}),
 		});
 		return proof;
 	});

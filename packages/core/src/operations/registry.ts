@@ -210,7 +210,9 @@ const checkApprovalPermission = (
 		if (decoded._tag === "Failure") return yield* forbidden;
 
 		const checksAccess =
-			name === "bots.saveInstructions" || call.approvalResolvedTargets?.directProjectIds != null;
+			name === "bots.saveInstructions" ||
+			call.approvalResolvedTargets?.directProjectIds != null ||
+			call.approvalResolvedTargets?.webPageBotRevision != null;
 		const principal = yield* principalForApprovalCheck(call.turnId, member, executionNumber);
 		const operation: RegisteredOperation<ApprovalServices> = operationsExceptDecide[name];
 		const result = yield* Effect.result(

@@ -1,4 +1,4 @@
-import type { ChatDetails, CurrentUser, MessageReplyTo } from "@sugabots/contracts";
+import type { ChatDetails, CurrentUser, Message, MessageReplyTo } from "@sugabots/contracts";
 import { type Dispatch, type SetStateAction, useMemo } from "react";
 import { useInterruptTurns } from "@/lib/chat-query.ts";
 import type { ChatLocation } from "@/lib/chats.ts";
@@ -19,6 +19,7 @@ import {
 import { composerReplies } from "./composer-replies.tsx";
 import { composerMentionable, mentionableIn } from "./mentions.tsx";
 import type { MessageSending } from "./message-sending.ts";
+import { ComposerApprovals } from "./ToolApprovalCard.tsx";
 import { anyoneTyping, type Typer, TypingIndicator } from "./TypingIndicator.tsx";
 
 /** Shown when marking a chat resolved, or reopening it, did not save. */
@@ -33,6 +34,7 @@ const RESOLVE_FAILURE_MESSAGE = "This chat wasn't marked resolved or reopened. T
 export function ChatFooter({
 	chatLocation,
 	details,
+	approvalMessages,
 	signedIn,
 	chatName,
 	draft,
@@ -49,6 +51,8 @@ export function ChatFooter({
 	/** Where the chat is: one of a project's chats, or one of a bot's. */
 	chatLocation: ChatLocation;
 	details: ChatDetails;
+	/** Include live replies even when the member has jumped to an older page. */
+	approvalMessages: readonly Message[];
 	signedIn: CurrentUser;
 	/** Whom the composer says a message goes to while the draft names nobody. */
 	chatName: string;
@@ -89,6 +93,7 @@ export function ChatFooter({
 	const interrupt = useInterruptTurns(details, canStopRun);
 	return (
 		<div className="mx-auto w-full max-w-3xl shrink-0 px-4 max-md:mb-chat md:px-5 md:pb-4">
+			<ComposerApprovals details={details} messages={approvalMessages} />
 			{/* A phone's messages scroll on under the composer, so it needs a background for its words to be read over them. */}
 			<Surface radius="3xl">
 				<ChatComposer

@@ -1,12 +1,36 @@
-import { Check, ChevronDown, ChevronUp, Sliders, X } from "@nitric/suga-icons";
-import type { BotParticipant, BotVisibility, ToolCallPart } from "@sugabots/contracts";
+import {
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	ChevronUp,
+	Expand,
+	Sliders,
+	X,
+} from "@nitric/suga-icons";
+import type {
+	BotParticipant,
+	ChatDetails,
+	Message,
+	ToolApprovalDecision,
+	ToolCallPart,
+} from "@sugabots/contracts";
 import { cn } from "cn";
 import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { hostRequestPresentation } from "@/lib/approval-tool-source.ts";
-import { awaitedApprovers, closedApprovalMessage, routineChangeMessage } from "@/lib/approvals.ts";
+import { builtInRequest } from "@/lib/approval-tool-source.ts";
+import {
+	awaitedApprovers,
+	closedApprovalMessage,
+	mayAnswer,
+	routineChangeMessage,
+} from "@/lib/approvals.ts";
 import { useBot } from "@/lib/bots.ts";
 import { useReviewToolCall } from "@/lib/chat-query.ts";
-import { type MarkedConnector, useApprovalConnector } from "@/lib/connectors.ts";
+import { useWorkspaceApprovals } from "@/lib/chats.ts";
+import {
+	type MarkedConnector,
+	useApprovalConnector,
+	useMarkedConnectors,
+} from "@/lib/connectors.ts";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { timeZonePlace } from "@/lib/time-zones.ts";
@@ -15,9 +39,16 @@ import { ConnectorMark } from "@/screens/connector-mark.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { Alert } from "@/ui/primitives/alert.tsx";
 import { Button } from "@/ui/primitives/button.tsx";
+import { ButtonGroup, ButtonGroupSeparator } from "@/ui/primitives/button-group.tsx";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/ui/primitives/card.tsx";
 import { Dialog, DialogClose, DialogDescription, DialogTrigger } from "@/ui/primitives/dialog.tsx";
 import { DialogActions, DialogPanel, DialogTitleBar } from "@/ui/primitives/dialog-panel.tsx";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { ScrollArea } from "@/ui/primitives/scroll-area.tsx";
@@ -31,15 +62,64 @@ import {
 	TableRow,
 } from "@/ui/primitives/table.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
+import { keepDraftFocus } from "./ChatComposer.tsx";
 import { ProjectAccessDialog } from "./DirectChatAccess.tsx";
 import { InstructionReview } from "./InstructionReview.tsx";
 import { awaitsApproval } from "./tool-activity.ts";
 
 type Asker = Pick<BotParticipant, "name" | "color" | "eyes" | "shape"> & { id?: string };
-type Decision = "allow_once" | "deny" | "publish";
+type Decision = ToolApprovalDecision["decision"] | "publish";
+
+/** Keep one actionable request above the draft, even when a bot asks for several at once. */
+export function ComposerApprovals({
+	details,
+	messages = details.messages,
+}: {
+	details: ChatDetails;
+	messages?: readonly Message[];
+}) {
+	const [selected, select] = useState<string>();
+	const { data } = useWorkspaceApprovals();
+	const { projectId } = details.chat;
+	// A request can predate the loaded pages. Live calls take precedence over the workspace list.
+	const waiting = new Map<string, { call: ToolCallPart; bot: BotParticipant; chatId: string }>();
+	for (const { call, bot, chatId } of data?.waiting ?? []) {
+		if (chatId === details.chat.id) waiting.set(call.id, { call, bot, chatId });
+	}
+	for (const { author, parts, id, chatId } of messages) {
+		if (author.kind !== "bot") continue;
+		for (const call of parts) {
+			if (call.type !== "tool_call") continue;
+			if (awaitsApproval(call) && mayAnswer(call, id, details.permissions)) {
+				waiting.set(call.id, { call, bot: author, chatId });
+			} else waiting.delete(call.id);
+		}
+	}
+	const requests = [...waiting.values()];
+	const index = Math.max(
+		0,
+		requests.findIndex(({ call }) => call.approval?.id === selected),
+	);
+	const request = requests[index];
+	const connectors = useMarkedConnectors(request && projectId);
+	if (!request) return null;
+	return (
+		<ToolApprovalCard
+			{...request}
+			canApprove
+			projectId={projectId}
+			connector={connectors.get(splitToolKey(request.call.tool).handle)}
+			queue={{
+				index,
+				count: requests.length,
+				onSelect: (next) => select(requests.at(next % requests.length)?.call.approval?.id),
+			}}
+		/>
+	);
+}
 
 /**
- * A bot's approval request and its outcome in a chat. Members can review the
+ * A bot's pending or withdrawn approval request in a chat. Members can review the
  * exact input in the card on desktop or in a full-screen dialog on a phone.
  */
 export function ToolApprovalCard({
@@ -49,6 +129,7 @@ export function ToolApprovalCard({
 	projectId,
 	canApprove,
 	connector: legacyConnector,
+	queue,
 }: {
 	call: ToolCallPart;
 	/** The bot whose reply is waiting on this. */
@@ -58,10 +139,13 @@ export function ToolApprovalCard({
 	/** Whether the reader may answer it. */
 	canApprove: boolean;
 	connector?: MarkedConnector;
+	/** At the composer, keep the actions visible and open the full request in Review. */
+	queue?: { index: number; count: number; onSelect: (index: number) => void };
 }) {
-	const review = useReviewToolCall(chatId, call.approval?.id);
-	const [reviewing, setReviewing] = useState(false);
-	const [accessSaved, setAccessSaved] = useState(false);
+	const approvalId = call.approval?.id;
+	const review = useReviewToolCall(chatId, approvalId);
+	const [reviewing, setReviewing] = useState<string>();
+	const [accessSaved, setAccessSaved] = useState<string>();
 	const panel = useRef<HTMLDivElement>(null);
 	const answerable = awaitsApproval(call) && canApprove;
 	const boundConnector = useApprovalConnector(call, projectId, answerable);
@@ -69,16 +153,20 @@ export function ToolApprovalCard({
 	const { handle, name } = splitToolKey(call.tool);
 	const where = handle ? connectorLabel(handle, connector?.name) : "";
 	const action = stepLabel(call.tool, name);
-	const hostRequest = hostRequestPresentation(call.tool, bot.name);
+	const webPage =
+		call.tool === "web_fetch" && isRecord(call.input) && typeof call.input.url === "string"
+			? call.input.url
+			: undefined;
+	const builtIn = builtInRequest(call.tool, bot.name);
 	const instructionVisibility = call.approval?.instructionVisibility;
 	const who = instructionVisibility
 		? `${bot.name} suggested new instructions`
-		: (hostRequest?.description ?? `${bot.name} wants to use ${where || "a tool"}`);
+		: (builtIn?.description ?? `${bot.name} wants to use ${where || "a tool"}`);
 	const mark = (
 		<ConnectorMark
 			markId={connector?.markId}
 			name={where || action}
-			icon={hostRequest?.icon}
+			icon={builtIn?.icon}
 			size="sm"
 		/>
 	);
@@ -88,112 +176,143 @@ export function ToolApprovalCard({
 			call={call}
 			connectorUrl={boundConnector?.url}
 			connectorChanged={boundConnector?.changed}
-			accessSaved={accessSaved}
+			accessSaved={accessSaved === approvalId}
 		/>
 	);
 	const projectAccess = answerable && call.approval?.projectAccess?.followsDirectChatSettings && (
-		<RequestProjectAccess botId={bot.id} onSaved={() => setAccessSaved(true)} />
+		<RequestProjectAccess botId={bot.id} onSaved={() => setAccessSaved(approvalId)} />
 	);
-	// The answer stays given from when it is sent until the chat's events say
-	// the call is decided, a moment after the decision is accepted.
-	const sent = review.isPending || review.isSuccess;
-	const decide = (decision: Decision) =>
-		review.mutate({ call, decision }, { onSuccess: () => setReviewing(false) });
-	const decided = call.approval;
-	// Only an answer given here is announced; one already in the history is just read.
-	const announced = review.isSuccess;
-	const status =
-		awaitsApproval(call) && !canApprove ? (
-			<Text as="p" size="sm" tone="muted" className="wrap-anywhere">
-				{awaitedApprovers(call)}
-			</Text>
-		) : decided?.status === "allowed" ? (
-			<Outcome announced={announced} icon={<Check aria-hidden />}>
-				{instructionVisibility ? "Approved" : "Allowed"}
-				{decided.decidedByName && ` by ${decided.decidedByName}`}
-			</Outcome>
-		) : decided?.closedBecause ? (
-			<Text
-				as="p"
-				size="sm"
-				tone="muted"
-				role={review.error ? "status" : undefined}
-				className="wrap-anywhere"
-			>
-				{closedApprovalMessage(call, bot.name)}
-			</Text>
-		) : decided?.status === "denied" ? (
-			<Outcome announced={announced} icon={<X aria-hidden />}>
-				{instructionVisibility ? (
-					"Instructions unchanged."
-				) : (
-					<>
-						Denied{decided.decidedByName && ` by ${decided.decidedByName}`}. {bot.name} won't go
-						ahead.
-					</>
-				)}
-			</Outcome>
-		) : null;
+	const notice = call.approval?.closedBecause
+		? closedApprovalMessage(call, bot.name)
+		: awaitsApproval(call) && !canApprove
+			? awaitedApprovers(call)
+			: undefined;
+	const status = notice && (
+		<Text
+			as="p"
+			size="sm"
+			tone="muted"
+			role={review.error ? "status" : undefined}
+			className="wrap-anywhere"
+		>
+			{notice}
+		</Text>
+	);
 
 	const answer = {
-		instructionVisibility,
-		pending: sent,
-		error: review.error,
-		onDecide: decide,
+		call,
+		botName: bot.name,
+		review,
 		actionLabel: action,
+		onSuccess: () => setReviewing(undefined),
 	};
 
 	return (
-		<Dialog open={reviewing} onOpenChange={setReviewing}>
+		<Dialog
+			open={!!reviewing && reviewing === approvalId}
+			onOpenChange={(open) => setReviewing(open ? approvalId : undefined)}
+		>
 			<section
 				aria-label={`Approval request: ${where ? `${action} in ${where}` : action}`}
-				className="min-w-0 max-w-md wrap-anywhere"
+				onMouseDown={queue ? keepDraftFocus : undefined}
+				className={cn("min-w-0 wrap-anywhere", queue ? "mb-2" : "max-w-md")}
 			>
-				<Card size="sm">
-					<CardHeader>
-						<Row gap={2.5}>
-							{mark}
-							<Stack gap={0.5} className="min-w-0">
-								<CardTitle>{action}</CardTitle>
-								<Text size="xs" tone="muted">
-									{who}
-								</Text>
-							</Stack>
-						</Row>
-					</CardHeader>
-					{!instructionVisibility && (
-						<CardContent>
-							{destination}
-							<FoldedRequest
-								input={call.input}
-								reviewInDialogOnPhone
-								projectAccess={projectAccess}
-							/>
-						</CardContent>
-					)}
-					<CardFooter
-						className={cn(
-							"flex-col items-stretch",
-							!instructionVisibility && !answerable && !status && "md:hidden",
-						)}
+				<Card size="sm" className={cn(queue && "max-h-chat-approval")}>
+					<Stack
+						gap={queue ? 2 : 3}
+						aria-live={queue ? "polite" : undefined}
+						aria-atomic={!!queue}
+						className={cn(queue && "min-h-0 overflow-y-auto overscroll-contain")}
 					>
+						<CardHeader>
+							<Row wrap gap={2.5}>
+								{mark}
+								<Stack gap={0.5} className="min-w-0 flex-1 basis-24">
+									<CardTitle>{queue && webPage ? who : action}</CardTitle>
+									{!(queue && webPage) && (
+										<Text size="xs" tone="muted">
+											{who}
+										</Text>
+									)}
+								</Stack>
+								{queue && queue.count > 1 && (
+									<Row gap={1} className="ml-auto shrink-0">
+										<IconButton
+											label="Previous request"
+											disabled={review.sent}
+											onClick={() => queue.onSelect(queue.index - 1)}
+										>
+											<ChevronLeft aria-hidden />
+										</IconButton>
+										<Text size="xs" tabularNumbers tone="muted">
+											{queue.index + 1} of {queue.count}
+										</Text>
+										<IconButton
+											label="Next request"
+											disabled={review.sent}
+											onClick={() => queue.onSelect(queue.index + 1)}
+										>
+											<ChevronRight aria-hidden />
+										</IconButton>
+									</Row>
+								)}
+							</Row>
+						</CardHeader>
+						{!instructionVisibility && (
+							<CardContent>
+								{destination}
+								{queue ? (
+									<Stack gap={2}>
+										{webPage ? (
+											<Text size="sm" className="whitespace-pre-wrap wrap-anywhere">
+												{webPage}
+											</Text>
+										) : (
+											<RequestValue value={call.input} depth={0} />
+										)}
+										{projectAccess}
+									</Stack>
+								) : (
+									<FoldedRequest
+										input={call.input}
+										reviewInDialogOnPhone
+										projectAccess={projectAccess}
+									/>
+								)}
+							</CardContent>
+						)}
+					</Stack>
+					<CardFooter key={approvalId} className="shrink-0 flex-col items-stretch">
 						{status}
 						{answerable && !instructionVisibility && (
-							<div className="max-md:hidden">
-								<Answer {...answer} />
+							<div className={cn(!queue && "max-md:hidden")}>
+								<Answer {...answer}>
+									{queue && (
+										<IconButton
+											label="Review"
+											render={<DialogTrigger />}
+											size="icon"
+											className="ml-auto"
+										>
+											<Expand aria-hidden />
+										</IconButton>
+									)}
+								</Answer>
 							</div>
 						)}
-						<DialogTrigger
-							render={
-								<Button
-									size="lg"
-									variant={answerable ? "default" : "secondary"}
-									className={cn("w-full", !instructionVisibility && "md:hidden")}
-								/>
-							}
-						>
-							{answerable ? "Review" : "See request"}
-						</DialogTrigger>
+						{(!queue || instructionVisibility) && (
+							<DialogTrigger
+								render={
+									<Button
+										size="lg"
+										variant={answerable ? "default" : "secondary"}
+										className={cn(!instructionVisibility && "md:hidden")}
+									/>
+								}
+							>
+								{answerable ? "Review" : "See request"}
+							</DialogTrigger>
+						)}
 					</CardFooter>
 				</Card>
 			</section>
@@ -230,33 +349,6 @@ export function ToolApprovalCard({
 				{answerable && <Answer {...answer} pinned />}
 			</DialogPanel>
 		</Dialog>
-	);
-}
-
-/**
- * What became of an answered request, with a mark for which way it went.
- * `announced` makes it a live region, for an answer the reader just gave.
- */
-function Outcome({
-	announced,
-	icon,
-	children,
-}: {
-	announced: boolean;
-	icon: ReactNode;
-	children: ReactNode;
-}) {
-	return (
-		<Text
-			as="p"
-			size="sm"
-			tone="muted"
-			role={announced ? "status" : undefined}
-			className="flex items-start gap-1.5 wrap-anywhere"
-		>
-			<span className="mt-1 shrink-0">{icon}</span>
-			<span>{children}</span>
-		</Text>
 	);
 }
 
@@ -471,25 +563,71 @@ function ExactRequest({ input }: { input: ToolCallPart["input"] }) {
  * Deny first, so Allow is under the thumb.
  */
 export function Answer({
-	pending,
-	error,
-	onDecide,
+	call,
+	botName,
+	review,
 	actionLabel,
-	instructionVisibility,
+	onSuccess,
+	children,
 	pinned = false,
 }: {
-	pending: boolean;
-	error: Error | null;
-	onDecide: (decision: Decision) => void;
+	call: ToolCallPart;
+	botName: string;
+	review: ReturnType<typeof useReviewToolCall>;
 	/** What would be allowed, for Allow's accessible name. */
 	actionLabel: string;
-	instructionVisibility?: BotVisibility | undefined;
+	onSuccess?: () => void;
+	/** An extra control alongside the decisions in a chat. */
+	children?: ReactNode;
 	pinned?: boolean;
 }) {
+	const { instructionVisibility, canRememberWebPages } = call.approval ?? {};
+	const { sent, error } = review;
+	const onDecide = (decision: Decision) =>
+		review.mutate({ call, decision }, onSuccess && { onSuccess });
 	const publish = instructionVisibility === "draft";
-	const allow = (
+	const allow = canRememberWebPages ? (
+		<ButtonGroup aria-label="Allow reading web pages" className="items-center">
+			<Button
+				disabled={sent}
+				onClick={() => onDecide("allow_once")}
+				size={pinned ? "lg" : "default"}
+				className={cn(pinned && "flex-1")}
+			>
+				Allow once
+			</Button>
+			<ButtonGroupSeparator />
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					aria-label="More ways to allow reading web pages"
+					disabled={sent}
+					render={<Button size={pinned ? "icon-lg" : "icon"} />}
+				>
+					<ChevronDown aria-hidden />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent side="top" className="w-72 max-w-(--available-width)">
+					<DropdownMenuItem onClick={() => onDecide("allow_chat")}>
+						<Stack gap={0.5}>
+							<Text weight="medium">Allow for this chat</Text>
+							<Text size="xs" tone="muted" className="wrap-anywhere">
+								Let {botName} read any web page in this chat.
+							</Text>
+						</Stack>
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => onDecide("allow_always")}>
+						<Stack gap={0.5}>
+							<Text weight="medium">Always allow</Text>
+							<Text size="xs" tone="muted" className="wrap-anywhere">
+								Any web page in your direct chats with {botName} in this workspace.
+							</Text>
+						</Stack>
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</ButtonGroup>
+	) : (
 		<Button
-			disabled={pending}
+			disabled={sent}
 			onClick={() => onDecide(publish ? "publish" : "allow_once")}
 			aria-label={instructionVisibility ? undefined : `Allow: ${actionLabel}`}
 		>
@@ -499,7 +637,7 @@ export function Answer({
 	const deny = (
 		<Button
 			variant="secondary"
-			disabled={pending}
+			disabled={sent}
 			onClick={() => onDecide("deny")}
 			aria-label={instructionVisibility ? undefined : `Deny: ${actionLabel}`}
 		>
@@ -525,6 +663,7 @@ export function Answer({
 				<Row wrap gap={2}>
 					{allow}
 					{deny}
+					{children}
 				</Row>
 			)}
 		</fieldset>
