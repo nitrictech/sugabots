@@ -22,7 +22,7 @@ import { MobileTabBar } from "@/shell/MobileTabBar.tsx";
 import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
 import { PageTitle, WorkspaceTitle } from "@/shell/PageTitle.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
-import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
+import { Sidebar, SkipNavigation, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
 import { useSidebarOverPage } from "@/shell/sidebar-over-page.ts";
 import { keepFocusedFieldInView } from "@/ui/primitives/phone-fields.ts";
 import {
@@ -183,7 +183,7 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 		if (shown) panel.current?.resize(sidebarWidth(limitedTo, readColumnWidth()));
 		else panel.current?.collapse();
 	}, [shown, limitedTo, panel]);
-	return (
+	const panels = (
 		<ResizablePanelGroup
 			// With no line to drag nothing resizes; left on, the library still takes touches near a panel's edge as a drag.
 			disabled={!beside}
@@ -235,9 +235,18 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 			</ResizablePanel>
 			{beside && <ResizableHandle aria-label="Sidebar width" />}
 			<ResizablePanel id="page">
-				<SidebarInset ref={page}>{children}</SidebarInset>
+				<SidebarInset ref={page} tabIndex={-1}>
+					{children}
+				</SidebarInset>
 			</ResizablePanel>
 		</ResizablePanelGroup>
+	);
+
+	return (
+		<>
+			<SkipNavigation page={page} />
+			{panels}
+		</>
 	);
 }
 

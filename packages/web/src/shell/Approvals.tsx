@@ -39,7 +39,7 @@ export function Approvals() {
 	const answered = approvals.data?.answered ?? [];
 	const hasResolved = answered.length > 0;
 	const empty = approvals.isSuccess && waiting.length === 0 && !hasResolved;
-	const description = "Bots ask here before they do anything you need to allow.";
+	const description = "When a bot needs your approval, its request appears here.";
 	const [showAll, setShowAll] = useState(false);
 	const answeredShown = showAll ? answered : answered.slice(0, ANSWERED_SHOWN);
 	const firstOlder = useRef<HTMLAnchorElement>(null);

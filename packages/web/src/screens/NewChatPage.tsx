@@ -27,6 +27,7 @@ import { useSession } from "@/lib/session.ts";
 import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
 import { BotPicker } from "@/shell/BotPicker.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
+import { RecentChats } from "@/shell/WorkspaceItems.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { ComboboxTrigger } from "@/ui/primitives/combobox.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
@@ -240,6 +241,11 @@ function NewChat({
 						error={signature === failedDraft ? CHAT_NOT_STARTED : undefined}
 						mentionable={held ? [] : mentionable}
 					/>
+					{botPicker && roomy && (
+						<div className="mt-6 w-full empty:hidden short-view:hidden">
+							<RecentChats limit={3} />
+						</div>
+					)}
 				</div>
 			</FileDropTarget>
 		</div>

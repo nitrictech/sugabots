@@ -2,9 +2,10 @@ import type { Bot, Project } from "@sugabots/contracts";
 import { Link, type LinkComponentProps, type RegisteredRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { botLink, projectLink } from "@/lib/links.ts";
-import { ownerLinkOptions, type ResourceOwner } from "@/lib/resource-owner.tsx";
+import { ownerLinkOptions, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Only an exact route match may mark a link as the current page. */
@@ -124,5 +125,21 @@ export function OwnerPageCrumb({
 		>
 			<OwnerCrumb owner={owner} />
 		</Breadcrumb>
+	);
+}
+
+/** The bot or project a phone's compact header would otherwise leave unnamed. */
+export function PhoneOwner({ owner }: { owner: ResourceOwner }) {
+	return (
+		<Row gap={1.5} className="min-w-0 md:hidden">
+			{"bot" in owner ? (
+				<BotCrumbFace bot={owner.bot} />
+			) : (
+				<ProjectInitial project={owner.project} size="sm" />
+			)}
+			<Text size="sm" weight="medium" className="min-w-0 truncate">
+				{ownerName(owner)}
+			</Text>
+		</Row>
 	);
 }

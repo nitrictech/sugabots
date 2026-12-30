@@ -4,6 +4,7 @@ import {
 	ChevronDown,
 	ChevronRight,
 	ChevronUp,
+	CircleAlert,
 	FolderOpen,
 	Plus,
 } from "@nitric/suga-icons";
@@ -12,26 +13,32 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useMatchRoute } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { useBots } from "@/lib/bots.ts";
-import { projectChatsKey, useAttentionMarks } from "@/lib/chats.ts";
+import { useBots, useModels } from "@/lib/bots.ts";
+import { lastMovedAt, needsViewer, projectChatsKey, useAttentionMarks } from "@/lib/chats.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { useFolded } from "@/lib/folded.ts";
-import { botsLink, PROJECTS_TO_JOIN, projectsLink } from "@/lib/links.ts";
+import { botsLink, PROJECTS_TO_JOIN, projectsLink, settingsSectionLink } from "@/lib/links.ts";
+import { formatListTime } from "@/lib/list-time.ts";
 import { useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { useNotificationSettings } from "@/lib/notifications.ts";
+import { ownerOfProject } from "@/lib/owner-of-project.ts";
 import { type OwnerPageName, ownerPages } from "@/lib/owner-pages.ts";
 import { useProjects } from "@/lib/projects.ts";
-import { readRecentChats } from "@/lib/recent-chats.ts";
-import type { OwnerPage, ResourceOwner } from "@/lib/resource-owner.tsx";
+import { readRecentChats, useListedRecentChats } from "@/lib/recent-chats.ts";
+import { type OwnerPage, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
 import { shortcutKey, useSidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
-import { useWorkspace } from "@/lib/workspace.ts";
+import { useWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
+import { BotAvatar } from "@/shell/Bot.tsx";
 import { useNewBot } from "@/shell/NewBot.tsx";
 import { useNewProject } from "@/shell/NewProject.tsx";
+import { DirectoryGroup, DirectoryRow } from "@/shell/Page.tsx";
 import { type PinPosition, usePinReordering } from "@/shell/pin-dragging.ts";
+import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { WorkspaceShortcut } from "@/shell/WorkspaceShortcut.tsx";
-import { Alert, AlertTitle } from "@/ui/primitives/alert.tsx";
+import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
+import { Badge } from "@/ui/primitives/badge.tsx";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -103,6 +110,56 @@ export function DirectoriesMenu({ phone = false }: { phone?: boolean }) {
 	);
 }
 
+/** Return directly to a chat from workspace home. Nothing is shown on a first visit. */
+export function RecentChats({ limit }: { limit: number }) {
+	const memberId = useSession().user?.id;
+	const workspaceId = useWorkspace().workspace?.id;
+	const { data: projects } = useProjects();
+	const { bots } = useBots();
+	const recent = memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [];
+	const rows = useListedRecentChats(
+		workspaceId,
+		recent,
+		(projectId) => ownerOfProject(projectId, bots, projects),
+		limit,
+	);
+	if (!rows.length) return null;
+	const now = new Date();
+	return (
+		<DirectoryGroup heading="Recent chats">
+			{rows.map(({ owner, listed }) => (
+				<DirectoryRow
+					key={listed.chat.id}
+					render={ownerLink(owner, { page: "chat", chatId: listed.chat.id })}
+					icon={
+						"project" in owner ? (
+							<ProjectInitial project={owner.project} size="row" />
+						) : (
+							<BotAvatar
+								color={owner.bot.color}
+								eyes={owner.bot.eyes}
+								shape={owner.bot.shape}
+								size={28}
+							/>
+						)
+					}
+					name={<Text className="block truncate">{listed.chat.title}</Text>}
+					details={<Text className="block truncate">{ownerName(owner)}</Text>}
+					status={
+						needsViewer(listed) ? (
+							<Badge>Needs you</Badge>
+						) : (
+							<Text tone="muted" size="xs" className="shrink-0">
+								{formatListTime(new Date(lastMovedAt(listed)), now)}
+							</Text>
+						)
+					}
+				/>
+			))}
+		</DirectoryGroup>
+	);
+}
+
 function projectIdOf(owner: ResourceOwner) {
 	return "project" in owner ? owner.project.id : owner.bot.defaultProjectId;
 }
@@ -112,10 +169,13 @@ export function WorkspaceItems({
 	selected,
 	page,
 	phone,
+	showModelNotice = true,
 }: {
 	selected?: ResourceOwner;
 	page?: "newChat" | OwnerPageName;
 	phone?: boolean;
+	/** The new chat on desktop Home already offers model setup beside the message. */
+	showModelNotice?: boolean;
 }) {
 	const shortcuts = useSidebarShortcuts();
 	const { data: projects } = useProjects();
@@ -139,6 +199,9 @@ export function WorkspaceItems({
 		.filter((project) => project.isMember)
 		.map((project) => ({ project }));
 	const available = (bots ?? []).filter((bot) => bot.permissions.talk).map((bot) => ({ bot }));
+	const models = useModels();
+	const { manageProviders } = useWorkspacePermissions();
+	const noModels = models.data?.models.length === 0 && available.length > 0;
 	const isSelected = (item: ResourceOwner) =>
 		!!selected && shortcutKey(item) === shortcutKey(selected);
 	const pinned = shortcuts.pinnedItems([...joined, ...available]);
@@ -181,6 +244,7 @@ export function WorkspaceItems({
 					shortcuts={shortcuts}
 					pin={pinAt?.(index)}
 					attention={attentionMarkOf(projectId)}
+					modelNoticeShown={noModels}
 					notificationSettings={notificationSettings}
 					phone={phone}
 					canHover={canHover}
@@ -215,6 +279,7 @@ export function WorkspaceItems({
 			(item, index) => index < SHORTCUT_PREVIEW || (!open && isSelected(item)),
 		);
 		const more = unpinned.filter((item) => !first.includes(item));
+		const waiting = more.filter((item) => attentionMarkOf(projectIdOf(item)).needsApproval);
 		return (
 			<>
 				{rows(first)}
@@ -227,6 +292,9 @@ export function WorkspaceItems({
 						>
 							{open ? <ChevronUp /> : <ChevronDown />}
 							<Text tone="muted">{open ? `Show fewer ${kind}` : `Show ${more.length} more`}</Text>
+							{!open && waiting.length > 0 && (
+								<Badge className="ml-auto">{waiting.length} waiting</Badge>
+							)}
 						</SidebarMenuButton>
 					</SidebarMenuItem>
 				)}
@@ -276,6 +344,21 @@ export function WorkspaceItems({
 				"Bots",
 				bots && recentRows(available, "bots"),
 				newBot.start && addButton("New bot", { onClick: newBot.start }),
+			)}
+			{noModels && showModelNotice && (
+				<SidebarGroup>
+					<Alert role="note">
+						<CircleAlert />
+						<AlertTitle>No models available</AlertTitle>
+						<AlertDescription>
+							{manageProviders ? (
+								<Link {...settingsSectionLink("providers")}>Set up a model</Link>
+							) : (
+								"Ask a workspace Admin to turn one on."
+							)}
+						</AlertDescription>
+					</Alert>
+				</SidebarGroup>
 			)}
 			{newProject.dialog}
 			{newBot.dialog}

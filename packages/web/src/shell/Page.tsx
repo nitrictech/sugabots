@@ -9,6 +9,7 @@ import {
 	type OWNER_PAGE_LABELS,
 	OwnerCrumb,
 	OwnerPageCrumb,
+	PhoneOwner,
 } from "@/shell/BotCrumb.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
 import { SidebarToggle } from "@/shell/SidebarToggle.tsx";
@@ -348,6 +349,7 @@ export function PageHeader({
 				{back ? <div className="flex min-w-0 max-w-2/5">{back}</div> : navigation?.back}
 				<Row gap={1.5} className="min-w-0 flex-1">
 					{navigation?.trail}
+					{!compact && place?.kind === "owner" && <PhoneOwner owner={place.owner} />}
 					{compact && (
 						<Stack gap={0} className="min-w-0 flex-auto">
 							<Heading

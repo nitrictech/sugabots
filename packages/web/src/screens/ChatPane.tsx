@@ -22,7 +22,8 @@ import {
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
-import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { focusComposer } from "@/lib/focus-composer.ts";
+import { matchesMedia, PANEL_BESIDE, SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { useRememberOpenedChat } from "@/lib/recent-chats.ts";
 import { resourcePermissions, resourceProjectId } from "@/lib/resource-owner.tsx";
@@ -181,6 +182,21 @@ export function ChatPane({
 	// Beside a file or a computer, the chat is as wide as the viewer last dragged it.
 	const [chatWidth, setChatWidth] = usePaneWidth("staged-chat");
 	const chatColumn = useRef<HTMLDivElement>(null);
+	// Details may already be open beside a new chat. Leave explicit targets, like a search
+	// match or a file, in charge of focus, and never raise a touch keyboard on entry.
+	const ready = details !== undefined;
+	useLayoutEffect(() => {
+		if (!ready || focus || staged || place.kind !== "own" || !chatColumn.current) return;
+		if (!matchesMedia(`${PANEL_BESIDE} and (hover: hover)`)) return;
+		const active = document.activeElement;
+		if (
+			active !== document.body &&
+			!active?.matches("a:focus-visible, [data-search-trigger]:focus-visible")
+		)
+			return;
+		focusComposer(chatColumn.current);
+	}, [ready, focus, staged, place.kind]);
+
 	// An automation's feed keeps its bar; a chat's header sits over it while there is room.
 	const headerOverChat = !details?.automation && !headerCrowded;
 

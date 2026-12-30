@@ -40,6 +40,7 @@ type StartRunAction = { start: () => void; pending: boolean };
 /** Rename an open automation from its title or its actions menu. */
 export function AutomationTitle({
 	renderHeading,
+	subtitle,
 	name,
 	run,
 	onRename,
@@ -47,6 +48,8 @@ export function AutomationTitle({
 	children,
 }: {
 	renderHeading: RenderStageHeading;
+	/** The owner when the editable title takes the place of the breadcrumb on a phone. */
+	subtitle?: string;
 	name: string;
 	/** On a phone, Start a run shares the page's actions menu. */
 	run?: StartRunAction;
@@ -76,7 +79,7 @@ export function AutomationTitle({
 	) : (
 		<HeaderTitle
 			ref={titleButton}
-			variant="inline"
+			{...(subtitle ? { variant: "glass", subtitle } : { variant: "inline" })}
 			title={name}
 			label={`${name}, rename automation`}
 			tooltip="Rename"
@@ -84,7 +87,7 @@ export function AutomationTitle({
 		/>
 	);
 	return (
-		<Row gap={1.5} className="min-w-0">
+		<Row gap={1.5} className="min-w-0 max-md:flex-1 max-md:justify-between">
 			{renderHeading(title)}
 			<AutomationActions
 				label="Automation actions"
