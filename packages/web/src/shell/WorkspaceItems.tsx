@@ -1,6 +1,4 @@
 import {
-	Arrange,
-	Bot,
 	ChevronDown,
 	ChevronRight,
 	ChevronUp,
@@ -10,7 +8,7 @@ import {
 } from "@nitric/suga-icons";
 import type { ListedChat } from "@sugabots/contracts";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { useBots, useModels } from "@/lib/bots.ts";
@@ -39,6 +37,7 @@ import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { WorkspaceShortcut } from "@/shell/WorkspaceShortcut.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -50,6 +49,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import {
 	SidebarGroup,
 	SidebarGroupAction,
@@ -62,53 +62,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip
 import { Text } from "@/ui/primitives/typography.tsx";
 
 const SHORTCUT_PREVIEW = 3;
-
-/** Browse both directories from the workspace sidebar or the Home header on a phone. */
-export function DirectoriesMenu({ phone = false }: { phone?: boolean }) {
-	const matchRoute = useMatchRoute();
-	const directoryOpen = Boolean(
-		matchRoute({ to: "/$workspace/projects" }) || matchRoute({ to: "/$workspace/bots" }),
-	);
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				openOnHover
-				// Finishing the previous menu's close animation can cancel a pending hover after navigation.
-				delay={directoryOpen ? 0 : undefined}
-				render={
-					<SidebarMenuButton
-						isActive={directoryOpen}
-						size={phone ? "lg" : "default"}
-						className="max-md:w-auto"
-					/>
-				}
-			>
-				<Arrange />
-				<span>More</span>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent
-				side={phone ? "bottom" : "right"}
-				align={phone ? "end" : "start"}
-				className="w-auto min-w-40"
-			>
-				<DropdownMenuItem
-					className="max-md:min-h-11"
-					render={<Link {...projectsLink()} activeOptions={{ exact: true }} />}
-				>
-					<FolderOpen />
-					Projects
-				</DropdownMenuItem>
-				<DropdownMenuItem
-					className="max-md:min-h-11"
-					render={<Link {...botsLink()} activeOptions={{ exact: true }} />}
-				>
-					<Bot />
-					Bots
-				</DropdownMenuItem>
-			</DropdownMenuContent>
-		</DropdownMenu>
-	);
-}
 
 /** Return directly to a chat from workspace home. Nothing is shown on a first visit. */
 export function RecentChats({ limit }: { limit: number }) {
@@ -309,13 +262,29 @@ export function WorkspaceItems({
 		return (
 			<Collapsible open={open} onOpenChange={() => toggleFolded(key)}>
 				<SidebarGroup role="group" aria-label={title}>
-					<SidebarGroupLabel
-						className={cn("gap-1", phone && "min-h-11", action && "mr-9")}
-						render={<CollapsibleTrigger />}
-					>
-						{title}
-						{open ? <ChevronDown /> : <ChevronRight />}
-					</SidebarGroupLabel>
+					<Row gap={1} className={cn(action && "mr-9")}>
+						<SidebarGroupLabel
+							className={cn("min-w-0 flex-1 gap-1", phone && "min-h-11")}
+							render={<CollapsibleTrigger />}
+						>
+							{title}
+							{open ? <ChevronDown /> : <ChevronRight />}
+						</SidebarGroupLabel>
+						{title !== "Pinned" && (
+							<Link
+								{...(title === "Projects" ? projectsLink() : botsLink())}
+								aria-label={title === "Projects" ? "Browse all projects" : "Browse all bots"}
+								activeOptions={{ exact: true }}
+								className={buttonVariants({
+									variant: "ghost",
+									size: "xs",
+									className: phone && "min-h-11",
+								})}
+							>
+								Browse
+							</Link>
+						)}
+					</Row>
 					{action}
 					<CollapsibleContent>
 						<SidebarMenu ref={title === "Pinned" ? pins.listRef : undefined} className="gap-1">

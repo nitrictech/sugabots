@@ -7,7 +7,7 @@ import { useWorkspace } from "@/lib/workspace.ts";
 import { OwnerSidebar } from "@/shell/OwnerSidebar.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
 import { SearchButton } from "@/shell/SearchDialog.tsx";
-import { DirectoriesMenu, RecentChats, WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
+import { RecentChats, WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { Sidebar, SidebarContent } from "@/ui/primitives/sidebar.tsx";
@@ -51,7 +51,6 @@ function MobilePage({
 						<SearchButton>
 							<Search20 className="size-5" />
 						</SearchButton>
-						{!owner && <DirectoriesMenu phone />}
 					</Row>
 				}
 			/>

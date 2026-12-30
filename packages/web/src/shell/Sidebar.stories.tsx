@@ -197,34 +197,26 @@ export const Default = meta.story({
 	},
 });
 
-/** With no projects to join, switch directories by hovering More and reopen it by keyboard. */
-export const More = meta.story({
+/** Directory links stay available when a section is collapsed and there is nothing to join. */
+export const BrowseDirectories = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ projects: [] }));
 	},
 	play: async ({ canvas, userEvent }) => {
-		const more = await canvas.findByRole("button", { name: "More" });
-		await userEvent.hover(more);
-		const bots = await screen.findByRole("menuitem", { name: "Bots" });
-		await waitFor(() => expect(bots).toBeVisible());
-		await userEvent.keyboard("{End}");
-		await waitFor(() => expect(bots).toHaveFocus());
+		await userEvent.click(await canvas.findByRole("button", { name: "Bots" }));
+		const bots = canvas.getByRole("link", { name: "Browse all bots" });
+		bots.focus();
 		await userEvent.keyboard("{Enter}");
 		await expect(await canvas.findByRole("heading", { level: 1, name: "Bots" })).toBeVisible();
-
-		more.focus();
-		await userEvent.keyboard("{Enter}");
-		const projects = await screen.findByRole("menuitem", { name: "Projects" });
-		await waitFor(() => expect(projects).toHaveFocus());
-		await expect(projects).toHaveAttribute("href", `/${storyWorkspace.slug}/projects`);
-		await expect(screen.getByRole("menuitem", { name: "Bots" })).toHaveAttribute(
-			"aria-current",
-			"page",
+		await expect(bots).toHaveAttribute("aria-current", "page");
+		await expect(canvas.getByRole("link", { name: "Browse all projects" })).toHaveAttribute(
+			"href",
+			`/${storyWorkspace.slug}/projects`,
 		);
 	},
 });
 
-/** Search, Approvals and More stay in view while the member scrolls through projects. */
+/** Search and Approvals stay in view while the member scrolls through projects. */
 export const ManyProjects = meta.story({
 	globals: { viewport: { value: "desktop", isRotated: false } },
 	beforeEach({ msw }) {

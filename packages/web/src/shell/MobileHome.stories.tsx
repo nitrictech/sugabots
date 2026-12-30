@@ -1,4 +1,4 @@
-import { expect, screen, within } from "storybook/test";
+import { expect, within } from "storybook/test";
 import preview from "#storybook/preview";
 import {
 	accountManager,
@@ -54,14 +54,13 @@ export const PinnedBotVisibility = meta.story({
 	},
 });
 
-/** More takes a member from Home to the bot directory without joining a project. */
-export const More = meta.story({
+/** Members can browse all bots from Home without joining a project. */
+export const BrowseBots = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ projects: [] }));
 	},
 	play: async ({ canvas, userEvent }) => {
-		await userEvent.click(await canvas.findByRole("button", { name: "More" }));
-		await userEvent.click(await screen.findByRole("menuitem", { name: "Bots" }));
+		await userEvent.click(await canvas.findByRole("link", { name: "Browse all bots" }));
 		await expect(await canvas.findByRole("heading", { level: 1, name: "Bots" })).toBeVisible();
 	},
 });
