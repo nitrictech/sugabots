@@ -197,7 +197,7 @@ function NewChat({
 						</div>
 					</div>
 					<ChatComposer
-						owner={owner}
+						owner={held ? undefined : owner}
 						label={held ? "Message" : `Message ${name}`}
 						placeholder={
 							project

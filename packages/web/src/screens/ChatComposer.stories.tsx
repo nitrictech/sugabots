@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { expect, fn, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
 import type { ComposerAttachment } from "@/lib/composer-attachments.ts";
+import { SessionContext } from "@/lib/session.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import {
 	acmeRequest,
@@ -44,6 +45,7 @@ const sam = testMember({ id: "0199a3a0-0000-7000-8000-000000000002", name: "Sam 
 
 /** Who is writing the draft: someone other than Sam, so `@here` would notify Sam. */
 const WRITER_ID = "0199a3a0-0000-7000-8000-000000000004";
+const writer = testMember({ id: WRITER_ID, name: "Rowan Ellis" });
 
 const mentionable: Participant[] = [
 	{ kind: "bot", ...issueTriager },
@@ -80,7 +82,9 @@ const meta = preview.meta({
 		(Story) => (
 			<div className="mx-auto flex min-h-80 items-end py-4">
 				<div className="w-full">
-					<Story />
+					<SessionContext value={{ user: writer, error: undefined, refresh: async () => {} }}>
+						<Story />
+					</SessionContext>
 				</div>
 			</div>
 		),
@@ -107,6 +111,24 @@ export const Empty = meta.story({
 		const add = canvas.getByRole("button", { name: "Add" }).getBoundingClientRect();
 		const field = canvas.getByRole("textbox").getBoundingClientRect();
 		await expect(field.top + field.height / 2).toBe(add.top + add.height / 2);
+	},
+});
+
+/** Checking who can read a private draft leaves it intact and unsent. */
+export const PrivateChatAccess = meta.story({
+	args: { value: "Check these numbers" },
+	play: async ({ canvas, userEvent, args }) => {
+		const trigger = canvas.getByRole("button", { name: /Private chat.*Who can read/ });
+		trigger.focus();
+		await userEvent.keyboard("{Enter}");
+		const page = within(document.body);
+		const dialog = await page.findByRole("dialog", { name: "Private chat with Growth Desk" });
+		await expect(dialog).toHaveAccessibleDescription(/Only you can open this chat/);
+		await waitFor(() => expect(within(dialog).getByText(writer.name)).toBeVisible());
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(trigger).toHaveFocus());
+		await expect(canvas.getByRole("textbox")).toHaveTextContent("Check these numbers");
+		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 });
 
