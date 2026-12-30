@@ -2,6 +2,7 @@ import { Upload20 } from "@nitric/suga-icons";
 import { MAX_ATTACHMENT_MEGABYTES, MAX_ATTACHMENTS_PER_MESSAGE } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type DragEvent, type ReactNode, useRef, useState } from "react";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
  * An area that takes files dragged onto it from the computer, such as the
@@ -62,10 +63,12 @@ export function FileDropTarget({
 						<span className="mb-1 grid size-12 place-items-center rounded-xl bg-primary text-primary-foreground">
 							<Upload20 />
 						</span>
-						<span className="font-semibold text-base text-foreground">Drop files to attach</span>
-						<span className="text-xs text-muted-foreground">
+						<Text size="base" weight="semibold" tone="foreground" className="wrap-anywhere">
+							Drop files to attach
+						</Text>
+						<Text size="xs" tone="muted">
 							Up to {MAX_ATTACHMENTS_PER_MESSAGE} files, {MAX_ATTACHMENT_MEGABYTES} MB each
-						</span>
+						</Text>
 					</div>
 				</div>
 			)}

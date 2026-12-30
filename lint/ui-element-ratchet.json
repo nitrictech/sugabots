@@ -62,7 +62,7 @@
 	},
 	"packages/web/src/screens/FileDropTarget.tsx": {
 		"<div> classes": 7,
-		"<span> classes": 8
+		"<span> classes": 3
 	},
 	"packages/web/src/screens/FileEditorPanes.tsx": {
 		"<div> classes": 2
