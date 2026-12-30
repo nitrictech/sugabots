@@ -325,7 +325,12 @@ export function PageHeader({
 	back,
 	actions,
 	compact,
-}: PageHeaderProps & { compact?: boolean }) {
+	phoneSubtitle,
+}: PageHeaderProps & {
+	compact?: boolean;
+	/** Context for a compact title when the desktop breadcrumb and workspace sidebar are hidden. */
+	phoneSubtitle?: string;
+}) {
 	const tab = place?.kind === "tab";
 	const navigation = place && pageNavigation(place, compact ? undefined : title);
 	return (
@@ -344,17 +349,29 @@ export function PageHeader({
 				<Row gap={1.5} className="min-w-0 flex-1">
 					{navigation?.trail}
 					{compact && (
-						<Heading
-							level={1}
-							variant={tab ? "page" : "subpage"}
-							size={navigation?.trail ? "sm" : undefined}
-							className="min-w-0 flex-auto truncate"
-						>
-							<Tooltip>
-								<TooltipTrigger render={<span />}>{title}</TooltipTrigger>
-								<TooltipContent side="bottom">{title}</TooltipContent>
-							</Tooltip>
-						</Heading>
+						<Stack gap={0} className="min-w-0 flex-auto">
+							<Heading
+								level={1}
+								variant={tab ? "page" : "subpage"}
+								size={navigation?.trail ? "sm" : undefined}
+								className="truncate"
+							>
+								<Tooltip>
+									<TooltipTrigger render={<span />}>{title}</TooltipTrigger>
+									<TooltipContent side="bottom">{title}</TooltipContent>
+								</Tooltip>
+							</Heading>
+							{phoneSubtitle && (
+								<Text
+									size="xs"
+									tone="muted"
+									align={tab ? "start" : "center"}
+									className="truncate md:hidden"
+								>
+									{phoneSubtitle}
+								</Text>
+							)}
+						</Stack>
 					)}
 				</Row>
 				{actions}

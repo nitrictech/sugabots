@@ -540,7 +540,7 @@ export const ProjectChat = meta.story({
 	},
 });
 
-/** A project's chat before anyone has written in it opens on its name and the project it is in. */
+/** Before anyone writes in a project chat, its name and who can read it are visible. */
 export const ProjectChatEmpty = meta.story({
 	render: () => (
 		<StoryApp
@@ -550,7 +550,9 @@ export const ProjectChatEmpty = meta.story({
 	play: async ({ canvas }) => {
 		const log = await canvas.findByRole("log", { name: "Chat messages" });
 		await expect(await canvas.findByRole("heading", { name: "Planning", level: 1 })).toBeVisible();
-		await expect(within(log).getByText(`In ${revenue.name}`)).toBeVisible();
+		await expect(
+			within(log).getByText(`Current and future members of ${revenue.name} can read this chat.`),
+		).toBeVisible();
 	},
 });
 

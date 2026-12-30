@@ -6,6 +6,7 @@ import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { BotAvatar } from "@/shell/Bot.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { outcomeOf, RunStatus } from "./AutomationRun.tsx";
 
@@ -87,13 +88,15 @@ function AutomationFeedIntro({ lead }: { lead: Bot | undefined }) {
 	);
 }
 
-/** Name the project everyone in this chat belongs to. */
+/** Make the audience clear to someone opening a link into the project. */
 function ProjectChatIntro({ project }: { project: Project }) {
 	return (
 		<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
 			<Text as="div" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
 				<ProjectInitial project={project} />
-				In {project.name}
+				<Text className="min-w-0 wrap-anywhere">
+					Current and future members of {project.name} can read this chat.
+				</Text>
 			</Text>
 			{project.leadBotId === null && project.botCount !== 0 && (
 				<Text as="p" tone="muted" size="sm">
@@ -122,7 +125,10 @@ function BotChatIntro({ bot, title }: { bot: Bot; title: string | undefined }) {
 			<div className="flex flex-col gap-2 px-5 pt-2 pb-3.5">
 				<Text as="div" size="sm" tone="muted" className="flex max-w-xl items-center gap-2">
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={20} />
-					With {bot.name}
+					<SpacedText
+						className="min-w-0 wrap-anywhere"
+						parts={[`With ${bot.name}`, "Only you can open this chat."]}
+					/>
 				</Text>
 			</div>
 		);

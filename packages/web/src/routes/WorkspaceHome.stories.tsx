@@ -23,12 +23,13 @@ export const NewChat = meta.story({
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}`} />,
 	play: async ({ canvas, userEvent }) => {
-		const picker = await canvas.findByRole("combobox", { name: /^Bot: / });
-		await expect(picker.closest("h2")).toHaveTextContent("What can Chief help you with?");
+		const picker = await canvas.findByRole("combobox", { name: "Bot: Chief" });
+		await expect(picker).toBeVisible();
+		await expect(canvas.getByText("Only you can open this chat.")).toBeVisible();
 		await userEvent.click(picker);
 		await userEvent.type(await screen.findByRole("combobox", { name: "Search bots" }), "call");
 		await expect(screen.queryByRole("option", { name: /^Chief/ })).not.toBeInTheDocument();
-		await userEvent.click(screen.getByRole("option", { name: /^On-call/ }));
+		await userEvent.keyboard("{Enter}");
 		await expect(picker).toHaveTextContent("On-call");
 		await expect(canvas.getByRole("textbox", { name: "Message On-call" })).toBeVisible();
 	},
@@ -44,5 +45,35 @@ export const NoBots = meta.story({
 		await expect(await canvas.findByText("No bots yet")).toBeVisible();
 		const page = canvas.getByRole("main");
 		await expect(within(page).getByRole("button", { name: "New bot" })).toBeVisible();
+	},
+});
+
+/** A workspace without an enabled model has one setup action beside the draft. */
+export const NoModelsOnPhone = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(...appHandlers({ models: [] }));
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}`} />,
+	play: async ({ canvas }) => {
+		const action = await canvas.findByRole("link", { name: "Turn on a model" });
+		await expect(action).toBeVisible();
+		await expect(action.getBoundingClientRect().bottom).toBeLessThan(
+			canvas.getByRole("navigation", { name: "Tabs" }).getBoundingClientRect().top,
+		);
+	},
+});
+
+/** A tap must reach Models even when leaving the draft brings the phone tabs back. */
+export const OpenModelsWhileTyping = NoModelsOnPhone.extend({
+	play: async ({ canvas, userEvent }) => {
+		const action = await canvas.findByRole("link", { name: "Turn on a model" });
+		await userEvent.click(canvas.getByRole("textbox"));
+		const { left, top, width, height } = action.getBoundingClientRect();
+		const coords = { clientX: left + width / 2, clientY: top + height / 2 };
+		await userEvent.pointer({ keys: "[MouseLeft>]", target: action, coords });
+		const released = document.elementFromPoint(coords.clientX, coords.clientY);
+		await userEvent.pointer({ keys: "[/MouseLeft]", target: released ?? document.body, coords });
+		await expect(await canvas.findByRole("heading", { name: "Models" })).toBeVisible();
 	},
 });

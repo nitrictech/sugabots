@@ -2,14 +2,15 @@ import { CircleAlert } from "@nitric/suga-icons";
 import type { Bot } from "@sugabots/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Fragment, type MouseEvent, type ReactNode, useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { refreshBots, useModels } from "@/lib/bots.ts";
 import { botSettingsLink, settingsSectionLink } from "@/lib/links.ts";
 import { listNames } from "@/lib/name-list.ts";
 import type { ModelProblem } from "@/lib/owner-pages.ts";
 import { useWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
 import { Alert, AlertDescription } from "@/ui/primitives/alert.tsx";
-import { Stack } from "@/ui/primitives/layout.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Row, Stack } from "@/ui/primitives/layout.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /** A bot the message must go to that can't answer in this chat, and why. */
@@ -41,6 +42,23 @@ export function BotsWithoutModelNotice({
 	useEffect(() => {
 		if (dataUpdatedAt > 0) refreshBots(queries, workspaceId);
 	}, [queries, workspaceId, dataUpdatedAt]);
+	if (manageProviders && models?.length === 0) {
+		return (
+			<Alert role="note">
+				<Row wrap gap={2} justify="between">
+					<Text size="sm" className="min-w-0 flex-1 wrap-anywhere">
+						{botNames(bots)} can’t reply without a model.
+					</Text>
+					<Link
+						{...settingsSectionLink("providers")}
+						className={buttonVariants({ size: "sm", className: "max-md:min-h-11" })}
+					>
+						Turn on a model
+					</Link>
+				</Row>
+			</Alert>
+		);
+	}
 	return (
 		// The composer announces what holds a message back, so this isn't an alert of its own.
 		<Alert variant="destructive" role="note">
@@ -81,7 +99,10 @@ function TurningOnAModel({
 				{describeProblem(bots)}{" "}
 				{manageProviders ? (
 					<>
-						<ProvidersLink>Enable a model for projects and automations</ProvidersLink>.
+						<Link {...settingsSectionLink("providers")}>
+							Enable a model for projects and automations
+						</Link>
+						.
 					</>
 				) : (
 					"Ask a workspace Admin to enable a model for projects and automations."
@@ -89,12 +110,7 @@ function TurningOnAModel({
 			</>
 		);
 	}
-	if (!manageProviders) return `Ask a workspace Admin to turn on a model for ${botNames(bots)}.`;
-	return (
-		<>
-			<ProvidersLink>Turn on a model</ProvidersLink> so {botNames(bots)} can reply.
-		</>
-	);
+	return `Ask a workspace Admin to turn on a model for ${botNames(bots)}.`;
 }
 
 /** Who chooses each bot's model: the member where they may, otherwise whoever manages that bot. */
@@ -121,9 +137,9 @@ function ChooseModels({ bots }: { bots: readonly BotWithoutModel[] }) {
 		return (
 			<div>
 				{describeProblem(bots)}{" "}
-				<BotSettingsLink bot={only.bot}>
+				<Link {...botSettingsLink(only.bot)}>
 					{only.problem === "notChosen" ? "Choose a model" : "Choose another model"}
-				</BotSettingsLink>
+				</Link>
 				.
 			</div>
 		);
@@ -134,9 +150,9 @@ function ChooseModels({ bots }: { bots: readonly BotWithoutModel[] }) {
 			{bots.map(({ bot }, index) => (
 				<Fragment key={bot.id}>
 					{index > 0 && (index === bots.length - 1 ? " and " : ", ")}
-					<BotSettingsLink bot={bot} label={`Choose a model for ${bot.name}`}>
+					<Link {...botSettingsLink(bot)} aria-label={`Choose a model for ${bot.name}`}>
 						{bot.name}
-					</BotSettingsLink>
+					</Link>
 				</Fragment>
 			))}
 			.
@@ -176,34 +192,4 @@ function botNames(bots: readonly BotWithoutModel[]): string {
 		bots.map(({ bot }) => bot.name),
 		{ maxNamed: Number.POSITIVE_INFINITY },
 	);
-}
-
-function ProvidersLink({ children }: { children: ReactNode }) {
-	return (
-		<Link {...settingsSectionLink("providers")} onMouseDown={keepDraftFocus}>
-			{children}
-		</Link>
-	);
-}
-
-function BotSettingsLink({
-	bot,
-	label,
-	children,
-}: {
-	bot: Bot;
-	/** Names the link where its text alone doesn't say what it does. */
-	label?: string;
-	children: ReactNode;
-}) {
-	return (
-		<Link {...botSettingsLink(bot)} aria-label={label} onMouseDown={keepDraftFocus}>
-			{children}
-		</Link>
-	);
-}
-
-/** Blurring the draft on press brings a phone's tabs back and moves the link before the tap lands. */
-function keepDraftFocus(event: MouseEvent) {
-	event.preventDefault();
 }

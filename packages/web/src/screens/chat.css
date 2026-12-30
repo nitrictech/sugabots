@@ -5,6 +5,8 @@
 	container-type: size;
 }
 
+/* Keep just the face and name when a phone still has room for those two lines. */
+@custom-variant short-greeting (@container (height < 9rem));
 /* A tall composer and a four-line reply hint need 13rem above a phone keyboard. */
 @custom-variant compact-chat (@container (height < 13rem));
 /* Leave room for a notice or suggestions above the keyboard, clear of the chat's own header. */
