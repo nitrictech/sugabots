@@ -179,7 +179,6 @@
 	},
 	"packages/web/src/shell/SearchDialog.tsx": {
 		"DialogContent": 5,
-		"SpacedText": 2,
 		"import Autocomplete from @base-ui/react/autocomplete": 1
 	},
 	"packages/web/src/shell/You.tsx": {
