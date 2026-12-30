@@ -63,3 +63,17 @@ export const NoModelsOnPhone = meta.story({
 		);
 	},
 });
+
+/** A tap must reach Models even when leaving the draft brings the phone tabs back. */
+export const OpenModelsWhileTyping = NoModelsOnPhone.extend({
+	play: async ({ canvas, userEvent }) => {
+		const action = await canvas.findByRole("link", { name: "Turn on a model" });
+		await userEvent.click(canvas.getByRole("textbox"));
+		const { left, top, width, height } = action.getBoundingClientRect();
+		const coords = { clientX: left + width / 2, clientY: top + height / 2 };
+		await userEvent.pointer({ keys: "[MouseLeft>]", target: action, coords });
+		const released = document.elementFromPoint(coords.clientX, coords.clientY);
+		await userEvent.pointer({ keys: "[/MouseLeft]", target: released ?? document.body, coords });
+		await expect(await canvas.findByRole("heading", { name: "Models" })).toBeVisible();
+	},
+});
