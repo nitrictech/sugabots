@@ -29,7 +29,7 @@ function ShellSidebarToggle() {
 	const open = overPage ? openMobile : openBeside;
 	const triggerProps = {
 		"aria-expanded": open,
-		size: "icon-xs",
+		size: overPage ? "icon-lg" : "icon-xs",
 		className: "-ml-0.5 mr-0.5 [&_svg]:size-4!",
 	} as const;
 	// SidebarTrigger would also save a tablet's temporary choice as the desktop preference.

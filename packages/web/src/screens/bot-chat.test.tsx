@@ -485,13 +485,14 @@ describe("a bot's chat", () => {
 		serveLinearWith({ model: null });
 		serveModels([]);
 		mount(chatPage);
-		await screen.findByRole("note");
+		const page = within(await screen.findByRole("main"));
+		await page.findByRole("note");
 
 		serveLinearWith({ model: "new-model" });
 		serveModels([{ modelId: "new-model" }]);
 		await vi.advanceTimersByTimeAsync(30_000);
 
-		await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
+		await waitFor(() => expect(page.queryByRole("note")).toBeNull());
 	});
 
 	it("checks the models again when its workspace's events start over, announcing nothing without a draft", async () => {
@@ -500,12 +501,13 @@ describe("a bot's chat", () => {
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
 		mount(chatPage);
-		await screen.findByRole("note");
+		const page = within(await screen.findByRole("main"));
+		await page.findByRole("note");
 
 		serveModels([{ modelId: "new-model" }]);
 		updates.emit(streamEvent("reset"));
 
-		await waitFor(() => expect(screen.queryByRole("note")).toBeNull());
+		await waitFor(() => expect(page.queryByRole("note")).toBeNull());
 		expect(screen.queryByText("You can send your message now.")).toBeNull();
 	});
 

@@ -1,7 +1,14 @@
 import { expect, screen, within } from "storybook/test";
 import preview from "#storybook/preview";
-import { storyBots } from "@/shell/story-fixtures.test-support.ts";
-import { appHandlers, StoryApp, storyWorkspace } from "@/story-app.test-support.tsx";
+import { chief, growthDesk, oncall, storyBots } from "@/shell/story-fixtures.test-support.ts";
+import {
+	appHandlers,
+	StoryApp,
+	storyChatFor,
+	storyMember,
+	storySecondChatFor,
+	storyWorkspace,
+} from "@/story-app.test-support.tsx";
 
 const meta = preview.meta({
 	title: "Views/WorkspaceHome",
@@ -49,6 +56,40 @@ export const NoBots = meta.story({
 			"href",
 			`/${storyWorkspace.slug}/projects`,
 		);
+	},
+});
+
+/** Home resumes only chats that still appear in a history this member can read. */
+export const RecentChats = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			...appHandlers({
+				bots: storyBots.map((bot) =>
+					bot.id === oncall.id
+						? {
+								...bot,
+								permissions: {
+									...bot.permissions,
+									resources: { ...bot.permissions.resources, readHistory: false },
+								},
+							}
+						: bot,
+				),
+			}),
+		);
+		const key = `sugabots-recent-chats:${storyMember.id}:${storyWorkspace.id}`;
+		const recent = [storyChatFor(oncall), storySecondChatFor(chief), storyChatFor(growthDesk)];
+		localStorage.setItem(
+			key,
+			JSON.stringify(recent.map(({ id, projectId }) => ({ chatId: id, projectId }))),
+		);
+		return () => localStorage.removeItem(key);
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}`} />,
+	play: async ({ canvas }) => {
+		const recent = within(await canvas.findByRole("list", { name: "Recent chats" }));
+		await expect(recent.getAllByRole("link")).toHaveLength(1);
+		await expect(recent.getByRole("link")).toHaveTextContent(storyChatFor(growthDesk).title);
 	},
 });
 

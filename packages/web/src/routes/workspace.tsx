@@ -37,6 +37,7 @@ export const indexRoute = createRoute({
  * address or the switcher, or here when there is no other.
  */
 function LandingRoute() {
+	const wide = useMediaQuery(SIDE_BY_SIDE);
 	const { workspace: chosen, isPending, failure, refetch } = useWorkspace();
 	const workspaces = useWorkspaces();
 	const standing = useWorkspaceStanding();
@@ -53,7 +54,14 @@ function LandingRoute() {
 	const setUp = workspaces.data?.find((one) => one.setUpAt !== null);
 	const landing =
 		setUp && opensIntoWorkspaceSetup(chosen, standing.data?.permissions) ? setUp : chosen;
-	return <Navigate to="/$workspace" params={{ workspace: landing.slug }} replace />;
+	// On a phone, Home holds search and the shortcuts that stay beside a new chat on desktop.
+	return (
+		<Navigate
+			to={wide ? "/$workspace" : "/$workspace/home"}
+			params={{ workspace: landing.slug }}
+			replace
+		/>
+	);
 }
 
 /** The frame, for the workspace the address names. */

@@ -395,6 +395,7 @@ export function ChatComposer({
 
 	return (
 		<form
+			data-chat-composer
 			ref={form}
 			onMouseDown={(event) => {
 				// Blurring the draft brings back the phone tabs and moves the target before the tap lands.

@@ -142,6 +142,7 @@ export function WorkspaceShortcut({
 	shortcuts,
 	pin,
 	attention,
+	modelNoticeShown,
 	notificationSettings,
 	phone,
 	canHover,
@@ -152,6 +153,7 @@ export function WorkspaceShortcut({
 	shortcuts: SidebarShortcuts;
 	pin?: PinPosition;
 	attention: AttentionMark;
+	modelNoticeShown: boolean;
 	notificationSettings?: NotificationSettings;
 	phone?: boolean;
 	canHover: boolean;
@@ -162,7 +164,8 @@ export function WorkspaceShortcut({
 		if (selected) row.current?.scrollIntoView({ block: "nearest" });
 	}, [selected]);
 	const failed = attention.failedAutomations > 0;
-	const problem = problemsLabel(useOwnerProblems(owner, failed));
+	const problems = useOwnerProblems(owner, failed);
+	const problem = modelNoticeShown ? problems.automations : problemsLabel(problems);
 	const visibility = visibilityLabel(owner);
 	const name = ownerName(owner);
 	const label = visibility ? `${name} (${visibility})` : name;
@@ -185,6 +188,7 @@ export function WorkspaceShortcut({
 					render={
 						<Link
 							{...ownerLinkOptions(owner, to)}
+							data-sidebar-shortcut=""
 							ref={pin?.dragRef}
 							aria-current={selected ? "page" : undefined}
 							onPointerEnter={() => face.current?.hop()}
