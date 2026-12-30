@@ -79,13 +79,7 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 	return (
 		<MobilePage owner title={ownerName(owner)}>
 			<div className="flex min-h-0 flex-1 flex-col">
-				<OwnerSidebar
-					owner={owner}
-					phone
-					page={undefined}
-					selectedChatId={undefined}
-					newChatOpen={false}
-				/>
+				<OwnerSidebar owner={owner} phone page={undefined} selectedChatId={undefined} />
 			</div>
 		</MobilePage>
 	);

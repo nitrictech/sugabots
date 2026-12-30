@@ -7,6 +7,7 @@ import { useAppBadge } from "@/lib/app-badge.ts";
 import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { useWorkspaceEvents } from "@/lib/chat-events.ts";
 import { useAttentionCounts } from "@/lib/chats.ts";
+import { focusComposer } from "@/lib/focus-composer.ts";
 import { matchesMedia, SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { useNotificationsInThisBrowser } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
@@ -22,9 +23,10 @@ import { MobileTabBar } from "@/shell/MobileTabBar.tsx";
 import { NotificationsPrompt } from "@/shell/NotificationsPrompt.tsx";
 import { PageTitle, WorkspaceTitle } from "@/shell/PageTitle.tsx";
 import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
-import { Sidebar, SkipNavigation, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
+import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
 import { useSidebarOverPage } from "@/shell/sidebar-over-page.ts";
 import { You } from "@/shell/You.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { keepFocusedFieldInView } from "@/ui/primitives/phone-fields.ts";
 import {
 	ResizableHandle,
@@ -176,6 +178,11 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 		sidebar,
 		page,
 	});
+	function focusPage() {
+		if (openMobile) setOpenMobile(false);
+		const main = page.current;
+		if (main && !focusComposer(main)) main.focus();
+	}
 	// Folded from the start when it will be, as shadcn's `isMobile` is false until after the first paint
 	// and the page beside it shouldn't lay itself out narrower meanwhile.
 	const [startsShown] = useState(
@@ -235,7 +242,7 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 						}
 					>
 						<Surface variant={overPage ? "floating" : "background"} className="h-full">
-							<Sidebar />
+							<Sidebar onFocusPage={focusPage} />
 						</Surface>
 					</div>
 				)}
@@ -251,7 +258,9 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 
 	return (
 		<>
-			<SkipNavigation page={page} />
+			<Button className="absolute top-2 left-2 z-50 not-focus:sr-only" onClick={focusPage}>
+				Skip navigation
+			</Button>
 			{panels}
 		</>
 	);

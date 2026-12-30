@@ -1,4 +1,14 @@
-import { ArrowUp, AtSign, Paperclip, Plus, Plus20, Square12, Trash } from "@nitric/suga-icons";
+import {
+	ArrowUp,
+	AtSign,
+	Lock,
+	Paperclip,
+	Plus,
+	Plus20,
+	Square12,
+	Trash,
+	Users,
+} from "@nitric/suga-icons";
 import {
 	type BotParticipant,
 	canStartMention,
@@ -29,6 +39,7 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
+import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -36,6 +47,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
+import { Row } from "@/ui/primitives/layout.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
@@ -191,6 +203,7 @@ function InterruptButton({ pending, replies, onInterrupt }: Interrupt) {
  * those the draft names, which stay as long as the draft names them.
  */
 export function ChatComposer({
+	owner,
 	label,
 	placeholder,
 	model,
@@ -213,6 +226,8 @@ export function ChatComposer({
 	loading,
 	interrupt,
 }: {
+	/** Determines who can read the chat, independently of mentions and replies. */
+	owner: ResourceOwner;
 	/** Names the box for assistive technology, and is its placeholder unless `placeholder` says otherwise. */
 	label: string;
 	/** What the empty box says, when that is not its name. */
@@ -277,6 +292,9 @@ export function ChatComposer({
 	// Only this page leaves the draft on success. Accepting another file or edit now would lose it.
 	const starting = newChat && sending;
 	const id = useId();
+	const audienceId = `${id}-audience`;
+	const audience = "project" in owner ? `Shared with ${owner.project.name}` : "Private chat";
+	const AudienceIcon = "project" in owner ? Users : Lock;
 	const menuId = `${id}-suggestions`;
 	const heldId = `${id}-held`;
 	const editor = useRef<MentionEditorHandle>(null);
@@ -524,7 +542,7 @@ export function ChatComposer({
 						}}
 						aria-controls={menu ? menuId : undefined}
 						aria-activedescendant={menu ? `${menuId}-${selectedSuggestion}` : undefined}
-						aria-describedby={held ? heldId : undefined}
+						aria-describedby={held ? heldId : audienceId}
 					/>
 				</div>
 				<AttachButton
@@ -566,7 +584,13 @@ export function ChatComposer({
 					wasHeld && !loading && <span className="sr-only">You can send your message now.</span>
 				)}
 			</div>
-			<div className="flex items-start gap-3 px-1 pt-1.5 text-muted-foreground text-xs empty:hidden">
+			<div className="flex flex-wrap items-start gap-x-3 gap-y-1 px-1 pt-1.5 text-muted-foreground text-xs">
+				<Row id={audienceId} gap={1.5} className="min-w-0">
+					<AudienceIcon className="size-3 shrink-0" />
+					<span className="truncate" title={audience}>
+						{audience}
+					</span>
+				</Row>
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error ?? attachments.storageError}
 				</div>

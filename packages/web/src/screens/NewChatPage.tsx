@@ -1,4 +1,4 @@
-import { ArrowRight, Lock } from "@nitric/suga-icons";
+import { ArrowRight } from "@nitric/suga-icons";
 import {
 	type Bot,
 	type BotParticipant,
@@ -197,6 +197,7 @@ function NewChat({
 						</div>
 					</div>
 					<ChatComposer
+						owner={owner}
 						label={held ? "Message" : `Message ${name}`}
 						placeholder={
 							project
@@ -220,19 +221,14 @@ function NewChat({
 						status={
 							chats.isPending ? (
 								<Text role="status">Sending…</Text>
-							) : project ? (
-								<Row role="status" aria-live="polite" gap={1.5}>
-									{hint && repliers.length > 0 && (
-										<ParticipantFaces participants={repliers} shown={3} size={16} />
-									)}
-									{hint}
-								</Row>
 							) : (
-								!held && (
-									<Text as="div" tone="muted" className="flex min-h-6 items-center gap-1.5">
-										<Lock className="size-3 shrink-0" />
-										Only you can open this chat.
-									</Text>
+								project && (
+									<Row role="status" aria-live="polite" gap={1.5}>
+										{hint && repliers.length > 0 && (
+											<ParticipantFaces participants={repliers} shown={3} size={16} />
+										)}
+										{hint}
+									</Row>
 								)
 							)
 						}

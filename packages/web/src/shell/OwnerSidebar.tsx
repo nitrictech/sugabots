@@ -28,7 +28,7 @@ export function OwnerSidebar({
 	owner,
 	selectedChatId,
 	page,
-	newChatOpen,
+	onFocusDraft,
 	phone = false,
 }: {
 	owner: ResourceOwner;
@@ -36,8 +36,8 @@ export function OwnerSidebar({
 	selectedChatId: string | undefined;
 	/** The owner's own page open, if any. */
 	page: OwnerSidebarPage;
-	/** Whether its new chat page is open. */
-	newChatOpen: boolean;
+	/** When the draft is already open, return to it without navigating. */
+	onFocusDraft?: () => void;
 	/** Use larger targets when this is the whole page. */
 	phone?: boolean;
 }) {
@@ -48,18 +48,34 @@ export function OwnerSidebar({
 	const name = ownerName(owner);
 	const direct = "bot" in owner;
 	const size = phone ? "lg" : "default";
-	const newChat = !(direct && owner.bot.deleted) && (
-		<OwnerLink
-			owner={owner}
-			to={{ page: "newChat" }}
-			aria-current={newChatOpen ? "page" : undefined}
-			aria-label={phone ? `New chat ${direct ? "with" : "in"} ${name}` : undefined}
-			className={buttonVariants({ size, className: "w-full max-md:min-h-11" })}
-		>
+	const label = direct ? "New chat" : "New project chat";
+	const chatAction = (
+		<>
 			<SquarePen />
-			New chat
-		</OwnerLink>
+			{label}
+		</>
 	);
+	const newChat =
+		!(direct && owner.bot.deleted) &&
+		(onFocusDraft ? (
+			<SidebarMenuButton
+				isActive
+				aria-current="page"
+				className="justify-center"
+				onClick={onFocusDraft}
+			>
+				{chatAction}
+			</SidebarMenuButton>
+		) : (
+			<OwnerLink
+				owner={owner}
+				to={{ page: "newChat" }}
+				aria-label={phone ? `${label} ${direct ? "with" : "in"} ${name}` : undefined}
+				className={buttonVariants({ size, className: "w-full max-md:min-h-11" })}
+			>
+				{chatAction}
+			</OwnerLink>
+		));
 
 	return (
 		<Sidebar collapsible="none" className="h-full min-h-0 w-full min-w-0">

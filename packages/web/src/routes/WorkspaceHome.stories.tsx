@@ -32,7 +32,11 @@ export const NewChat = meta.story({
 	play: async ({ canvas, userEvent }) => {
 		const picker = await canvas.findByRole("combobox", { name: "Bot: Chief" });
 		await expect(picker).toBeVisible();
-		await expect(canvas.getByText("Only you can open this chat.")).toBeVisible();
+		await expect(canvas.getByRole("link", { name: "Home" })).toHaveAttribute(
+			"aria-current",
+			"page",
+		);
+		await expect(canvas.getByText("Private chat")).toBeVisible();
 		await userEvent.click(picker);
 		await userEvent.type(await screen.findByRole("combobox", { name: "Search bots" }), "call");
 		await expect(screen.queryByRole("option", { name: /^Chief/ })).not.toBeInTheDocument();

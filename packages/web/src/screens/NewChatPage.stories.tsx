@@ -116,6 +116,8 @@ export const FromFiles = meta.story({
 		await userEvent.click(await canvas.findByRole("link", { name: "New chat" }));
 		await expect(await page.findByRole("heading", { level: 1, name: "New chat" })).toBeVisible();
 		await expect(botPosition()).toMatchObject({ left, top });
+		await userEvent.click(canvas.getByRole("button", { name: "New chat" }));
+		await expect(page.getByRole("textbox")).toHaveFocus();
 	},
 });
 

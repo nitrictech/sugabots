@@ -325,6 +325,7 @@ export function FileChatPanel({
 						<EditSubmissionStatus submissions={submissions} />
 						<div className="mx-auto w-full max-w-3xl shrink-0 px-4 pb-3 md:px-5 md:pb-4">
 							<ChatComposer
+								owner={owner}
 								label={`Message ${bot.name} about this file`}
 								value={draft}
 								attachments={attachments}

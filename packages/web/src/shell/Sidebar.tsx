@@ -1,11 +1,9 @@
 import { Bell, House } from "@nitric/suga-icons";
 import type { ApprovalRequest } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
-import type { RefObject } from "react";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
 import { findBot, useBots } from "@/lib/bots.ts";
 import { useAttentionCounts, useWorkspaceApprovals } from "@/lib/chats.ts";
-import { focusComposer } from "@/lib/focus-composer.ts";
 import { approvalLink, approvalsLink } from "@/lib/links.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { OWNER_PAGE_NAMES } from "@/lib/owner-pages.ts";
@@ -21,7 +19,6 @@ import { OwnerSidebar } from "@/shell/OwnerSidebar.tsx";
 import { SearchRow } from "@/shell/SearchDialog.tsx";
 import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { DirectoriesMenu, WorkspaceItems } from "@/shell/WorkspaceItems.tsx";
-import { Button } from "@/ui/primitives/button.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import { Separator } from "@/ui/primitives/separator.tsx";
 import {
@@ -35,30 +32,11 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 	SidebarSeparator,
-	useSidebar,
 } from "@/ui/primitives/sidebar.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
-/** Move keyboard focus past the workspace shortcuts to the draft or the current page. */
-export function SkipNavigation({ page }: { page: RefObject<HTMLElement | null> }) {
-	const { openMobile, setOpenMobile } = useSidebar();
-
-	function skipNavigation() {
-		if (openMobile) setOpenMobile(false);
-		const main = page.current;
-		if (!main) return;
-		if (!focusComposer(main)) main.focus();
-	}
-
-	return (
-		<Button className="absolute top-2 left-2 z-50 not-focus:sr-only" onClick={skipNavigation}>
-			Skip navigation
-		</Button>
-	);
-}
-
 /** Workspace shortcuts stay put while a second column follows the current project, bot or approvals. */
-export function Sidebar() {
+export function Sidebar({ onFocusPage }: { onFocusPage: () => void }) {
 	const { waitingApprovals } = useAttentionCounts();
 	const { workspace } = useWorkspace();
 	const { data: workspaces } = useWorkspaces();
@@ -78,6 +56,11 @@ export function Sidebar() {
 		matchRoute({ to: "/$workspace/bots/$bot/new" }) ||
 			matchRoute({ to: "/$workspace/projects/$project/new" }),
 	);
+	// The index also shows a draft, but only an explicit /new carries over to another shortcut.
+	const showingDraft =
+		newChatOpen ||
+		matchRoute({ to: "/$workspace/bots/$bot" }) ||
+		matchRoute({ to: "/$workspace/projects/$project" });
 	return (
 		<SidebarFrame
 			collapsible="none"
@@ -86,32 +69,17 @@ export function Sidebar() {
 			className="w-full flex-row overflow-hidden"
 		>
 			<nav aria-label="Projects and bots" className="flex min-w-0 flex-1 flex-col">
-				{workspace && (
-					<Stack className="h-14 shrink-0">
-						<SidebarHeader className="flex-1 justify-center">
+				<SidebarHeader className="mt-1">
+					<SidebarMenu className="gap-1">
+						<SidebarMenuItem>
 							<SidebarMenuButton
 								isActive={home}
-								tooltip={{ children: `${workspace.name} home`, hidden: false }}
-								render={
-									<Link
-										from="/$workspace"
-										to="."
-										activeOptions={{ exact: true }}
-										aria-label={`${workspace.name} home`}
-									/>
-								}
+								render={<Link from="/$workspace" to="." activeOptions={{ exact: true }} />}
 							>
 								<House />
-								<Text weight="semibold" className="min-w-0 truncate">
-									{workspace.name}
-								</Text>
+								Home
 							</SidebarMenuButton>
-						</SidebarHeader>
-						<SidebarSeparator className="mx-0" />
-					</Stack>
-				)}
-				<SidebarHeader>
-					<SidebarMenu className="gap-1">
+						</SidebarMenuItem>
 						<SidebarMenuItem>
 							<SearchRow />
 						</SidebarMenuItem>
@@ -164,7 +132,7 @@ export function Sidebar() {
 								owner={owner}
 								selectedChatId={chat}
 								page={ownerPage}
-								newChatOpen={newChatOpen}
+								onFocusDraft={showingDraft ? onFocusPage : undefined}
 							/>
 						) : (
 							<WaitingApprovals />

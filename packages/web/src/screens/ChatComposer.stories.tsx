@@ -64,6 +64,7 @@ const meta = preview.meta({
 	component: ChatComposer,
 	tags: ["ai-generated"],
 	args: {
+		owner: { bot: growthDesk },
 		label: "Message Growth Desk",
 		value: "",
 		onValueChange: fn(),

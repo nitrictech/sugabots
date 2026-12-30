@@ -469,6 +469,10 @@ export const ProjectOpensNewChat = meta.story({
 		await userEvent.click(draft);
 		await userEvent.paste(`@${leadResearcher.handle} check the forecast`);
 		await waitFor(() => expect(hint).toHaveTextContent("Lead Researcher will reply here."));
+		await expect(draft).toHaveAccessibleDescription("Shared with Revenue");
+		await userEvent.click(canvas.getByRole("button", { name: "New project chat" }));
+		await expect(draft).toHaveFocus();
+		await expect(draft).toHaveTextContent("check the forecast");
 		await userEvent.clear(draft);
 		await waitFor(() => expect(hint).toHaveTextContent("Growth Desk will reply here."));
 		const list = await canvas.findByRole("region", { name: "Chats" });

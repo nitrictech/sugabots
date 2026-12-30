@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
-import { apiAnswers, linear, mount, workspace } from "@/api.test-support.tsx";
+import { apiAnswers, linear, mount } from "@/api.test-support.tsx";
 import { SIDE_BY_SIDE } from "@/lib/media.ts";
 import { SIDEBAR_COOKIE, SIDEBAR_OVER_PAGE } from "@/lib/sidebar-open.tsx";
 
@@ -70,7 +70,7 @@ it("uncovers Home when chosen from Approvals or when Home is already open", asyn
 	await waitFor(() => expect(isOpen()).toBe(false));
 	for (let visit = 0; visit < 2; visit++) {
 		fireEvent.click(toggleIn(page));
-		fireEvent.click(sidebar.getByRole("link", { name: `${workspace.name} home` }));
+		fireEvent.click(sidebar.getByRole("link", { name: "Home" }));
 		await within(page).findByRole("combobox", { name: /^Bot: / });
 		await waitFor(() => expect(isOpen()).toBe(false));
 	}

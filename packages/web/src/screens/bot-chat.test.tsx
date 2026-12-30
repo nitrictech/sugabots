@@ -460,7 +460,7 @@ describe("a bot's chat", () => {
 		await waitFor(() => expect(start).toHaveProperty("disabled", false));
 		const announced = screen.getByText("You can send your message now.");
 		expect(announced.closest("[aria-live=polite]")).not.toBeNull();
-		screen.getByRole("textbox", { description: "" });
+		screen.getByRole("textbox", { description: "Private chat" });
 		expect(composer.textContent).toBe("What changed this morning?");
 	});
 
