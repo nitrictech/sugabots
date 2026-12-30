@@ -237,7 +237,7 @@ export function AutomationPanel({
 
 	const settings = (
 		<>
-			<div className="tab-bar-clearance flex min-h-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered">
+			<div className="max-md:mb-(--tab-bar-space) flex min-h-0 flex-1 flex-col overflow-y-auto md:scroll-gutter-centered">
 				<div
 					className={cn(
 						"flex flex-col gap-3 px-4 pt-1 pb-6",

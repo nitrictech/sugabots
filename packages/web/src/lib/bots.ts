@@ -79,7 +79,12 @@ export function useOpenBot(bot: Bot | undefined) {
 				? ({ signal }) => openPersonalProject(queries, bot, signal)
 				: skipToken,
 	});
-	return { pending: bot?.permissions.talk && !bot.defaultProjectId, error: opening.error };
+	return {
+		pending: bot?.permissions.talk && !bot.defaultProjectId,
+		error: opening.error,
+		retrying: opening.isRefetching,
+		retry: () => void opening.refetch(),
+	};
 }
 
 export function isOwnAssistant(bot: Bot): boolean {

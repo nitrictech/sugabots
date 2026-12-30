@@ -20,9 +20,10 @@ import {
 	useOptimisticChatItems,
 } from "@/lib/chats.ts";
 import { useComposerAttachments } from "@/lib/composer-attachments.ts";
-import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
+import { failureMessage } from "@/lib/failure.ts";
 import { useFiles } from "@/lib/files.ts";
 import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
+import { useOpenSettings } from "@/lib/open-settings.ts";
 import { usePaneWidth } from "@/lib/pane-width.ts";
 import { useRememberOpenedChat } from "@/lib/recent-chats.ts";
 import { resourcePermissions, resourceProjectId } from "@/lib/resource-owner.tsx";
@@ -142,10 +143,11 @@ export function ChatPane({
 		logReady: details !== undefined && !coveredByStage,
 	});
 	const oldestWriting = shownMessages.find(({ status }) => status === "writing");
+	const coveredBySettings = useOpenSettings() !== undefined;
 	useMarkReadWhileSeen(
 		chatId,
 		items.at(-1),
-		position.latestInView,
+		position.latestInView && !coveredBySettings,
 		oldestWriting?.id,
 		details?.automationRun?.state,
 	);
@@ -203,7 +205,18 @@ export function ChatPane({
 			<div className="flex min-w-0 flex-1 flex-col">
 				<PageTitle title={failure ?? (projectChat.name || "Chat")} />
 				{header}
-				{failure && <EmptyState title={failure}>{API_DID_NOT_ANSWER}</EmptyState>}
+				{failure && (
+					<EmptyState
+						title={failure}
+						actions={
+							<Button variant="secondary" size="lg" onClick={() => void opened.refetch()}>
+								Try again
+							</Button>
+						}
+					>
+						{failureMessage(opened.error)}
+					</EmptyState>
+				)}
 			</div>
 		);
 	}

@@ -227,7 +227,8 @@ it("creates a project automation for a named bot and can switch it back to the p
 	);
 	mount(`/suga/projects/${project.slug}/automations/new`);
 	await fillNewAutomation(named.name, named.instructions);
-	fireEvent.click(await screen.findByRole("combobox", { name: /^Bot: Use project default/ }));
+	const projectDefault = `Use project default (${researcher.name})`;
+	fireEvent.click(await screen.findByRole("combobox", { name: `Bot: ${projectDefault}` }));
 	await pickOption(linear.name);
 	fireEvent.click(screen.getByRole("button", { name: "Create automation" }));
 	await showPanel(named.name);
@@ -236,7 +237,7 @@ it("creates a project automation for a named bot and can switch it back to the p
 		payload: expect.objectContaining({ targetBotId: linear.id }),
 	});
 	fireEvent.click(await screen.findByRole("combobox", { name: `Bot: ${linear.name}` }));
-	await pickOption(`Use project default (${researcher.name})`);
+	await pickOption(projectDefault);
 	await waitFor(() =>
 		expect(client.api.automations.update).toHaveBeenCalledWith({
 			params: { projectId: project.id, automationId: named.id },

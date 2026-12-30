@@ -1,10 +1,10 @@
 import { useRender } from "@base-ui/react/use-render";
 import { Bell, House } from "@nitric/suga-icons";
-import { Link, useMatchRoute } from "@tanstack/react-router";
+import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { type ReactNode, useEffect, useState } from "react";
 import { useAttentionCounts } from "@/lib/chats.ts";
-import { approvalsLink } from "@/lib/links.ts";
+import { approvalsLink, settingsLink } from "@/lib/links.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { useSession } from "@/lib/session.ts";
 import { MemberAvatar } from "@/screens/member-avatar.tsx";
@@ -23,6 +23,7 @@ type MobileTab = (typeof TABS)[number];
 export function MobileTabBar() {
 	const tab = useMobileTab();
 	const typing = useTyping();
+	const { bot, project } = useParams({ strict: false });
 	const { waitingApprovals } = useAttentionCounts();
 	const { user: signedIn } = useSession();
 	if (typing) return null;
@@ -55,7 +56,10 @@ export function MobileTabBar() {
 					count={<ApprovalsBadge waiting={waitingApprovals} />}
 				/>
 				<TabLink
-					render={<Link from="/$workspace" to="./you" />}
+					// Keep the chat or file mounted under settings, including the reading position inside a page.
+					render={
+						bot || project ? <Link {...settingsLink()} /> : <Link from="/$workspace" to="./you" />
+					}
 					current={tab === "you"}
 					icon={
 						signedIn ? (

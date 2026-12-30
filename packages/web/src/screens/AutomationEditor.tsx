@@ -12,6 +12,7 @@ import { type ComponentProps, useId, useState } from "react";
 import { useAutomationActions } from "@/lib/automations.ts";
 import { characterCount } from "@/lib/character-count.ts";
 import { failureMessage } from "@/lib/failure.ts";
+import { SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { useProjectBots } from "@/lib/projects.ts";
 import {
 	automationBotProblem,
@@ -310,6 +311,7 @@ export function InstructionsField({
 >) {
 	const id = useId();
 	const descriptionId = useId();
+	const wide = useMediaQuery(SIDE_BY_SIDE);
 	return (
 		<Field>
 			{headingLevel && (
@@ -326,7 +328,7 @@ export function InstructionsField({
 				value={value}
 				maxLength={MAX_AUTOMATION_INSTRUCTIONS_CHARACTERS}
 				placeholder="What it should do each time it runs."
-				rows={8}
+				rows={wide ? 8 : 5}
 				className="field-sizing-fixed"
 				{...field}
 			/>

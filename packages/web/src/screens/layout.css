@@ -40,9 +40,6 @@
 @utility h-above-tab-bar {
 	height: calc(100% - var(--tab-bar-space, 0px));
 }
-@utility min-h-above-tab-bar {
-	min-height: calc(100% - var(--tab-bar-space, 0px));
-}
 @utility pb-tab-bar {
 	padding-bottom: var(--tab-bar-space, 0px);
 }

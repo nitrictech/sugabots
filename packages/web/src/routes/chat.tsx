@@ -1,6 +1,7 @@
 import { MessageSquareOff20 } from "@nitric/suga-icons";
 import type { CurrentUser } from "@sugabots/contracts";
 import { isApiFailure } from "@sugabots/sdk";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { CHAT_NOT_FOUND_REASON, type ChatLocation } from "@/lib/chats.ts";
 import { API_DID_NOT_ANSWER } from "@/lib/failure.ts";
@@ -9,6 +10,7 @@ import { useSession } from "@/lib/session.ts";
 import type { StagedChange } from "@/screens/staged.ts";
 import { EmptyPage } from "@/shell/Page.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
+import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { type ChatSearch, focusOf, stagedOf, stagedSearchOf } from "./search.ts";
 
@@ -106,11 +108,24 @@ export function ChatScreen<Place>({
 export function ChatNotFound({ error }: { error: unknown }) {
 	const notFound = !error || (isApiFailure(error) && error._tag === "NotFound");
 	return (
-		// Lifted a little above the middle, as a project's empty pages are.
-		<div className="flex min-h-0 flex-1 text-balance pb-20">
+		<div className="max-md:mb-(--tab-bar-space) flex min-h-0 flex-1 flex-col overflow-y-auto">
 			<EmptyPage
+				page="directory"
 				title={notFound ? "Chat not found" : "Couldn't load this chat"}
 				icon={<MessageSquareOff20 />}
+				actions={
+					<Link
+						from="/$workspace"
+						to="./home"
+						className={buttonVariants({
+							variant: "secondary",
+							size: "lg",
+							className: "max-md:min-h-11",
+						})}
+					>
+						Go to Home
+					</Link>
+				}
 			>
 				{notFound ? CHAT_NOT_FOUND_REASON : API_DID_NOT_ANSWER}
 			</EmptyPage>

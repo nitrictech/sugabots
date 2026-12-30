@@ -7,9 +7,9 @@ import { buttonVariants } from "@/ui/primitives/button.tsx";
 
 /** Why the viewer may find no bot or project at an address that names one. */
 const NOT_FOUND_REASONS = {
-	bot: "This bot may have moved, been removed, or be unavailable to you. If someone sent you this link, ask them to check it or add you to the bot.",
+	bot: "This bot may have moved, or you may not have access. Ask whoever shared the link to check it or add you to the bot.",
 	project:
-		"This project may have moved, been removed, or be unavailable to you. If someone sent you this link, ask them to check it or add you to the project.",
+		"This project may have moved, or you may not have access. Ask whoever shared the link to check it or add you to the project.",
 } as const;
 
 /**
@@ -20,23 +20,28 @@ const NOT_FOUND_REASONS = {
 export function OwnerNotFound({ kind, error }: { kind: "bot" | "project"; error: unknown }) {
 	return (
 		<Panes>
-			<EmptyPage
-				title={
-					error ? `Couldn't load this ${kind}` : `${kind === "bot" ? "Bot" : "Project"} not found`
-				}
-				actions={
-					!error && (
+			<div className="max-md:mb-(--tab-bar-space) flex min-h-0 flex-1 flex-col overflow-y-auto">
+				<EmptyPage
+					page="directory"
+					title={
+						error ? `Couldn't load this ${kind}` : `${kind === "bot" ? "Bot" : "Project"} not found`
+					}
+					actions={
 						<Link
 							{...(kind === "bot" ? botsLink() : projectsLink())}
-							className={buttonVariants({ variant: "secondary", size: "sm" })}
+							className={buttonVariants({
+								variant: "secondary",
+								size: "lg",
+								className: "max-md:min-h-11",
+							})}
 						>
 							{kind === "bot" ? "Browse bots" : "Browse projects"}
 						</Link>
-					)
-				}
-			>
-				{error ? API_DID_NOT_ANSWER : NOT_FOUND_REASONS[kind]}
-			</EmptyPage>
+					}
+				>
+					{error ? API_DID_NOT_ANSWER : NOT_FOUND_REASONS[kind]}
+				</EmptyPage>
+			</div>
 		</Panes>
 	);
 }

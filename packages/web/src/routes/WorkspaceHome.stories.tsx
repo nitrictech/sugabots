@@ -35,16 +35,20 @@ export const NewChat = meta.story({
 	},
 });
 
-/** A member who can talk to no bot is offered a new one. */
+/** A member without a bot can start one or browse projects. */
 export const NoBots = meta.story({
 	beforeEach({ msw }) {
 		msw.use(...appHandlers({ bots: [] }));
 	},
 	render: () => <StoryApp path={`/${storyWorkspace.slug}`} />,
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByText("No bots yet")).toBeVisible();
-		const page = canvas.getByRole("main");
-		await expect(within(page).getByRole("button", { name: "New bot" })).toBeVisible();
+		const page = within(await canvas.findByRole("main"));
+		await expect(await page.findByRole("heading", { name: "No bots yet" })).toBeVisible();
+		await expect(page.getByRole("button", { name: "New bot" })).toBeVisible();
+		await expect(page.getByRole("link", { name: "Browse projects" })).toHaveAttribute(
+			"href",
+			`/${storyWorkspace.slug}/projects`,
+		);
 	},
 });
 
