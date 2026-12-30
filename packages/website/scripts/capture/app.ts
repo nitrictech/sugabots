@@ -112,6 +112,10 @@ export async function click(stage: Stage, locator: Locator) {
  */
 export async function openNewChat(stage: Stage, bot: string) {
 	const row = stage.app.getByRole("link", { name: bot, exact: true }).first();
+	if (!(await row.isVisible())) {
+		const bots = stage.app.getByRole("group", { name: "Bots", exact: true });
+		await click(stage, bots.getByRole("button", { name: /^Show \d+ more/ }));
+	}
 	await row.waitFor({ timeout: 20_000 });
 	await click(stage, row);
 	await stage.app.getByRole("textbox", { name: `Message ${bot}`, exact: true }).waitFor();

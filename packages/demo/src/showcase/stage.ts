@@ -56,7 +56,7 @@ import { Ids } from "@sugabots/core/ids/ids";
 import { Secrets } from "@sugabots/core/secrets/secrets";
 import { ServerSettings } from "@sugabots/core/server-settings/server-settings";
 import { processLayer } from "@sugabots/core/tiers";
-import { defaultProjectIdOf } from "@sugabots/core/workspaces/bots/bot";
+import { ProjectStore } from "@sugabots/core/workspaces/projects/project-store";
 import { and, eq, getColumns, gt, inArray, sql } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { placedById, STAGED_EXECUTION_ID, SUPPORT_HANDOVER_CHAT, textOf } from "./chats.ts";
@@ -188,8 +188,8 @@ const BILLING_ENGINEER = {
 
 /** What Support's members do while Anita works through the story. */
 const MEMBERS = {
-	/** Lorraine, in the chat, once the refund is through. */
-	thanks: { member: "Lorraine Delgado", emoji: "🙏", text: "Thanks! I'll let Kestrel know." },
+	/** Anita in her direct chat, once the refund is through. */
+	thanks: { emoji: "🙏", text: "Thanks! I'll let Kestrel know." },
 	/** Doreen, in Support's handover chat, asking Anita what to tell Kestrel: written after Anita's handle. */
 	mention: {
 		member: "Doreen Nakamura",
@@ -667,12 +667,8 @@ const playTicketDeskWork = (bot: BotRow, inChat: PlacedChatRow, triggerId: strin
 			db
 				.select({ id: connector.id })
 				.from(connector)
-				.where(
-					and(
-						eq(connector.projectId, defaultProjectIdOf(sql`${bot.id}::uuid`)),
-						eq(connector.handle, STRIPE),
-					),
-				),
+				.innerJoin(placedChat, eq(placedChat.projectId, connector.projectId))
+				.where(and(eq(placedChat.id, inChat.id), eq(connector.handle, STRIPE))),
 		);
 		if (!stripe) return yield* Effect.die(new Error(`${bot.name} has no Stripe connector`));
 		const stripeCall = (name: string) => ({
@@ -826,11 +822,15 @@ const start = (botId: string, messageId: string, text: string) =>
 		if (!bot) return yield* Effect.die(new Error(`No bot ${botId}`));
 		const started = yield* transaction(
 			Effect.gen(function* () {
+				const projectId = yield* ProjectStore.personalProjectFor(
+					{ id: bot.id, name: bot.name, workspace: bot.workspaceId },
+					owner.id,
+				);
 				const { id } = yield* query((db) =>
 					seedChat(db, {
 						workspaceId: bot.workspaceId,
 						kind: "project_chat",
-						botId: bot.id,
+						projectId,
 						startedById: owner.id,
 						title: chatTitleFrom(text),
 					}),
@@ -928,12 +928,10 @@ const allow = (toolCallId: string) =>
 		yield* wait(BETWEEN_STEPS);
 		yield* finishReply(reply, TICKET_DESK.reply);
 
-		const lorraine = yield* memberNamed(found.chat.workspaceId, MEMBERS.thanks.member);
-		yield* showTyping(found.chat, lorraine);
 		yield* wait(BETWEEN_STEPS);
-		yield* react(lorraine, found.chat, reply.messageId, MEMBERS.thanks.emoji);
+		yield* react(owner, found.chat, reply.messageId, MEMBERS.thanks.emoji);
 		yield* wait(TYPING);
-		yield* postAs(lorraine, found.chat, MEMBERS.thanks.text);
+		yield* postAs(owner, found.chat, MEMBERS.thanks.text);
 	});
 
 /**

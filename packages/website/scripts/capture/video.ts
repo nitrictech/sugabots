@@ -86,7 +86,7 @@ const SCENES: Scene[] = [
 	},
 	{
 		about:
-			"Ticket Desk asks before it refunds. Anita allows it in the chat, Ticket Desk sums up, and Lorraine thanks it there.",
+			"Ticket Desk asks before it refunds. Anita allows it, reads the result and thanks Ticket Desk.",
 		async play(stage, director) {
 			const allow = stage.app.getByRole("button", { name: /^Allow/ }).first();
 			await allow.waitFor({ timeout: 20_000 });
