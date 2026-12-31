@@ -810,7 +810,7 @@ function BotManagers({ bot, managers }: { bot: Bot; managers: ReturnType<typeof 
 	return (
 		<SettingsGroup
 			label="Bot Managers"
-			className="min-h-18 content-center"
+			className="min-h-20 content-center"
 			description="Managers can change this bot’s settings and appoint other Managers. This gives them no access to anyone else’s direct chats or files."
 			action={
 				<AddMembersMenu
