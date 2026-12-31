@@ -29,6 +29,7 @@ import { useAvailableEmoji } from "@/lib/emoji.ts";
 import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
+import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -38,6 +39,7 @@ import {
 import { IconButton } from "@/ui/primitives/icon-button.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
+import { ChatAudience } from "./ChatAudience.tsx";
 import { AttachmentTray, LeftOutNote } from "./ComposerAttachments.tsx";
 import { MentionEditor, type MentionEditorHandle } from "./MentionEditor.tsx";
 import { MentionChip, type MentionTarget, mentionTargetKey } from "./mentions.tsx";
@@ -191,6 +193,7 @@ function InterruptButton({ pending, replies, onInterrupt }: Interrupt) {
  * those the draft names, which stay as long as the draft names them.
  */
 export function ChatComposer({
+	owner,
 	label,
 	placeholder,
 	model,
@@ -213,6 +216,8 @@ export function ChatComposer({
 	loading,
 	interrupt,
 }: {
+	/** Who can read the chat. Unset while Home waits for a replacement bot. */
+	owner: ResourceOwner | undefined;
 	/** Names the box for assistive technology, and is its placeholder unless `placeholder` says otherwise. */
 	label: string;
 	/** What the empty box says, when that is not its name. */
@@ -277,6 +282,7 @@ export function ChatComposer({
 	// Only this page leaves the draft on success. Accepting another file or edit now would lose it.
 	const starting = newChat && sending;
 	const id = useId();
+	const audienceId = `${id}-audience`;
 	const menuId = `${id}-suggestions`;
 	const heldId = `${id}-held`;
 	const editor = useRef<MentionEditorHandle>(null);
@@ -395,6 +401,7 @@ export function ChatComposer({
 
 	return (
 		<form
+			data-chat-composer
 			ref={form}
 			onMouseDown={(event) => {
 				// Blurring the draft brings back the phone tabs and moves the target before the tap lands.
@@ -459,7 +466,7 @@ export function ChatComposer({
 				}}
 				// Its lines sit at its foot (`content-end items-end`), so as it grows up + and Send stay put
 				// and the draft is uncovered above them.
-				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-composer transition-colors max-md:p-1"
+				className="focus-ring-within flex cursor-text flex-wrap content-end items-end gap-x-1 overflow-hidden rounded-3xl border border-input bg-card dark:bg-input/30 p-1.5 not-dark:shadow-md transition-colors max-md:p-1"
 			>
 				<div
 					ref={strips}
@@ -523,7 +530,7 @@ export function ChatComposer({
 						}}
 						aria-controls={menu ? menuId : undefined}
 						aria-activedescendant={menu ? `${menuId}-${selectedSuggestion}` : undefined}
-						aria-describedby={held ? heldId : undefined}
+						aria-describedby={held ? heldId : owner && audienceId}
 					/>
 				</div>
 				<AttachButton
@@ -565,7 +572,8 @@ export function ChatComposer({
 					wasHeld && !loading && <span className="sr-only">You can send your message now.</span>
 				)}
 			</div>
-			<div className="flex items-start gap-3 px-1 pt-1.5 text-muted-foreground text-xs empty:hidden">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3.5 text-muted-foreground text-xs max-md:pt-1.5">
+				{owner && <ChatAudience owner={owner} descriptionId={audienceId} />}
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error ?? attachments.storageError}
 				</div>

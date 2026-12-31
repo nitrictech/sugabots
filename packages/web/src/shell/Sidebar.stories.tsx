@@ -283,6 +283,7 @@ export const AccountInWorkspace = meta.story({
 	render: () => <StoryApp path={`/${storyWorkspace.slug}/bots/${growthDesk.handle}/new`} />,
 	play: async ({ canvas, userEvent }) => {
 		const account = await canvas.findByRole("button", { name: `Account: ${storyMember.name}` });
+		await expect(account).toHaveTextContent(storyWorkspace.name);
 		account.focus();
 		await userEvent.keyboard("{Enter}");
 		await waitFor(() =>

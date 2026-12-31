@@ -1,4 +1,4 @@
-import { Bell } from "@nitric/suga-icons";
+import { Bell, House } from "@nitric/suga-icons";
 import type { ApprovalRequest } from "@sugabots/contracts";
 import { Link, useMatchRoute, useParams } from "@tanstack/react-router";
 import { useApprovalToolSource, useAskedIn } from "@/lib/approval-tool-source.ts";
@@ -36,7 +36,7 @@ import {
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Workspace shortcuts stay put while a second column follows the current project, bot or approvals. */
-export function Sidebar() {
+export function Sidebar({ onFocusPage }: { onFocusPage: () => void }) {
 	const { waitingApprovals } = useAttentionCounts();
 	const { workspace } = useWorkspace();
 	const { data: workspaces } = useWorkspaces();
@@ -46,6 +46,7 @@ export function Sidebar() {
 	const settingsOpen = useOpenSettings() !== undefined;
 	const { chat } = useParams({ strict: false });
 	const matchRoute = useMatchRoute();
+	const home = Boolean(matchRoute({ to: "/$workspace" }));
 	const ownerPage = OWNER_PAGE_NAMES.find(
 		(page) =>
 			matchRoute({ to: `/$workspace/bots/$bot/${page}`, fuzzy: true }) ||
@@ -55,6 +56,11 @@ export function Sidebar() {
 		matchRoute({ to: "/$workspace/bots/$bot/new" }) ||
 			matchRoute({ to: "/$workspace/projects/$project/new" }),
 	);
+	// The index also shows a draft, but only an explicit /new carries over to another shortcut.
+	const showingDraft =
+		newChatOpen ||
+		matchRoute({ to: "/$workspace/bots/$bot" }) ||
+		matchRoute({ to: "/$workspace/projects/$project" });
 	return (
 		<SidebarFrame
 			collapsible="none"
@@ -62,12 +68,20 @@ export function Sidebar() {
 			aria-label="Sidebar"
 			className="w-full flex-row overflow-hidden"
 		>
-			<nav
-				aria-label="Projects and bots"
-				data-sidebar-column="workspace"
-				className="flex min-w-0 flex-1 flex-col"
-			>
-				<SidebarHeader>
+			<nav aria-label="Projects and bots" className="flex min-w-0 flex-1 flex-col">
+				<Stack className="h-(--shell-header-height) shrink-0">
+					<SidebarHeader className="flex-1 justify-center">
+						<SidebarMenuButton
+							isActive={home}
+							render={<Link from="/$workspace" to="." activeOptions={{ exact: true }} />}
+						>
+							<House />
+							Home
+						</SidebarMenuButton>
+					</SidebarHeader>
+					<SidebarSeparator className="md:mx-0" />
+				</Stack>
+				<SidebarHeader className="my-0.5">
 					<SidebarMenu className="gap-1">
 						<SidebarMenuItem>
 							<SearchRow />
@@ -92,6 +106,7 @@ export function Sidebar() {
 					<WorkspaceItems
 						key={workspace?.id}
 						selected={owner}
+						showModelNotice={!home}
 						page={newChatOpen ? "newChat" : ownerPage}
 					/>
 				</SidebarContent>
@@ -113,14 +128,14 @@ export function Sidebar() {
 			{(owner || approvals) && (
 				<>
 					<Separator orientation="vertical" />
-					<div data-sidebar-column="details" className="flex min-w-0 flex-1 flex-col">
+					<div className="flex min-w-0 flex-1 flex-col">
 						{owner ? (
 							<OwnerSidebar
 								key={resourceProjectId(owner)}
 								owner={owner}
 								selectedChatId={chat}
 								page={ownerPage}
-								newChatOpen={newChatOpen}
+								onFocusDraft={showingDraft ? onFocusPage : undefined}
 							/>
 						) : (
 							<WaitingApprovals />

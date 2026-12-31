@@ -39,12 +39,9 @@ import {
 import { Text } from "@/ui/primitives/typography.tsx";
 
 /**
- * You, at the foot of the sidebar, as shadcn's sidebar-07 block draws its
- * NavUser: your face, name and email, opening a menu (without them again, as
- * the row shows them) with the workspace (its
- * settings, invitations, and switching to or making another), your
- * preferences, help, and sign-out. Help's About opens over the page, as the
- * menu closes when it is chosen.
+ * Shows the member and current workspace at the foot of the sidebar.
+ * Opens workspace settings, invitations, workspace switching, preferences,
+ * help and sign-out. About opens over the page when the menu closes.
  *
  * Choosing a workspace goes to its address, which is what decides the
  * workspace under `/$workspace`; `chooseWorkspace` also makes it the one `/`
@@ -78,8 +75,12 @@ export function AccountMenu({
 			<SidebarMenu>
 				<SidebarMenuItem>
 					<DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-						<DropdownMenuTrigger aria-label={label} render={<SidebarMenuButton size="lg" />}>
-							<You signedIn={signedIn} />
+						<DropdownMenuTrigger
+							aria-label={label}
+							aria-description={current.name}
+							render={<SidebarMenuButton size="lg" />}
+						>
+							<You signedIn={signedIn} workspaceName={current.name} />
 							<ChevronsUpDown className="ml-auto" />
 						</DropdownMenuTrigger>
 						<DropdownMenuContent
@@ -175,8 +176,14 @@ export function AccountMenu({
 	);
 }
 
-/** Keep the member's name and email within the workspace column at its narrowest. */
-function You({ signedIn }: { signedIn: { name: string; email: string; image?: string | null } }) {
+/** Keep the member and workspace names within the column at its narrowest. */
+function You({
+	signedIn,
+	workspaceName,
+}: {
+	signedIn: { name: string; email: string; image?: string | null };
+	workspaceName: string;
+}) {
 	const { name, email, image } = signedIn;
 	return (
 		<>
@@ -189,7 +196,7 @@ function You({ signedIn }: { signedIn: { name: string; email: string; image?: st
 					{name}
 				</Text>
 				<Text size="xs" align="start" className="truncate">
-					{email}
+					{workspaceName}
 				</Text>
 			</Stack>
 		</>

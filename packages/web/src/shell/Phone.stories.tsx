@@ -301,7 +301,9 @@ export const Project = meta.story({
 		const work = await canvas.findByRole("region", { name: "Chats" });
 		await expect(await within(work).findByRole("link", { name: /Planning/ })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Files" })).toBeVisible();
-		await expect(canvas.getByRole("link", { name: `New chat in ${revenue.name}` })).toBeVisible();
+		await expect(
+			canvas.getByRole("link", { name: `New project chat in ${revenue.name}` }),
+		).toBeVisible();
 	},
 });
 

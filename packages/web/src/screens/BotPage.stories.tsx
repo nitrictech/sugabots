@@ -469,12 +469,97 @@ export const ProjectOpensNewChat = meta.story({
 		await userEvent.click(draft);
 		await userEvent.paste(`@${leadResearcher.handle} check the forecast`);
 		await waitFor(() => expect(hint).toHaveTextContent("Lead Researcher will reply here."));
+		await expect(draft).toHaveAccessibleDescription("Shared with Revenue");
+		await userEvent.click(canvas.getByRole("button", { name: "New project chat" }));
+		await expect(draft).toHaveFocus();
+		await expect(draft).toHaveTextContent("check the forecast");
 		await userEvent.clear(draft);
 		await waitFor(() => expect(hint).toHaveTextContent("Growth Desk will reply here."));
 		const list = await canvas.findByRole("region", { name: "Chats" });
 		await expect(await within(list).findByRole("link", { name: /^Planning/ })).not.toHaveAttribute(
 			"aria-current",
 		);
+	},
+});
+
+/** Mentioning a bot changes who replies, while all project members and bots retain access. */
+export const ProjectChatAccess = meta.story({
+	beforeEach({ msw }) {
+		msw.use(membersReachingRevenue());
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/new`} />,
+	play: async ({ canvas, userEvent }) => {
+		const draft = await canvas.findByRole("textbox", { name: "Message Revenue" });
+		await userEvent.click(draft);
+		await userEvent.paste(`@${leadResearcher.handle} check the forecast`);
+		await expect(await canvas.findByText("Lead Researcher will reply here.")).toBeVisible();
+		await userEvent.click(
+			canvas.getByRole("button", { name: /Shared with Revenue.*Who can read/ }),
+		);
+		const dialog = await screen.findByRole("dialog", { name: "Who can read this chat?" });
+		await expect(dialog).toHaveAccessibleDescription(
+			/public project.*join later.*earlier messages/,
+		);
+		const readers = within(dialog);
+		await waitFor(() => expect(readers.getByText("Gary Lum")).toBeVisible());
+		await expect(readers.getByText("You")).toBeVisible();
+		await expect(readers.getByText(growthDesk.name)).toBeVisible();
+		await expect(readers.getByText(leadResearcher.name)).toBeVisible();
+		await expect(readers.getByText("Default")).toBeVisible();
+	},
+});
+
+/** A private project can have members and no bots. Later additions can read its history too. */
+export const PrivateProjectChatAccess = meta.story({
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	beforeEach({ msw }) {
+		msw.use(
+			membersReachingRevenue(),
+			...appHandlers({
+				projects: [{ ...revenue, visibility: "private", botCount: 0, leadBotId: null }],
+				bots: [],
+			}),
+		);
+	},
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${storyProjectChatFor(revenue).id}`}
+		/>
+	),
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /Shared with Revenue/ }));
+		const dialog = await screen.findByRole("dialog", { name: "Who can read this chat?" });
+		await expect(dialog).toHaveAccessibleDescription(
+			/private project.*must be added.*earlier messages/,
+		);
+		await waitFor(() => expect(within(dialog).getByText("Gary Lum")).toBeVisible());
+		await expect(within(dialog).queryByText("Project bots")).not.toBeInTheDocument();
+	},
+});
+
+/** If the members can't be loaded, don't present the bots alone as the full audience. */
+export const RetryChatAccess = meta.story({
+	beforeEach({ msw }) {
+		msw.use(
+			http.get(`${API}/projects/${revenue.id}/members-reaching`, () =>
+				HttpResponse.json({ _tag: "Forbidden", message: "Access denied." }, { status: 403 }),
+			),
+		);
+	},
+	render: () => (
+		<StoryApp
+			path={`/${storyWorkspace.slug}/projects/${revenue.slug}/${storyProjectChatFor(revenue).id}`}
+		/>
+	),
+	play: async ({ canvas, userEvent, msw }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: /Shared with Revenue/ }));
+		const readers = within(await screen.findByRole("dialog", { name: "Who can read this chat?" }));
+		await expect(await readers.findByRole("alert")).toHaveTextContent(/couldn.t load everyone/i);
+		await expect(readers.queryByText("Project bots")).not.toBeInTheDocument();
+		msw.use(membersReachingRevenue());
+		await userEvent.click(readers.getByRole("button", { name: "Try again" }));
+		await expect(await readers.findByText("Gary Lum")).toBeVisible();
+		await expect(readers.getByText(growthDesk.name)).toBeVisible();
 	},
 });
 

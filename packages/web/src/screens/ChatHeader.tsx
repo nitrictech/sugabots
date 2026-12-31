@@ -115,7 +115,7 @@ function ChatHeaderBar({
 	const level = parent ? 2 : 1;
 	const toggleDetails = details && (() => details.onChange(!details.open));
 	return (
-		<FadingHeader className="z-10 flex h-14 shrink-0 items-center gap-3 max-md:h-auto">
+		<FadingHeader className="z-10 flex h-(--shell-header-height) shrink-0 items-center gap-3 max-md:h-auto">
 			<SidebarToggle />
 			{parent ? <StageBack parent={parent} /> : <HeaderBack back={back} />}
 			<Heading level={level} className="sr-only md:hidden">

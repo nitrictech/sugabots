@@ -61,6 +61,21 @@ it("stays open to look through another project, and closes once one of its pages
 	await waitFor(() => expect(isOpen()).toBe(false));
 });
 
+it("uncovers Home when chosen from Approvals or when Home is already open", async () => {
+	const { page, toggle, isOpen } = await openBotPage();
+	const sidebar = within(screen.getByRole("navigation", { name: "Sidebar", hidden: true }));
+	fireEvent.click(toggle);
+	fireEvent.click(sidebar.getByRole("link", { name: "Approvals" }));
+	await within(page).findByText("Nothing waiting on you");
+	await waitFor(() => expect(isOpen()).toBe(false));
+	for (let visit = 0; visit < 2; visit++) {
+		fireEvent.click(toggleIn(page));
+		fireEvent.click(sidebar.getByRole("link", { name: "Home" }));
+		await within(page).findByRole("combobox", { name: /^Bot: / });
+		await waitFor(() => expect(isOpen()).toBe(false));
+	}
+});
+
 it("leaves Escape to a shortcut menu before focus leaves its trigger", async () => {
 	const { toggle, isOpen } = await openBotPage();
 	fireEvent.click(toggle);
@@ -71,6 +86,17 @@ it("leaves Escape to a shortcut menu before focus leaves its trigger", async () 
 
 	fireEvent.keyDown(options, { key: "Escape" });
 	expect(isOpen()).toBe(true);
+});
+
+it("uncovers the current page after opening Preferences from the account menu", async () => {
+	const { toggle, isOpen } = await openBotPage();
+	fireEvent.click(toggle);
+	fireEvent.click(await screen.findByRole("button", { name: /^Account:/ }));
+	fireEvent.click(await screen.findByRole("menuitem", { name: "Preferences" }));
+	const dialog = await screen.findByRole("dialog");
+	fireEvent.click(await within(dialog).findByRole("link", { name: "Close settings" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(isOpen()).toBe(false);
 });
 
 it("closes on Escape, on a press on the page and on opening search", async () => {

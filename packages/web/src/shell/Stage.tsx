@@ -163,7 +163,9 @@ export function Stage({
 				className={cn(
 					"relative flex shrink-0 items-center gap-x-2 pr-3 pb-px pl-4 max-md:px-4 max-md:pt-safe-or-3 max-md:pb-2",
 					navigation && "md:gap-x-3",
-					toolbar ? "min-h-14 flex-wrap" : "h-14 max-md:h-auto",
+					toolbar
+						? "min-h-14 flex-wrap md:min-h-(--shell-header-height)"
+						: "h-(--shell-header-height) max-md:h-auto",
 				)}
 			>
 				{showSidebarToggle && <SidebarToggle />}

@@ -1,4 +1,4 @@
-import { ArrowRight, Lock } from "@nitric/suga-icons";
+import { ArrowRight } from "@nitric/suga-icons";
 import {
 	type Bot,
 	type BotParticipant,
@@ -27,6 +27,7 @@ import { useSession } from "@/lib/session.ts";
 import { BotAvatar, WatchingAvatar } from "@/shell/Bot.tsx";
 import { BotPicker } from "@/shell/BotPicker.tsx";
 import { PageHeader } from "@/shell/Page.tsx";
+import { RecentChats } from "@/shell/WorkspaceItems.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { ComboboxTrigger } from "@/ui/primitives/combobox.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
@@ -196,6 +197,7 @@ function NewChat({
 						</div>
 					</div>
 					<ChatComposer
+						owner={held ? undefined : owner}
 						label={held ? "Message" : `Message ${name}`}
 						placeholder={
 							project
@@ -219,19 +221,14 @@ function NewChat({
 						status={
 							chats.isPending ? (
 								<Text role="status">Sending…</Text>
-							) : project ? (
-								<Row role="status" aria-live="polite" gap={1.5}>
-									{hint && repliers.length > 0 && (
-										<ParticipantFaces participants={repliers} shown={3} size={16} />
-									)}
-									{hint}
-								</Row>
 							) : (
-								!held && (
-									<Text as="div" tone="muted" className="flex min-h-6 items-center gap-1.5">
-										<Lock className="size-3 shrink-0" />
-										Only you can open this chat.
-									</Text>
+								project && (
+									<Row role="status" aria-live="polite" gap={1.5}>
+										{hint && repliers.length > 0 && (
+											<ParticipantFaces participants={repliers} shown={3} size={16} />
+										)}
+										{hint}
+									</Row>
 								)
 							)
 						}
@@ -240,6 +237,11 @@ function NewChat({
 						error={signature === failedDraft ? CHAT_NOT_STARTED : undefined}
 						mentionable={held ? [] : mentionable}
 					/>
+					{botPicker && roomy && (
+						<div className="mt-6 w-full empty:hidden short-view:hidden">
+							<RecentChats limit={3} />
+						</div>
+					)}
 				</div>
 			</FileDropTarget>
 		</div>

@@ -670,9 +670,12 @@ describe("the sidebar", () => {
 
 		const sidebar = await screen.findByRole("navigation", { name: "Sidebar" });
 		await within(sidebar).findByRole("link", { name: newer.name });
-		const [approvals, first, second] = within(sidebar).getAllByRole("link");
-		expect(approvals?.textContent).toBe("Approvals");
-		expect([first?.textContent, second?.textContent]).toEqual([personalAssistant.name, newer.name]);
+		const pinned = within(sidebar).getByRole("group", { name: "Pinned" });
+		expect(
+			within(pinned)
+				.getAllByRole("link")
+				.map((link) => link.textContent),
+		).toEqual([personalAssistant.name, newer.name]);
 		expect(within(sidebar).queryByRole("link", { name: someoneElses.name })).toBeNull();
 	});
 
@@ -698,7 +701,7 @@ describe("the sidebar", () => {
 		});
 	});
 
-	it("says what waits in the Personal Assistant's row on a phone's Home too", async () => {
+	it("lands on Home on a phone, showing what waits in the Personal Assistant's row", async () => {
 		client.api.bots.list.mockReturnValue(Effect.succeed([linear, personalAssistant]));
 		client.api.chats.attentionMarks.mockReturnValue(
 			Effect.succeed({
@@ -711,7 +714,7 @@ describe("the sidebar", () => {
 				},
 			}),
 		);
-		mount("/suga/home");
+		mount("/");
 
 		const home = await screen.findByRole("region", { name: "Home" });
 		await within(home).findByRole("link", {
@@ -1529,7 +1532,7 @@ describe("routes", () => {
 	it("will not return from the sign-in page to another site", async () => {
 		const { router } = mount(`/sign-in?returnTo=${encodeURIComponent("//evil.example/steal")}`);
 
-		await waitFor(() => expect(router.state.location.pathname).toBe("/suga"));
+		await waitFor(() => expect(router.state.location.pathname).toBe("/suga/home"));
 	});
 
 	it("walks a new workspace from its first bot to its chat", async () => {
@@ -2012,7 +2015,7 @@ describe("routes", () => {
 		expect(client.api.workspaces.acceptInvitation).toHaveBeenCalledOnce();
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-		await waitFor(() => expect(router.state.location.pathname).toBe("/suga"));
+		await waitFor(() => expect(router.state.location.pathname).toBe("/suga/home"));
 		expect(client.api.workspaces.acceptInvitation).toHaveBeenCalledOnce();
 		expect(refresh).toHaveBeenCalledTimes(2);
 	});
@@ -2057,7 +2060,7 @@ describe("routes", () => {
 		const refresh = vi.fn().mockResolvedValue(undefined);
 		const { router } = mount("/invitations/an-invitation", { refresh });
 
-		await waitFor(() => expect(router.state.location.pathname).toBe("/suga"));
+		await waitFor(() => expect(router.state.location.pathname).toBe("/suga/home"));
 		expect(client.api.workspaces.acceptInvitation).not.toHaveBeenCalled();
 		expect(refresh).toHaveBeenCalledOnce();
 	});

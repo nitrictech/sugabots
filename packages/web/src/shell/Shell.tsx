@@ -7,6 +7,7 @@ import { useAppBadge } from "@/lib/app-badge.ts";
 import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { useWorkspaceEvents } from "@/lib/chat-events.ts";
 import { useAttentionCounts } from "@/lib/chats.ts";
+import { focusComposer } from "@/lib/focus-composer.ts";
 import { matchesMedia, SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { useNotificationsInThisBrowser } from "@/lib/notifications.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
@@ -25,6 +26,7 @@ import { SearchDialogProvider } from "@/shell/SearchDialog.tsx";
 import { Sidebar, useNestedSidebarOpen } from "@/shell/Sidebar.tsx";
 import { useSidebarOverPage } from "@/shell/sidebar-over-page.ts";
 import { You } from "@/shell/You.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import { keepFocusedFieldInView } from "@/ui/primitives/phone-fields.ts";
 import {
 	ResizableHandle,
@@ -176,6 +178,11 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 		sidebar,
 		page,
 	});
+	function focusPage() {
+		if (openMobile) setOpenMobile(false);
+		const main = page.current;
+		if (main && !focusComposer(main)) main.focus();
+	}
 	// Folded from the start when it will be, as shadcn's `isMobile` is false until after the first paint
 	// and the page beside it shouldn't lay itself out narrower meanwhile.
 	const [startsShown] = useState(
@@ -190,7 +197,7 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 		if (shown) panel.current?.resize(sidebarWidth(limitedTo, readColumnWidth()));
 		else panel.current?.collapse();
 	}, [shown, limitedTo, panel]);
-	return (
+	const panels = (
 		<ResizablePanelGroup
 			// With no line to drag nothing resizes; left on, the library still takes touches near a panel's edge as a drag.
 			disabled={!beside}
@@ -223,28 +230,44 @@ function SidebarAndPage({ children }: { children: ReactNode }) {
 							overPage
 								? {
 										width: sidebarWidth(columns, COLUMN_WIDTH.start),
-										// Where a browser has no anchors, `top-14` leaves out the bar asking for notifications.
-										top: `calc(anchor(${PAGE_ANCHOR} top) + 3.5rem)`,
+										// Without anchors, the fallback leaves out the bar asking for notifications.
+										top: `calc(anchor(${PAGE_ANCHOR} top) + var(--shell-header-height))`,
 									}
 								: undefined
 						}
 						// Over the page's own panels, which reach `z-40`. Neither the panel nor its group is
 						// positioned, so it is placed in, and cut off by, the whole app.
 						className={
-							overPage ? cn("absolute top-14 bottom-0 left-0 z-50", !open && "invisible") : "h-full"
+							overPage
+								? cn(
+										"absolute top-(--shell-header-height) bottom-0 left-0 z-50",
+										!open && "invisible",
+									)
+								: "h-full"
 						}
 					>
 						<Surface variant={overPage ? "floating" : "background"} className="h-full">
-							<Sidebar />
+							<Sidebar onFocusPage={focusPage} />
 						</Surface>
 					</div>
 				)}
 			</ResizablePanel>
 			{beside && <ResizableHandle aria-label="Sidebar width" />}
 			<ResizablePanel id="page">
-				<SidebarInset ref={page}>{children}</SidebarInset>
+				<SidebarInset ref={page} tabIndex={-1}>
+					{children}
+				</SidebarInset>
 			</ResizablePanel>
 		</ResizablePanelGroup>
+	);
+
+	return (
+		<>
+			<Button className="absolute top-2 left-2 z-50 not-focus:sr-only" onClick={focusPage}>
+				Skip navigation
+			</Button>
+			{panels}
+		</>
 	);
 }
 

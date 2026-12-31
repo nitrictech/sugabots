@@ -40,6 +40,7 @@ export const ToABot = meta.story({
 	render: () => <StoryApp path={chatPath(growthDesk)} />,
 	play: async ({ canvas, userEvent }) => {
 		const composer = await canvas.findByRole("textbox", { name: /^Message / });
+		await expect(composer).toHaveAccessibleDescription("Private chat");
 		await userEvent.type(composer, "Draft the pricing replies");
 		await expect(composer).toHaveTextContent("Draft the pricing replies");
 	},
@@ -71,7 +72,9 @@ export const InAProject = meta.story({
 		/>
 	),
 	play: async ({ canvas }) => {
-		await expect(await canvas.findByRole("textbox", { name: /^Message / })).toBeVisible();
+		await expect(
+			await canvas.findByRole("textbox", { name: /^Message / }),
+		).toHaveAccessibleDescription("Shared with Revenue");
 	},
 });
 

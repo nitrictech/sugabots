@@ -3,7 +3,7 @@ import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { type OwnerPageName, ownerPages, useOwnerProblems } from "@/lib/owner-pages.ts";
 import { OwnerLink, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
 import { OwnerWork, useOwnerWork } from "@/shell/OwnerWork.tsx";
-import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { Stack } from "@/ui/primitives/layout.tsx";
 import {
 	Sidebar,
@@ -28,7 +28,7 @@ export function OwnerSidebar({
 	owner,
 	selectedChatId,
 	page,
-	newChatOpen,
+	onFocusDraft,
 	phone = false,
 }: {
 	owner: ResourceOwner;
@@ -36,8 +36,8 @@ export function OwnerSidebar({
 	selectedChatId: string | undefined;
 	/** The owner's own page open, if any. */
 	page: OwnerSidebarPage;
-	/** Whether its new chat page is open. */
-	newChatOpen: boolean;
+	/** When the draft is already open, return to it without navigating. */
+	onFocusDraft?: () => void;
 	/** Use larger targets when this is the whole page. */
 	phone?: boolean;
 }) {
@@ -48,30 +48,47 @@ export function OwnerSidebar({
 	const name = ownerName(owner);
 	const direct = "bot" in owner;
 	const size = phone ? "lg" : "default";
+	const label = direct ? "New chat" : "New project chat";
+	const chatAction = (
+		<>
+			<SquarePen />
+			{label}
+		</>
+	);
+	const newChat =
+		!(direct && owner.bot.deleted) &&
+		(onFocusDraft ? (
+			<Button type="button" size={size} aria-current="page" onClick={onFocusDraft}>
+				{chatAction}
+			</Button>
+		) : (
+			<OwnerLink
+				owner={owner}
+				to={{ page: "newChat" }}
+				aria-label={phone ? `${label} ${direct ? "with" : "in"} ${name}` : undefined}
+				className={buttonVariants({ size, className: "w-full max-md:min-h-11" })}
+			>
+				{chatAction}
+			</OwnerLink>
+		));
 
 	return (
 		<Sidebar collapsible="none" className="h-full min-h-0 w-full min-w-0">
-			{!(direct && owner.bot.deleted) && (
-				<Stack className="shrink-0 md:h-14">
-					<SidebarHeader className="flex-1 justify-center">
-						<OwnerLink
-							owner={owner}
-							to={{ page: "newChat" }}
-							aria-current={newChatOpen ? "page" : undefined}
-							aria-label={phone ? `New chat ${direct ? "with" : "in"} ${name}` : undefined}
-							className={buttonVariants({ size })}
-						>
-							<SquarePen />
-							New chat
-						</OwnerLink>
-					</SidebarHeader>
+			{!phone && newChat && (
+				<Stack className="h-(--shell-header-height) shrink-0">
+					<SidebarHeader className="flex-1 justify-center">{newChat}</SidebarHeader>
 					<SidebarSeparator className="md:mx-0" />
 				</Stack>
 			)}
 			<SidebarContent>
 				<nav aria-label={`${name}'s pages`}>
-					<SidebarGroup>
-						<SidebarMenu className={phone ? "@lg/sidebar:grid @lg/sidebar:grid-cols-3" : "gap-1"}>
+					<SidebarGroup className="md:my-0.5">
+						<SidebarMenu className={phone ? "grid grid-cols-2 @lg/sidebar:grid-cols-3" : "gap-1"}>
+							{phone && newChat && (
+								<SidebarMenuItem className="col-span-full @max-lg/sidebar:mb-2 @lg/sidebar:col-span-1">
+									{newChat}
+								</SidebarMenuItem>
+							)}
 							{links.map(({ to, label, icon: Icon }) => {
 								const problem = problems[to.page];
 								return (
