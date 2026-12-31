@@ -1,6 +1,6 @@
-import { type Bot, botLabel, type ChatDetails } from "@sugabots/contracts";
+import type { Bot, ChatDetails } from "@sugabots/contracts";
 import { createRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
-import { botsQuery, deletedBotNotice, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
+import { botsQuery, DELETED_BOT_WORK_KEPT, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
 import { chatLink } from "@/lib/links.ts";
@@ -12,6 +12,7 @@ import { BotsDirectory } from "@/shell/BotsDirectory.tsx";
 import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
+import { PageHeader } from "@/shell/Page.tsx";
 import { Panes } from "@/shell/Shell.tsx";
 import { Splash } from "@/shell/Splash.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
@@ -100,10 +101,13 @@ export const botNewChatRoute = createRoute({
 function BotNewChat({ bot }: { bot: Bot }) {
 	if (bot.deleted)
 		return (
-			<EmptyState title={botLabel(bot)}>
-				{deletedBotNotice(bot.name)} {bot.name} can no longer reply or run automations. No other bot
-				gets access to your work.
-			</EmptyState>
+			<>
+				<PageHeader compact title="Deleted bot" place={{ kind: "owner", owner: { bot } }} />
+				<EmptyState title={`${bot.name} has been deleted`}>
+					{DELETED_BOT_WORK_KEPT} {bot.name} can no longer reply or run automations. No other bot
+					gets access to your work.
+				</EmptyState>
+			</>
 		);
 	return <NewChatPage key={bot.id} owner={{ bot }} />;
 }

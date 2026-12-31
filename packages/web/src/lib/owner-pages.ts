@@ -89,7 +89,7 @@ function settingsProblem(
 	lead: Bot | undefined,
 	enabledModels: readonly EnabledModel[] | undefined,
 ): string | undefined {
-	if (!lead) return undefined;
+	if (!lead || lead.deleted) return undefined;
 	switch (modelProblem(lead, enabledModels, { directChat: "bot" in owner })) {
 		case "notChosen":
 			return "bot" in owner ? "No model chosen" : `${lead.name} has no model chosen`;

@@ -207,14 +207,15 @@ function ApprovalRow({ request, selected }: { request: ApprovalRequest; selected
 	);
 }
 
-/** Only joined projects and bots the member can talk to have a second column. */
+/** Only joined projects and bots whose history the member can read have a second column. */
 function useSidebarTarget(): { owner?: ResourceOwner; approvals: boolean } {
 	const { project: slug, bot: address } = useParams({ strict: false });
 	const { bots } = useBots();
 	const { data: projects } = useProjects();
 	const matchRoute = useMatchRoute();
 	const bot = address === undefined ? undefined : findBot(bots, address);
-	if (bot?.permissions.talk && bot.defaultProjectId) return { owner: { bot }, approvals: false };
+	if (bot?.permissions.resources.readHistory && bot.defaultProjectId)
+		return { owner: { bot }, approvals: false };
 	const project = slug === undefined ? undefined : findProject(projects, slug);
 	if (project?.isMember) return { owner: { project }, approvals: false };
 	return { approvals: !!matchRoute({ to: "/$workspace/approvals", fuzzy: true }) };
