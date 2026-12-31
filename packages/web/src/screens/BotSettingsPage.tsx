@@ -831,7 +831,7 @@ function BotManagers({ bot, managers }: { bot: Bot; managers: ReturnType<typeof 
 				<SettingsRow
 					label={
 						<Text role="status" data-page-loading="" tone="muted">
-							{managers.isPaused ? "Waiting for a connection…" : "Loading Managers…"}
+							{managers.isPaused ? "Waiting to reconnect…" : "Loading Managers…"}
 						</Text>
 					}
 				/>
