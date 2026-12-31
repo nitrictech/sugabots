@@ -46,6 +46,7 @@ import type { ComposerAttachment } from "@/lib/composer-attachments.ts";
 import { readDraftFiles, writeDraftFiles } from "@/lib/draft-files.ts";
 import { isAccessDenied } from "@/lib/failure.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
+import { refreshAfterChange } from "@/lib/query.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { browserTimeZone } from "@/lib/time-zones.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -88,6 +89,7 @@ const automationFeedKey = (workspaceId: string | undefined, automationId: string
 export function projectChatsQuery(workspaceId: string | undefined, projectId: string | undefined) {
 	return queryOptions({
 		queryKey: projectChatsKey(workspaceId, projectId),
+		meta: { discardOnAccessDenied: true },
 		queryFn:
 			workspaceId && projectId
 				? ({ signal }) =>
@@ -257,19 +259,14 @@ function readRevision(item: ChatMessageItem): string {
 	return item.kind === "run" ? `${item.id}:${item.state}` : item.id;
 }
 
-function listAndAttentionKeys(workspaceId: string | undefined) {
-	return [
-		projectChatsKey(workspaceId),
-		attentionMarksKey(workspaceId),
-		attentionCountsKey(workspaceId),
-	];
+function attentionKeys(workspaceId: string | undefined) {
+	return [attentionMarksKey(workspaceId), attentionCountsKey(workspaceId)];
 }
 
 /** Fetches again what shows which chats are unread or resolved: the lists, the sidebar and the app's badge. */
 export function refreshListsAndAttention(queries: QueryClient, workspaceId: string | undefined) {
-	return Promise.all(
-		listAndAttentionKeys(workspaceId).map((queryKey) => queries.invalidateQueries({ queryKey })),
-	);
+	const keys = [projectChatsKey(workspaceId), ...attentionKeys(workspaceId)];
+	return Promise.all(keys.map((queryKey) => queries.invalidateQueries({ queryKey })));
 }
 
 /**
@@ -288,22 +285,34 @@ export function refreshAfterChatChange(
 	queries: QueryClient,
 	workspaceId: string,
 	runProjects: ReadonlySet<string> | "allAutomations" = new Set(),
+	histories: "refresh" | "recheck" | "reset" = "refresh",
 ) {
 	const runs =
 		runProjects === "allAutomations"
 			? [[AUTOMATIONS_KEY]]
 			: Array.from(runProjects, projectRunsKey);
-	const keys = [...listAndAttentionKeys(workspaceId), workspaceApprovalsKey(workspaceId), ...runs];
-	return Promise.allSettled(
-		keys.map((queryKey) => {
-			// Invalidation alone reuses a first load that can predate the change.
-			void queries.cancelQueries({
-				queryKey,
-				type: "active",
-				fetchStatus: "fetching",
-				predicate: (query) => query.state.data === undefined,
-			});
-			return queries.invalidateQueries({ queryKey });
+	const keys = [...attentionKeys(workspaceId), workspaceApprovalsKey(workspaceId), ...runs];
+	const lists = projectChatsKey(workspaceId);
+	if (histories === "refresh") keys.push(lists);
+	const reads = keys.map((key) => refreshAfterChange(queries, key));
+	if (histories === "reset") reads.push(queries.resetQueries({ queryKey: lists }));
+	if (histories === "recheck") {
+		reads.push(recheckVisibleHistories(queries, workspaceId));
+	}
+	return Promise.allSettled(reads);
+}
+
+/** Workspace events don't name the affected project. Keep each visible list until its own check settles. */
+async function recheckVisibleHistories(queries: QueryClient, workspaceId: string) {
+	const lists = queries.getQueryCache().findAll({ queryKey: projectChatsKey(workspaceId) });
+	await Promise.all(
+		lists.map(async (list) => {
+			if (!list.isActive()) return list.reset();
+			await refreshAfterChange(queries, list.queryKey);
+			// A successful fetch clears the invalidation. Keep the error so Retry is available.
+			if (list.state.isInvalidated && list.state.fetchStatus !== "fetching") {
+				list.setState({ data: undefined, dataUpdatedAt: 0 });
+			}
 		}),
 	);
 }
@@ -357,35 +366,43 @@ export function useBotChatPlace(
 /**
  * Whether the chat `chatId` is in the project `projectId`, a
  * bot's default one or one members made: one of its chats or automations'
- * feeds. Read from the project's list, and from the chat itself only
- * when the list does not have it, such as one started since the list was read.
+ * feeds. A chat fetched by the route can establish its place before the
+ * project's list arrives, or when it was started since the list was read.
  */
 function useChatInProject(
 	projectId: string | undefined,
 	chatId: string | undefined,
 ): { inProject: boolean; isPending: boolean; error: unknown } {
-	const list = useProjectChats(projectId);
+	const workspaceId = useWorkspace().workspace?.id;
+	const list = useQuery(projectChatsQuery(workspaceId, projectId));
+	// Keep the route subscribed even when listed so a change in access can reverse a refusal.
+	const details = useQuery({
+		...chatQuery(chatId),
+		enabled: !!projectId && !!chatId && !!workspaceId,
+	});
+	if (isAccessDenied(list.error) || isAccessDenied(details.error)) {
+		return { inProject: false, isPending: false, error: undefined };
+	}
 	const listed =
 		list.data?.chats.some((item) => item.chat.id === chatId) ||
 		list.data?.automations.some((item) => item.chat?.id === chatId) ||
 		false;
-	const unlisted = useQuery({
-		...chatQuery(chatId),
-		enabled: chatId !== undefined && list.isSuccess && !listed,
-	});
-	if (isAccessDenied(list.error) || (!listed && isAccessDenied(unlisted.error))) {
-		return { inProject: false, isPending: false, error: undefined };
-	}
-	const unlistedChat = unlisted.data?.chat;
+	const chat = details.data?.chat;
 	const inProject =
 		listed ||
-		(unlistedChat !== undefined &&
-			unlistedChat.kind !== "system_chat" &&
-			unlistedChat.projectId === projectId);
+		(details.isSuccess &&
+			(!details.isStale || details.isFetchedAfterMount) &&
+			chat !== undefined &&
+			chat.id === chatId &&
+			chat.workspaceId === workspaceId &&
+			chat.kind !== "system_chat" &&
+			chat.projectId === projectId);
 	return {
 		inProject,
-		isPending: list.isPending || (list.isSuccess && !listed && unlisted.isPending),
-		error: list.error ?? unlisted.error,
+		isPending:
+			!inProject &&
+			(list.isPending || (!!projectId && !!chatId && (details.isPending || details.isFetching))),
+		error: list.error ?? details.error,
 	};
 }
 
@@ -436,6 +453,7 @@ function chatMessagesQuery(chatId: string | undefined, target?: ChatPageTarget) 
 	const firstPage: Omit<ChatPageQuery, "limit"> = target ?? {};
 	return infiniteQueryOptions({
 		queryKey: target ? [...chatMessagesKey(chatId), target] : chatMessagesKey(chatId),
+		meta: { discardOnAccessDenied: true },
 		queryFn: chatId
 			? ({ pageParam, signal }) =>
 					Effect.runPromise(

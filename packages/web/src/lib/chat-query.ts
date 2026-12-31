@@ -27,7 +27,7 @@ export function useDeleteChat({ id: projectId, workspaceId }: Project, chatId: s
 	const queries = useQueryClient();
 	return useMutation({
 		mutationFn: () => Effect.runPromise(client.api.chats.remove({ params: { projectId, chatId } })),
-		onSuccess: () => void dropUnreachedChat(queries, chatId, workspaceId),
+		onSuccess: () => dropUnreachedChat(queries, chatId, workspaceId),
 	});
 }
 
@@ -95,9 +95,7 @@ export function chatQuery(chatId: string | undefined) {
 	const queryKey = ["chat", chatId] as const;
 	return queryOptions<ChatDetails>({
 		queryKey,
-		// Nothing hears the chat's events while it is off screen, and a new
-		// stream starts from now, so a cached copy may have missed a reply finishing.
-		refetchOnMount: "always",
+		meta: { discardOnAccessDenied: true },
 		queryFn: chatId
 			? async ({ signal, client: queries }): Promise<ChatDetails> => {
 					const latest = await Effect.runPromise(

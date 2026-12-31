@@ -8,7 +8,7 @@ import { approvalLink, approvalsLink } from "@/lib/links.ts";
 import { useOpenSettings } from "@/lib/open-settings.ts";
 import { OWNER_PAGE_NAMES } from "@/lib/owner-pages.ts";
 import { findProject, useProjects } from "@/lib/projects.ts";
-import { type ResourceOwner, resourceProjectId } from "@/lib/resource-owner.tsx";
+import type { ResourceOwner } from "@/lib/resource-owner.tsx";
 import { useSession, useSignOut } from "@/lib/session.ts";
 import { useWorkspace, useWorkspaces } from "@/lib/workspace.ts";
 import { awaitsApproval } from "@/screens/tool-activity.ts";
@@ -129,9 +129,15 @@ export function Sidebar({ onFocusPage }: { onFocusPage: () => void }) {
 				<>
 					<Separator orientation="vertical" />
 					<div className="flex min-w-0 flex-1 flex-col">
-						{owner ? (
+						{owner && "bot" in owner && !owner.bot.defaultProjectId ? (
+							<div className="p-4">
+								<Text size="sm" weight="medium" className="block truncate">
+									{owner.bot.name}
+								</Text>
+							</div>
+						) : owner ? (
 							<OwnerSidebar
-								key={resourceProjectId(owner)}
+								key={"bot" in owner ? owner.bot.id : owner.project.id}
 								owner={owner}
 								selectedChatId={chat}
 								page={ownerPage}
@@ -214,13 +220,13 @@ function useSidebarTarget(): { owner?: ResourceOwner; approvals: boolean } {
 	const { data: projects } = useProjects();
 	const matchRoute = useMatchRoute();
 	const bot = address === undefined ? undefined : findBot(bots, address);
-	if (bot?.permissions.talk && bot.defaultProjectId) return { owner: { bot }, approvals: false };
+	if (bot?.permissions.talk) return { owner: { bot }, approvals: false };
 	const project = slug === undefined ? undefined : findProject(projects, slug);
 	if (project?.isMember) return { owner: { project }, approvals: false };
 	return { approvals: !!matchRoute({ to: "/$workspace/approvals", fuzzy: true }) };
 }
 
-/** The shell only reserves the second column while it has content. */
+/** Reserve the chat column even while a bot's personal project is opening. */
 export function useNestedSidebarOpen(): boolean {
 	const { owner, approvals } = useSidebarTarget();
 	return approvals || owner !== undefined;

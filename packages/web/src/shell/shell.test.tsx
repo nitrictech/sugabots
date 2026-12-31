@@ -991,6 +991,21 @@ describe("a project's chats", () => {
 		await screen.findByText("No chats yet");
 	});
 
+	it("offers to retry unavailable runs instead of saying the project is empty", async () => {
+		onWideScreen();
+		client.api.automations.projectRuns.mockReturnValue(
+			Effect.fail(new BadRequest({ message: userText`Runs unavailable` })),
+		);
+		mount(`/suga/projects/${sales.slug}`);
+		const retry = await screen.findByRole("button", { name: "Retry automation runs" });
+		expect(screen.queryByText("No chats yet")).toBeNull();
+		client.api.automations.projectRuns.mockReturnValue(
+			Effect.succeed({ items: [], nextCursor: null }),
+		);
+		fireEvent.click(retry);
+		await screen.findByText("No chats yet");
+	});
+
 	it("refreshes the sidebar immediately and once more for the rest of a burst", async () => {
 		onWideScreen();
 		const updates = controlledEventStream();
@@ -1447,6 +1462,18 @@ describe("routes", () => {
 			name: new RegExp(`^${personalAssistant.name}`),
 		});
 		expect(assistant.getAttribute("aria-current")).toBeNull();
+	});
+
+	it("keeps the picker available while opening a bot for the first time", async () => {
+		onWideScreen();
+		client.api.bots.list.mockReturnValue(Effect.succeed([{ ...triager, defaultProjectId: null }]));
+		const opening = pendingAnswer();
+		client.api.bots.open.mockReturnValue(opening.effect);
+		mount("/suga");
+		await screen.findByRole("combobox", { name: `Bot: ${triager.name}` });
+		expect(screen.queryByLabelText(`Message ${triager.name}`)).toBeNull();
+		opening.answer(Effect.succeed({ projectId: triager.defaultProjectId }));
+		await screen.findByLabelText(`Message ${triager.name}`);
 	});
 
 	it("keeps the new chat with the bot it opened on once that bot is unpinned", async () => {

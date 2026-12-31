@@ -124,13 +124,15 @@ export function useProjectMembers(projectId: string) {
  * The members who reach the project: in a project members made, its members; in
  * a bot's default project, whoever reaches the bot.
  */
-export function useMembersReachingProject(projectId: string) {
+export function useMembersReachingProject(projectId: string | undefined) {
 	return useQuery({
 		queryKey: ["project-members", projectId, "reaching"],
-		queryFn: ({ signal }) =>
-			Effect.runPromise(client.api.projects.listMembersReaching({ params: { projectId } }), {
-				signal,
-			}),
+		queryFn: projectId
+			? ({ signal }) =>
+					Effect.runPromise(client.api.projects.listMembersReaching({ params: { projectId } }), {
+						signal,
+					})
+			: skipToken,
 	});
 }
 

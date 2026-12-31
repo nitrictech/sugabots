@@ -79,6 +79,34 @@ export const NewBotChat = meta.story({
 	},
 });
 
+/** A late audience and a wrapped model notice leave the heading and message in place. */
+export const ProjectParticipantsOnPhone = meta.story({
+	globals: { viewport: { value: "iphone5", isRotated: false } },
+	loaders: [() => ({ bots: Promise.withResolvers<void>() })],
+	beforeEach({ msw, loaded }) {
+		msw.use(
+			http.get(`${import.meta.env.VITE_API_URL}/projects/${revenue.id}/bots`, async () => {
+				await loaded.bots.promise;
+				return HttpResponse.json([{ ...growthDesk, model: null }, accountManager, leadResearcher]);
+			}),
+		);
+	},
+	render: () => <StoryApp path={`/${storyWorkspace.slug}/projects/${revenue.slug}/new`} />,
+	play: async ({ canvas, loaded }) => {
+		await canvas.findByRole("group", { name: "Loading participants" });
+		await document.fonts.ready;
+		const heading = canvas.getByRole("heading", { name: "Start a chat in Revenue" });
+		const editor = canvas.getByRole("textbox", { name: "Message Revenue" });
+		const headingTop = heading.getBoundingClientRect().top;
+		const editorTop = editor.getBoundingClientRect().top;
+		loaded.bots.resolve();
+		await canvas.findByRole("note");
+		await expect(await canvas.findByRole("group", { name: /Growth Desk/ })).toBeVisible();
+		await expect(Math.abs(heading.getBoundingClientRect().top - headingTop)).toBeLessThanOrEqual(1);
+		await expect(Math.abs(editor.getBoundingClientRect().top - editorTop)).toBeLessThanOrEqual(1);
+	},
+});
+
 /** Above a landscape keyboard the first choice may extend past the bottom of the header. */
 export const MentionAboveTheKeyboard = meta.story({
 	globals: { viewport: { value: "phoneOnItsSide", isRotated: false } },

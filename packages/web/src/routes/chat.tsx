@@ -11,6 +11,7 @@ import type { StagedChange } from "@/screens/staged.ts";
 import { EmptyPage } from "@/shell/Page.tsx";
 import { PageTitle } from "@/shell/PageTitle.tsx";
 import { buttonVariants } from "@/ui/primitives/button.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { lazyNamed } from "./lazy-screen.tsx";
 import { type ChatSearch, focusOf, stagedOf, stagedSearchOf } from "./search.ts";
 
@@ -83,7 +84,7 @@ function useChatSearchProps(search: ChatSearch, navigate: (change: SearchChange)
 
 /**
  * A screen of a chat, once `place` has found where it is and who it
- * is with; while it loads nothing, and if it cannot be found, why.
+ * is with. Mention a longer wait and explain why a chat couldn't open.
  */
 export function ChatScreen<Place>({
 	place: { found, isPending, error },
@@ -94,7 +95,15 @@ export function ChatScreen<Place>({
 }) {
 	const { user: signedIn } = useSession();
 
-	if (isPending) return <PageTitle title="Chat" />;
+	if (isPending)
+		return (
+			<>
+				<PageTitle title="Chat" />
+				<Text role="status" data-page-loading="" size="xs" tone="muted" className="m-auto">
+					Loading chat…
+				</Text>
+			</>
+		);
 	if (!found) return <ChatNotFound error={error} />;
 	if (!signedIn) return null;
 	return children(found, signedIn);

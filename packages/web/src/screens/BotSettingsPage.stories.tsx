@@ -177,7 +177,9 @@ export const ContactCard = meta.story({
 		const trail = await canvas.findByRole("navigation", { name: "Breadcrumb" });
 		await expect(within(trail).getByRole("link", { name: growthDesk.name })).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Settings", level: 1 })).toBeInTheDocument();
-		await expect(canvas.getByRole("heading", { name: "Built-in tools" })).toBeInTheDocument();
+		await expect(
+			await canvas.findByRole("heading", { name: "Built-in tools" }),
+		).toBeInTheDocument();
 		await expect(canvas.getByRole("heading", { name: "Connectors" })).toBeInTheDocument();
 		await expect(canvas.getByRole("textbox", { name: "Name" })).toHaveValue(growthDesk.name);
 		await expect(canvas.getByRole("textbox", { name: "Description" })).toBeInTheDocument();

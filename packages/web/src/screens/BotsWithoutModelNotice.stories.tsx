@@ -71,11 +71,13 @@ export const AboveTheKeyboard = UnavailableModel.extend({
 		document.documentElement.style.setProperty("--visible-height", `${height}px`);
 		await waitFor(() => {
 			const header = canvas.getByRole("link", { name: /^Back to/ }).getBoundingClientRect();
-			expect(draft.getBoundingClientRect().top).toBeGreaterThanOrEqual(header.bottom);
-			expect(notice.getBoundingClientRect().top).toBeGreaterThan(
-				draft.getBoundingClientRect().bottom,
-			);
-			expect(notice.getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+			const editor = draft.getBoundingClientRect();
+			const reason = notice.getBoundingClientRect();
+			// The reason sits above a new draft and below an existing chat's draft.
+			const [first, second] = editor.top < reason.top ? [editor, reason] : [reason, editor];
+			expect(first.top).toBeGreaterThanOrEqual(header.bottom);
+			expect(second.top).toBeGreaterThan(first.bottom);
+			expect(second.bottom).toBeLessThanOrEqual(height);
 		});
 	},
 });

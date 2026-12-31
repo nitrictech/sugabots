@@ -263,6 +263,104 @@ function serveRequestedDeck() {
 describe("a project's chat", () => {
 	const link = `/suga/projects/${project.slug}/${chatId}`;
 
+	it("hides a refused chat even when listed and reopens it when access returns", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		client.api.chats.get.mockReturnValue(
+			Effect.fail(new NotFound({ message: userText`No such chat` })),
+		);
+		mount(link);
+		await screen.findByText("Chat not found");
+		expect(screen.queryByText(result.content)).toBeNull();
+
+		client.api.chats.get.mockReturnValue(Effect.succeed(chats[chatId]));
+		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+		await screen.findByText(result.content);
+	});
+
+	it("opens a chat from its own response while the project list is loading", async () => {
+		onWideScreen();
+		client.api.chats.projectChats.mockReturnValue(Effect.never);
+		mount(link);
+		await screen.findByText(result.content);
+		expect(client.api.chats.get).toHaveBeenCalledOnce();
+	});
+
+	it("keeps chat titles visible through another member's role change but rechecks them on yours", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		mount(`/suga/projects/${project.slug}`);
+		await screen.findByText(chat.title);
+
+		client.api.chats.projectChats.mockClear().mockReturnValue(Effect.never);
+		updates.emit(
+			streamEvent("reach.changed", { about: { kind: "membership", memberId: robin.id } }),
+		);
+		await waitFor(() => expect(client.api.chats.projectChats).toHaveBeenCalled());
+		expect(screen.getByText(chat.title)).toBeDefined();
+
+		updates.emit(streamEvent("reach.changed", { about: { kind: "membership", memberId: sam.id } }));
+		await waitFor(() => expect(screen.queryByText(chat.title)).toBeNull());
+	});
+
+	it("keeps a rename open when someone joins but acts on lost access even during that refresh", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		mount(link);
+		open(await screen.findByRole("button", { name: `More for ${chat.title}` }));
+		fireEvent.click(await screen.findByRole("menuitem", { name: "Rename chat" }));
+		const name = await screen.findByRole("textbox", { name: "Name" });
+		fireEvent.change(name, { target: { value: "Pricing plans" } });
+
+		client.api.chats.projectChats.mockClear().mockReturnValue(Effect.never);
+		updates.emit(
+			streamEvent("reach.changed", { about: { kind: "project", projectId: project.id } }),
+		);
+		await waitFor(() => expect(client.api.chats.projectChats).toHaveBeenCalled());
+		expect(screen.getByDisplayValue("Pricing plans")).toBeDefined();
+
+		client.api.chats.projectChats.mockReturnValue(
+			Effect.fail(new NotFound({ message: userText`No such project` })),
+		);
+		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+		await waitFor(() => expect(screen.queryByDisplayValue("Pricing plans")).toBeNull());
+	});
+
+	it("keeps a recent chat through a refresh and removes it immediately on deletion", async () => {
+		onWideScreen();
+		localStorage.setItem(
+			`sugabots-recent-chats:${sam.id}:${project.workspaceId}`,
+			JSON.stringify([{ chatId, projectId: project.id }]),
+		);
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		mount("/suga/approvals");
+		fireEvent.click(await screen.findByRole("button", { name: "Search" }));
+		const search = within(await screen.findByRole("dialog", { name: "Search" }));
+		await search.findByText(chat.title);
+		const refresh = pendingAnswer();
+		client.api.chats.projectChats.mockReturnValue(refresh.effect);
+		await act(async () => updates.emit(streamEvent("chat.changed", { chatId })));
+		await waitFor(() => expect(client.api.chats.projectChats).toHaveBeenCalledTimes(2));
+		expect(search.getByText(chat.title)).toBeDefined();
+		const recheck = pendingAnswer();
+		client.api.chats.projectChats.mockReturnValue(recheck.effect);
+		updates.emit(
+			streamEvent("reach.changed", {
+				about: { kind: "project", projectId: project.id, deletedChatId: chatId },
+			}),
+		);
+		await waitFor(() => expect(search.queryByText(chat.title)).toBeNull());
+		await act(async () => {
+			refresh.answer(Effect.succeed({ chats: [listedChat(chat)], automations: [], runs: [] }));
+			recheck.answer(Effect.fail(new NotFound({ message: userText`No such project` })));
+		});
+		expect(search.queryByText(chat.title)).toBeNull();
+	});
+
 	it("lets a Contributor following a link resolve a chat without offering deletion", async () => {
 		onWideScreen();
 		client.api.projects.list.mockReturnValue(
@@ -325,16 +423,36 @@ describe("a project's chat", () => {
 		client.api.chats.projectChats.mockReturnValue(
 			Effect.fail(new NotFound({ message: userText`No such project` })),
 		);
-		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+		updates.emit(streamEvent("chat.changed", { chatId }));
 		await waitFor(() => expect(search.queryByText(chat.title)).toBeNull());
 		expect(search.queryByText("Old title")).toBeNull();
 	});
 
-	it("drops a deleted chat from an open link when its history becomes unavailable", async () => {
+	it("keeps the project shortcut stable while loading and follows the open chat until deletion", async () => {
 		const updates = controlledEventStream();
 		client.events.workspace.mockReturnValue(updates.stream);
-		mount(link);
+		onWideScreen();
+		const earlier = { ...chat, id: "0199a3a0-0000-7000-8000-0000000003e6", title: "Earlier" };
+		localStorage.setItem(
+			`sugabots-recent-chats:${sam.id}:${project.workspaceId}`,
+			JSON.stringify([{ chatId: earlier.id, projectId: project.id }]),
+		);
+		const listing = pendingAnswer();
+		client.api.chats.projectChats.mockReturnValue(listing.effect);
+		const home = `/suga/projects/${project.slug}`;
+		mount(home);
+		const sidebar = within(await screen.findByRole("navigation", { name: "Projects and bots" }));
+		const shortcut = () => sidebar.getByRole("link", { name: project.name }).getAttribute("href");
+		await waitFor(() => expect(shortcut()).toBe(home));
+		listing.answer(
+			Effect.succeed({ chats: [listedChat(chat), listedChat(earlier)], automations: [], runs: [] }),
+		);
+		const openChat = await screen.findByText(chat.title);
+		expect(shortcut()).toBe(home);
+		fireEvent.click(openChat);
 		await screen.findByText(result.content);
+		expect(shortcut()).toBe(link);
+
 		client.api.chats.get.mockReturnValue(
 			Effect.fail(new NotFound({ message: userText`No such chat` })),
 		);
@@ -348,6 +466,7 @@ describe("a project's chat", () => {
 		);
 		await screen.findByText("Chat not found");
 		expect(screen.queryByText(result.content)).toBeNull();
+		expect(shortcut()).toBe(home);
 	});
 
 	it("shows an edit request as a card naming its file and bot, whose View opens the file at the request", async () => {
@@ -1093,7 +1212,8 @@ describe("a project's automation feed, at its own address", () => {
 		servePrivateBots();
 		mount(feedPage);
 
-		const automations = await screen.findByRole("link", { name: "Automations" });
+		const page = within(await screen.findByRole("main"));
+		const automations = await page.findByRole("link", { name: "Automations" });
 		expect(automations.getAttribute("href")).toBe(`/suga/projects/${project.slug}/automations`);
 		await screen.findByText(`${lead.name} answers new questions.`, { exact: false });
 	});

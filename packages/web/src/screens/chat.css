@@ -5,6 +5,21 @@
 	container-type: size;
 }
 
+/* Anchor the draft in the available height. The greeting grows up, help and
+ * recent chats grow down. Home leaves more room below for its chat list. */
+@utility min-h-chat-greeting {
+	min-height: calc(50cqh - 3rem);
+	&:has(~ [data-recent-chats]:not(:empty)) {
+		min-height: calc(50cqh - 10rem);
+	}
+}
+
+/* Leave space for the draft and a three-line notice on short phones.
+ * The greeting can still shrink further when the keyboard opens. */
+@utility max-h-new-chat-greeting {
+	max-height: clamp(11rem, 100cqh - 15.5rem, 62cqh);
+}
+
 /* Keep just the face and name when a phone still has room for those two lines. */
 @custom-variant short-greeting (@container (height < 9rem));
 /* A tall composer and a four-line reply hint need 13rem above a phone keyboard. */

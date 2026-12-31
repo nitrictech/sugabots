@@ -11,6 +11,7 @@ import { DirectoriesMenu, RecentChats, WorkspaceItems } from "@/shell/WorkspaceI
 import { buttonVariants } from "@/ui/primitives/button.tsx";
 import { Row } from "@/ui/primitives/layout.tsx";
 import { Sidebar, SidebarContent } from "@/ui/primitives/sidebar.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 
 /** Each column becomes its own page on a phone, with global search in both headers. */
 function MobilePage({
@@ -79,7 +80,13 @@ export function MobileOwner({ owner }: { owner: ResourceOwner }) {
 	return (
 		<MobilePage owner title={ownerName(owner)}>
 			<div className="flex min-h-0 flex-1 flex-col">
-				<OwnerSidebar owner={owner} phone page={undefined} selectedChatId={undefined} />
+				{"bot" in owner && !owner.bot.defaultProjectId ? (
+					<Text role="status" size="sm" tone="muted" className="m-auto">
+						Opening {owner.bot.name}…
+					</Text>
+				) : (
+					<OwnerSidebar owner={owner} phone page={undefined} selectedChatId={undefined} />
+				)}
 			</div>
 		</MobilePage>
 	);

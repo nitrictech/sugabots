@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { readStoredJson, writeStored } from "@/lib/browser-storage.ts";
 import { projectChatsQuery } from "@/lib/chats.ts";
 import { type ResourceOwner, resourcePermissions } from "@/lib/resource-owner.tsx";
+import { useSession } from "@/lib/session.ts";
 
 /** More than search shows, so leaving out the open chat, or one no longer reached, still fills it. */
 const MAX_KEPT = 10;
@@ -45,15 +46,48 @@ export function useListedRecentChats(
 	const lists = useQueries({
 		queries: projects.map((projectId) => projectChatsQuery(workspaceId, projectId)),
 	});
+	const unavailable = lists.filter(
+		(list) => list.isLoadingError || (list.isPending && list.isPaused),
+	);
+	const missing = new Set<string>();
 	const rows: { owner: ResourceOwner; listed: ListedChat }[] = [];
+	const pending: string[] = [];
 	for (const { owner, chatId, projectId } of reachable) {
 		const list = lists[projects.indexOf(projectId)];
-		if (!list?.isSuccess || list.fetchStatus !== "idle") continue;
-		const listed = list.data.chats.find(({ chat }) => chat.id === chatId);
-		if (listed) rows.push({ owner, listed });
-		if (rows.length === limit) break;
+		if (!list || unavailable.includes(list)) continue;
+		const listed = list.data?.chats.find(({ chat }) => chat.id === chatId);
+		// A cached list may predate the visit. Once checked, a missing chat needs no space.
+		if (!listed && !list.isPending && (!list.isFetching || list.isFetchedAfterMount)) {
+			if (list.isFetchedAfterMount && !list.isStale) missing.add(chatId);
+			continue;
+		}
+		// Earlier visits can disappear. Only make a link clickable once its position is known.
+		if (listed && !pending.length) rows.push({ owner, listed });
+		else pending.push(chatId);
+		if (rows.length + pending.length === limit) break;
 	}
-	return rows;
+
+	const memberId = useSession().user?.id;
+	useEffect(() => {
+		if (!memberId || !workspaceId || !missing.size) return;
+		// Read again to keep any visits recorded in another tab.
+		const saved = readRecentChats(memberId, workspaceId);
+		const remaining = saved.filter(({ chatId }) => !missing.has(chatId));
+		if (remaining.length < saved.length) {
+			writeStored(recentChatsKey(memberId, workspaceId), JSON.stringify(remaining));
+		}
+	}, [memberId, workspaceId, missing]);
+
+	return {
+		rows,
+		pending,
+		retry:
+			unavailable.length && rows.length + pending.length < limit
+				? () => {
+						for (const list of unavailable) void list.refetch();
+					}
+				: undefined,
+	};
 }
 
 /**

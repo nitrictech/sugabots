@@ -106,7 +106,7 @@ function ConnectorList({ owner, signInError }: { owner: ResourceOwner; signInErr
 						<Text>{noMatchesLabel("connectors", search.query)}</Text>
 					)}
 					{!ownWaits && <ConnectorsSettings matchedIds={matchedIds} owner={owner} />}
-					{"project" in owner || (canManage && own.data?.length) ? (
+					{!own.isPending && ("project" in owner || (canManage && own.data?.length)) ? (
 						<ProjectBotsConnectors matchedIds={matchedIds} owner={owner} />
 					) : null}
 				</>
