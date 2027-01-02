@@ -12,7 +12,7 @@ import { Effect, ErrorReporter, Schema } from "effect";
 import type { ComputerProviderStore } from "../../../computers/computer-provider-store.ts";
 import { Computers } from "../../../computers/computers.ts";
 import type { ProjectComputers } from "../../../computers/project-computers.ts";
-import type { RunEffect } from "../../../database/database.ts";
+import type { Database, RunEffect } from "../../../database/database.ts";
 import type { ComputerApprovalTarget } from "../../../proofs/approved.ts";
 import { type Failed, failed } from "../failed.ts";
 
@@ -87,6 +87,8 @@ export interface TurnComputer {
 /** {@link TurnComputer}, with the bot's place in it, for tools that work from there. */
 export interface ComputerAtPlace extends TurnComputer {
 	readonly place: Place;
+	/** A fresh, unguessable path for each file the provider stages in the computer. */
+	readonly stagingPath: Effect.Effect<string>;
 }
 
 /**
@@ -117,20 +119,28 @@ export function openOncePerTurn(
 	};
 }
 
-class ComputerApprovalContext {
-	readonly target: ComputerApprovalTarget;
+/** A connector call working on a computer, including the proof to repeat before delivery. */
+export class ComputerCallContext {
+	readonly target: ComputerApprovalTarget | undefined;
+	readonly current: Effect.Effect<ComputerApprovalTarget, DomainError, Database>;
 
-	constructor(context: Record<string, unknown>, target: ComputerApprovalTarget) {
+	constructor(
+		context: Record<string, unknown>,
+		target: ComputerApprovalTarget | undefined,
+		current: Effect.Effect<ComputerApprovalTarget, DomainError, Database>,
+	) {
 		Object.assign(this, context);
 		this.target = target;
+		this.current = current;
 	}
-}
 
-export function withComputerApproval(
-	context: Record<string, unknown>,
-	approved: ComputerApprovalTarget | undefined,
-) {
-	return approved ? new ComputerApprovalContext(context, approved) : context;
+	recheck(opened: StepOpened) {
+		return Effect.flatMap(this.current, (target) =>
+			target.computer !== null && matchesComputerApproval(opened, target)
+				? Effect.void
+				: Effect.fail(new ApprovalNeeded()),
+		);
+	}
 }
 
 export function matchesComputerApproval(
@@ -143,6 +153,28 @@ export function matchesComputerApproval(
 			? opened.madeInStep
 			: opened.record === expected.computer && opened.computer.id === expected.machine)
 	);
+}
+
+export async function openForConnectorCall(
+	computer: TurnComputer,
+	context: unknown,
+): Promise<StepOpened | Failed> {
+	let opened: StepOpened;
+	try {
+		opened = await computer.open();
+	} catch (cause) {
+		if (cause instanceof Computers.Unavailable || cause instanceof ComputerUseEnded)
+			return failed(cause.userMessage);
+		throw cause;
+	}
+	if (
+		context instanceof ComputerCallContext &&
+		context.target &&
+		!matchesComputerApproval(opened, context.target)
+	) {
+		throw new ApprovalNeeded();
+	}
+	return opened;
 }
 
 /**
@@ -158,20 +190,8 @@ export async function inComputer<A>(
 	) => Effect.Effect<A, Computers.Unavailable | Computers.FileFailed>,
 	context: unknown,
 ): Promise<A | Failed> {
-	let opened: StepOpened;
-	try {
-		opened = await computer.open();
-	} catch (cause) {
-		if (cause instanceof Computers.Unavailable || cause instanceof ComputerUseEnded)
-			return failed(cause.userMessage);
-		throw cause;
-	}
-	if (
-		context instanceof ComputerApprovalContext &&
-		!matchesComputerApproval(opened, context.target)
-	) {
-		throw new ApprovalNeeded();
-	}
+	const opened = await openForConnectorCall(computer, context);
+	if (!("computer" in opened)) return opened;
 	return computer.run(
 		work(opened.computer).pipe(
 			Effect.catchTags({

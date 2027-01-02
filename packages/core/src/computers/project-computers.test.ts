@@ -1,9 +1,10 @@
 import { ComputerUnavailable } from "@sugabots/contracts/errors/computers";
 import { eq, inArray } from "drizzle-orm";
-import { DateTime, type Duration, Effect, Exit, Fiber, Layer, Redacted, Scope } from "effect";
+import { Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { afterAll, afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { query, transaction } from "../database/database.ts";
 import {
+	blockedHost,
 	computer,
 	computerDestruction,
 	computerLease,
@@ -17,7 +18,6 @@ import { Egress } from "../providers/network/egress.ts";
 import { unimplemented } from "../testing.ts";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
-import { ComputerSignIn } from "./computer-sign-in.ts";
 import type { Computers } from "./computers.ts";
 import { sweepIdleComputers } from "./project-computers.test-support.ts";
 import { ProjectComputers } from "./project-computers.ts";
@@ -84,7 +84,6 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 			headers: digest ? { "docker-content-digest": digest } : {},
 		});
 	}) as typeof fetch;
-	const signedInAs = new Map<string, ComputerSignIn.Source>();
 
 	const startProcess = () =>
 		runOnPostgres(
@@ -97,12 +96,7 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 						ComputerProviderStore.layer,
 					),
 				),
-				Effect.provide([
-					Layer.succeed(ComputerSignIn.Service, {
-						forProject: ({ projectId }) => Effect.sync(() => signedInAs.get(projectId)),
-					}),
-					unimplemented(Egress.Service, { providers: { for: () => registryFetch } }),
-				]),
+				Effect.provide(unimplemented(Egress.Service, { providers: { for: () => registryFetch } })),
 			),
 		);
 	const [projectComputers, providers] = await startProcess();
@@ -152,13 +146,6 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 		holdLabelledLookups: () => released(provider.holdLabelledLookups()),
 		/** Holds every opening of the computer `id` at its provider from now on until released. */
 		holdOpening: (id: Computers.ComputerId) => released(provider.holdOpening(id)),
-		holdNetworkUpdates: () => released(provider.holdNetworkUpdates()),
-		/** What the project's computer is signed in with from now on. */
-		signInAs: (
-			signedIn: ComputerSignIn.SignedIn | undefined,
-			inProject = project,
-			revision = inProject.projectId,
-		) => void signedInAs.set(inProject.projectId, { revision, load: Effect.succeed(signedIn) }),
 		/** Another project of the workspace, with no computer yet. */
 		addProject: async (slug: string): Promise<ProjectComputers.Project> => {
 			const added = await onDatabase((db) =>
@@ -790,17 +777,26 @@ describe("a project's computer, over an in-memory provider", () => {
 		});
 	});
 
-	describe("signing in", () => {
-		const signedInUntil = (token: string, expiresIn: Duration.Input) => ({
-			credentials: [
-				{
-					host: "github.com",
-					pathPrefix: "/acme/",
-					header: "Authorization",
-					value: Redacted.make(token),
-				},
-			],
-			expiresAt: DateTime.addDuration(DateTime.nowUnsafe(), expiresIn),
+	describe("network settings", () => {
+		const block = (workspaceId: string) =>
+			onDatabase((db) => db.insert(blockedHost).values({ workspaceId, host: "example.com" }));
+		const unblock = (workspaceId: string) =>
+			onDatabase((db) => db.delete(blockedHost).where(eq(blockedHost.workspaceId, workspaceId)));
+
+		it("refuses to reopen a signed-in computer until the provider clears its old settings", async () => {
+			const world = await startWorld();
+			const opened = await world.open();
+			const legacy = {
+				revision: JSON.stringify(["open", [], "github/1"]),
+				refreshAtMillis: Date.now() + 60_000,
+			};
+			await onDatabase((db) =>
+				db.update(computer).set({ appliedSettings: legacy }).where(eq(computer.id, opened.record)),
+			);
+			world.provider.failNetworkUpdates(1);
+			await expect(world.open()).rejects.toBeInstanceOf(ComputerUnavailable);
+			expect((await world.open()).computer.id).toBe(opened.computer.id);
+			expect(theOnly(world.provider.computers()).networks).toHaveLength(2);
 		});
 
 		it("admits the next call after another process applies the current settings", async () => {
@@ -808,40 +804,37 @@ describe("a project's computer, over an in-memory provider", () => {
 			const { project, projectComputers } = world;
 			const otherProcess = await world.startProcess();
 			const provider = await world.enabledProvider();
-			const original = signedInUntil("Bearer original", "2 hours");
-			const updated = signedInUntil("Bearer updated", "2 hours");
-			world.signInAs(original, project, "original");
 			const opened = await world.open();
 			const check = () =>
 				runOnPostgres(projectComputers.checkSettings(project, provider.id, opened));
 			await check();
 
-			world.signInAs(updated, project, "updated");
+			await block(project.workspaceId);
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
 			await runOnPostgres(otherProcess.applyNetwork(project));
 			await check();
 
-			world.signInAs(original, project, "original");
+			await unblock(project.workspaceId);
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
 			world.provider.failNetworkUpdates(1);
 			await runOnPostgres(otherProcess.applyNetwork(project));
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
-			world.signInAs(updated, project, "updated");
+			await block(project.workspaceId);
 			await expect(check()).rejects.toBeInstanceOf(ComputerUnavailable);
-			world.signInAs(original, project, "original");
+			await unblock(project.workspaceId);
 			await runOnPostgres(otherProcess.applyNetwork(project));
 			await check();
 		});
 
-		it("refreshes changed settings on renewal before the old sign-in is due", async () => {
+		it("retries a failed network change on renewal", async () => {
 			const world = await startWorld();
 			const { project, projectComputers } = world;
 			const otherProcess = await world.startProcess();
 			const provider = await world.enabledProvider();
-			world.signInAs(signedInUntil("Bearer original", "2 hours"), project, "original");
 			const opened = await world.open();
+			await block(project.workspaceId);
+			world.provider.failNetworkUpdates(1);
 			await runOnPostgres(otherProcess.applyNetwork(project));
-			world.signInAs(signedInUntil("Bearer updated", "2 hours"), project, "updated");
 
 			const turnScope = Scope.makeUnsafe();
 			onTestFinished(() => Effect.runPromise(Scope.close(turnScope, Exit.void)));
@@ -850,14 +843,13 @@ describe("a project's computer, over an in-memory provider", () => {
 			await expect
 				.poll(() => runOnPostgres(otherProcess.checkSettings(project, provider.id, opened)))
 				.toBeUndefined();
-			expect(
-				theOnly(world.provider.computers())
-					.networks.at(-1)
-					?.credentials.map(({ value }) => Redacted.value(value)),
-			).toEqual(["Bearer updated"]);
+			expect(theOnly(world.provider.computers()).networks.at(-1)).toEqual({
+				kind: "open",
+				blockedHosts: ["example.com", "*.example.com"],
+			});
 		});
 
-		it("keeps a computer with no sign-in available on renewal without updating its network", async () => {
+		it("leaves unchanged network settings alone on renewal", async () => {
 			const world = await startWorld();
 			const { project, projectComputers } = world;
 			const provider = await world.enabledProvider();
@@ -869,110 +861,6 @@ describe("a project's computer, over an in-memory provider", () => {
 
 			await runOnPostgres(projectComputers.checkSettings(project, provider.id, opened));
 			expect(theOnly(world.provider.computers()).networks).toHaveLength(1);
-		});
-
-		it("keeps admitting calls during and after a failed refresh of the same sign-in", async () => {
-			const world = await startWorld();
-			const { project, projectComputers } = world;
-			const provider = await world.enabledProvider();
-			world.signInAs(signedInUntil("Bearer original", "5 minutes"));
-			const opened = await world.open();
-			world.signInAs(signedInUntil("Bearer renewed", "2 hours"));
-			const refreshing = world.holdNetworkUpdates();
-			world.provider.failNetworkUpdates(1);
-
-			const turnScope = Scope.makeUnsafe();
-			onTestFinished(() => Effect.runPromise(Scope.close(turnScope, Exit.void)));
-			await runOnPostgres(projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
-			await refreshing.started(1);
-			const check = () => projectComputers.checkSettings(project, provider.id, opened);
-			const duringRefresh = await runOnPostgres(Effect.exit(check()));
-			refreshing.release();
-			await expect.poll(() => fibersRunningIn(turnScope)).toBe(0);
-
-			expect(duringRefresh).toEqual(Exit.void);
-			await runOnPostgres(check());
-			world.signInAs(undefined);
-			await world.open();
-			expect(theOnly(world.provider.computers()).networks).toHaveLength(1);
-
-			world.signInAs(signedInUntil("Bearer renewed", "2 hours"));
-			await world.open();
-			expect(
-				theOnly(world.provider.computers())
-					.networks.at(-1)
-					?.credentials.map(({ value }) => Redacted.value(value)),
-			).toEqual(["Bearer renewed"]);
-		});
-
-		it("retries a sign-in when it could not get credentials on first open", async () => {
-			const world = await startWorld();
-			world.signInAs(undefined);
-			await world.open();
-
-			world.signInAs(signedInUntil("Bearer available", "2 hours"));
-			await world.open();
-			expect(
-				theOnly(world.provider.computers()).networks.map(({ credentials }) =>
-					credentials.map(({ value }) => Redacted.value(value)),
-				),
-			).toEqual([[], ["Bearer available"]]);
-		});
-
-		it("signs in again, on a renewal, only the computers whose sign-in is near expiry", async () => {
-			const world = await startWorld();
-			const durable = world.project;
-			const expiring = await world.addProject("expiring");
-			world.signInAs(signedInUntil("Bearer durable at opening", "2 hours"), durable);
-			world.signInAs(signedInUntil("Bearer expiring at opening", "5 minutes"), expiring);
-			const durableComputer = await world.open(TURN, durable);
-			const expiringComputer = await world.open(TURN, expiring);
-			world.signInAs(signedInUntil("Bearer durable renewed", "2 hours"), durable);
-			world.signInAs(signedInUntil("Bearer expiring renewed", "2 hours"), expiring);
-			const refreshing = world.holdOpening(expiringComputer.computer.id);
-			const refreshed = world.provider.nextNetwork(expiringComputer.computer.id);
-			// The turn's scope, open until the case ends, so nothing the renewal started is cut short.
-			const turnScope = Scope.makeUnsafe();
-			onTestFinished(() => Effect.runPromise(Scope.close(turnScope, Exit.void)));
-
-			await runOnPostgres(world.projectComputers.renew(TURN).pipe(Scope.provide(turnScope)));
-			await refreshing.started(1);
-			refreshing.release();
-			await refreshed;
-			await expect.poll(() => fibersRunningIn(turnScope)).toBe(0);
-
-			const tokensGiven = (id: Computers.ComputerId) =>
-				world.provider
-					.computers()
-					.find((held) => held.id === id)
-					?.networks.map(({ credentials }) =>
-						credentials.map(({ value }) => Redacted.value(value)),
-					);
-			expect(tokensGiven(durableComputer.computer.id)).toEqual([["Bearer durable at opening"]]);
-			expect(tokensGiven(expiringComputer.computer.id)).toEqual([
-				["Bearer expiring at opening"],
-				["Bearer expiring renewed"],
-			]);
-		});
-
-		it("gives the computer the project's sign-in when it opens, and none when the project has none", async () => {
-			const world = await startWorld();
-			const signedIn = await world.addProject("signed-in");
-			world.signInAs(signedInUntil("Bearer at opening", "2 hours"), signedIn);
-
-			await world.open(TURN, signedIn);
-			await world.open(TURN, world.project);
-
-			const credentialsGiven = world.provider.computers().map(({ spec, networks }) => ({
-				project: spec.labels["sugabots.project"],
-				tokens: networks.flatMap(({ credentials }) =>
-					credentials.map(({ value }) => Redacted.value(value)),
-				),
-			}));
-			expect(credentialsGiven).toEqual([
-				{ project: signedIn.projectId, tokens: ["Bearer at opening"] },
-				{ project: world.project.projectId, tokens: [] },
-			]);
 		});
 	});
 });

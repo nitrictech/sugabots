@@ -1,6 +1,5 @@
 import { SystemWorkAuthentication } from "@sugabots/core/authentication/system-work";
 import { ComputerProviderStore } from "@sugabots/core/computers/computer-provider-store";
-import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
 import { Computers } from "@sugabots/core/computers/computers";
 import { ProjectComputers } from "@sugabots/core/computers/project-computers";
 import { Database, layer as databaseLayer, query } from "@sugabots/core/database/database";
@@ -89,7 +88,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 		// Like the real providers, `open` and `pause` ignore interruption: the
 		// provider carries on once asked, whether or not the caller waits.
 		const fakeProvider: Computers.Provider = {
-			capabilities: { sleepKeeps: "disk", credentials: "host-and-path", blocksHosts: true },
+			capabilities: { sleepKeeps: "disk", blocksHosts: true },
 			networkMode: "open",
 			check: Effect.void,
 			create: () =>
@@ -197,7 +196,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 					ComputerProviderStore.layer,
 				),
 			),
-			Effect.provide([ComputerSignIn.none, unimplemented(Egress.Service, {})]),
+			Effect.provide(unimplemented(Egress.Service, {})),
 		);
 		const aProcess = () => runOnPostgres(processServices);
 
@@ -484,7 +483,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			}
 		});
 
-		it("revives a late lease and renews it again while sign-in is still waiting", async () => {
+		it("revives a late lease and renews it again while the network check is still waiting", async () => {
 			await open();
 			const [record] = await onDatabase((db) =>
 				db
@@ -503,14 +502,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				db.update(computerLease).set({ expiresAt: expiredAt }).where(ownLease),
 			);
 
-			const signingIn = held();
-			beforeProviderAccess = signingIn.wait;
+			const checkingNetwork = held();
+			beforeProviderAccess = checkingNetwork.wait;
 			await runOnPostgres(
 				Effect.scoped(
 					Effect.gen(function* () {
 						yield* TestClock.setTime(now);
 						yield* projectComputers.renew(HOLDER);
-						yield* Effect.promise(() => signingIn.hasStarted);
+						yield* Effect.promise(() => checkingNetwork.hasStarted);
 						try {
 							const [revived] = yield* query((db) =>
 								db.select().from(computerLease).where(ownLease),
@@ -526,7 +525,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 							);
 							expect(renewed?.expiresAt.getTime()).toBeGreaterThan(expiresSoon.getTime());
 						} finally {
-							signingIn.finish();
+							checkingNetwork.finish();
 						}
 					}),
 				).pipe(Effect.provide(TestClock.layer())),

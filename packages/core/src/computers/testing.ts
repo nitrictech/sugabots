@@ -7,19 +7,11 @@ import { holdTransaction } from "../database/testing.ts";
 import { Ids } from "../ids/ids.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { unimplemented } from "../testing.ts";
-import { ComputerSignIn } from "./computer-sign-in.ts";
 import { Computers } from "./computers.ts";
 import { workVolume } from "./implementations/opensandbox.ts";
 
-/**
- * What a project's computer is signed in with and reaches the internet
- * through, for a test that never makes one, such as one that deletes a bot
- * whose default project has none: any use dies.
- */
-export const noComputers = Layer.mergeAll(
-	unimplemented(ComputerSignIn.Service, {}),
-	unimplemented(Egress.Service, {}),
-);
+/** A test that never makes a computer needs no network access. */
+export const noComputers = unimplemented(Egress.Service, {});
 
 export const localComputerEgress = unimplemented(Egress.Service, {
 	providers: { for: () => fetch },
@@ -79,8 +71,6 @@ export function removeWorkVolumes(workNames: Iterable<string>) {
 	if (present.length > 0) execFileSync("docker", ["volume", "rm", ...present]);
 }
 
-type Network = Parameters<Computers.Computer["setNetwork"]>[0];
-
 /** A computer as {@link inMemoryComputers} holds it, which a test reads to see what the provider was asked for. */
 export interface HeldComputer {
 	readonly id: Computers.ComputerId;
@@ -89,7 +79,7 @@ export interface HeldComputer {
 	readonly madeFrom: string;
 	readonly spec: Computers.Spec;
 	/** Every network it was given, oldest first. */
-	readonly networks: readonly Network[];
+	readonly networks: readonly Computers.Reach[];
 	/** The files put in it, by path. */
 	readonly uploads: ReadonlyMap<string, Uint8Array>;
 }
@@ -161,7 +151,7 @@ export function inMemoryComputers(
 ) {
 	type Held = { -readonly [Key in keyof HeldComputer]: HeldComputer[Key] } & {
 		uploads: Map<string, Uint8Array>;
-		networks: Network[];
+		networks: Computers.Reach[];
 		stoppedForGood: boolean;
 	};
 	const inventories = new Map<string, Map<Computers.ComputerId, Held>>();
@@ -174,17 +164,15 @@ export function inMemoryComputers(
 		return inventory;
 	};
 	const downloads = new Map<string, Uint8Array>();
-	const networkWaiters = new Map<Computers.ComputerId, Array<(network: Network) => void>>();
 	let created = 0;
 	let creationHold: Effect.Effect<void> | undefined;
 	let labelledLookupHold: Effect.Effect<void> | undefined;
-	let networkUpdateHold: Effect.Effect<void> | undefined;
 	const openingHolds = new Map<Computers.ComputerId, Effect.Effect<void>>();
 	let answerCommand = (
 		_computerId: Computers.ComputerId,
 		_command: string,
 		_options: Computers.ExecOptions,
-	) => 0;
+	): number | { exitCode: number; stdout: string } => 0;
 	let destroyFailures = 0;
 	let networkFailures = 0;
 	const missing = (id: Computers.ComputerId) =>
@@ -200,8 +188,14 @@ export function inMemoryComputers(
 		id,
 		exec: (command, options) =>
 			Effect.sync(() => {
-				const none = { text: "", truncated: false };
-				return { exitCode: answerCommand(id, command, options), stdout: none, stderr: none };
+				const answer = answerCommand(id, command, options);
+				const { exitCode, stdout } =
+					typeof answer === "number" ? { exitCode: answer, stdout: "" } : answer;
+				return {
+					exitCode,
+					stdout: { text: stdout, truncated: false },
+					stderr: { text: "", truncated: false },
+				};
 			}),
 		readFile: unsupported("readFile"),
 		writeFile: unsupported("writeFile"),
@@ -215,7 +209,6 @@ export function inMemoryComputers(
 		endpoint: unsupported("endpoint"),
 		setNetwork: (network) =>
 			Effect.gen(function* () {
-				if (networkUpdateHold) yield* networkUpdateHold;
 				if (networkFailures > 0) {
 					networkFailures -= 1;
 					return yield* new Computers.Unavailable({
@@ -224,8 +217,6 @@ export function inMemoryComputers(
 					});
 				}
 				held.get(id)?.networks.push(network);
-				for (const wake of networkWaiters.get(id) ?? []) wake(network);
-				networkWaiters.delete(id);
 			}),
 	});
 
@@ -235,7 +226,6 @@ export function inMemoryComputers(
 		return {
 			capabilities: {
 				sleepKeeps: options.sleepKeeps ?? "disk",
-				credentials: "host-and-path",
 				blocksHosts: true,
 			},
 			networkMode: access.networkMode,
@@ -354,28 +344,16 @@ export function inMemoryComputers(
 		failNetworkUpdates: (count: number) => {
 			networkFailures = count;
 		},
-		holdNetworkUpdates: (): ProviderHold => {
-			const { hold, wait } = holdCalls(() => {
-				if (networkUpdateHold === wait) networkUpdateHold = undefined;
-			});
-			networkUpdateHold = wait;
-			return hold;
-		},
 		/** The provider loses the computer, as when its operator deletes it. */
 		lose: (id: Computers.ComputerId) => {
 			for (const inventory of inventories.values()) inventory.delete(id);
 		},
 		/** How many computers the provider has made, at every endpoint, those it no longer has included. */
 		made: () => created,
-		/** The exit code of each command run in the computer with this id from now on; success by default. */
+		/** The exit code, and any output, of each command run from now on; success by default. */
 		answerCommandsWith: (answer: typeof answerCommand) => {
 			answerCommand = answer;
 		},
-		/** Resolves with the next network the computer is given. */
-		nextNetwork: (id: Computers.ComputerId) =>
-			new Promise<Network>((resolve) => {
-				networkWaiters.set(id, [...(networkWaiters.get(id) ?? []), resolve]);
-			}),
 	};
 }
 

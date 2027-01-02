@@ -2,7 +2,7 @@ export { GitHubRequestFailed } from "@sugabots/contracts/errors/connectors";
 
 import { createHmac, createSign, timingSafeEqual } from "node:crypto";
 import { GitHubRequestFailed } from "@sugabots/contracts/errors/connectors";
-import { Clock, DateTime, Effect, Redacted, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import type { GitHubAppOwner } from "../../../database/schema.ts";
 import type { EgressHttpClient } from "../../network/egress.ts";
 
@@ -53,7 +53,7 @@ const APP_PERMISSIONS = {
 
 export type Permissions = { readonly [K in keyof typeof APP_PERMISSIONS]?: "read" | "write" };
 
-/** What a computer's reads are signed in with: enough to clone, fetch, and look at issues, pull requests and CI. */
+/** What the connector uses to read issues, pull requests and CI. */
 export const READ_PERMISSIONS: Permissions = {
 	contents: "read",
 	pull_requests: "read",
@@ -204,12 +204,7 @@ export const uninstall = (http: EgressHttpClient, app: AppIdentity, installation
 		),
 	);
 
-const AccessToken = Schema.Struct({ token: Schema.String, expires_at: Schema.String });
-
-interface AccessToken {
-	readonly token: string;
-	readonly expiresAt: DateTime.Utc;
-}
+const AccessToken = Schema.Struct({ token: Schema.String });
 
 /**
  * A token for the installation's repositories `repositoryIds`, or every one
@@ -229,12 +224,7 @@ export const accessToken = (
 			}),
 		),
 		Effect.flatMap(decoded(AccessToken)),
-		Effect.map(
-			(made): AccessToken => ({
-				token: made.token,
-				expiresAt: DateTime.makeUnsafe(made.expires_at),
-			}),
-		),
+		Effect.map(({ token }) => token),
 	);
 
 const Repositories = Schema.Struct({
@@ -262,7 +252,7 @@ interface Repository {
 /** The repositories the installation reaches. */
 export const repositories = (http: EgressHttpClient, app: InstalledApp) =>
 	Effect.gen(function* () {
-		const { token } = yield* accessToken(http, app, { permissions: { metadata: "read" } });
+		const token = yield* accessToken(http, app, { permissions: { metadata: "read" } });
 		const listed: Repository[] = [];
 		for (let page = 1; listed.length < MAX_LISTED_REPOSITORIES; page++) {
 			const { repositories, total_count } = yield* call(
@@ -852,9 +842,4 @@ export interface GitCredential {
 /** The `Authorization` header's value that signs git in over HTTP with `credential`. */
 export function basicAuthorizationValue({ username, token }: GitCredential) {
 	return `Basic ${Buffer.from(`${username}:${token}`).toString("base64")}`;
-}
-
-/** {@link basicAuthorizationValue}, kept out of logs. */
-export function redactedBasicAuthorization(credential: GitCredential) {
-	return Redacted.make(basicAuthorizationValue(credential));
 }

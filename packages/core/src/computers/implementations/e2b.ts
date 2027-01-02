@@ -67,9 +67,6 @@ export const fromE2b = (
 	return {
 		capabilities: {
 			sleepKeeps: "memory",
-			// E2B Cloud adds headers by host. E2B Embed, at its own endpoints,
-			// leaves resolving them to E2B's enterprise orchestrator.
-			credentials: access.endpoints ? "none" : "host",
 			blocksHosts: false,
 		},
 		networkMode: access.networkMode,
@@ -254,16 +251,10 @@ export const fromE2b = (
 						Computers.checkedEndpoint(egress, endpoint).pipe(Effect.mapError(unavailable)),
 					),
 				),
-			setNetwork: (network) =>
+			setNetwork: (reach) =>
 				Effect.tryPromise({
-					try: async () => {
-						// One update replaces both the hosts and the rules, so they are
-						// always set together.
-						await sandbox.updateNetwork({
-							...networkRulesOf(network.reach),
-							rules: credentialRules(network.credentials),
-						});
-					},
+					// Clear header rules installed by older servers, even if the hosts did not change.
+					try: () => sandbox.updateNetwork({ ...networkRulesOf(reach), rules: {} }),
 					catch: unavailable,
 				}),
 		};
@@ -301,20 +292,6 @@ async function run(
 		if (cause instanceof TimeoutError) return finished(null);
 		throw cause;
 	}
-}
-
-/**
- * E2B's header rules for `credentials`, by host. E2B matches hosts only, so
- * credentials have no `pathPrefix` by the time they get here.
- */
-function credentialRules(credentials: readonly Computers.Credential[]) {
-	const headersByHost = new Map<string, Record<string, string>>();
-	for (const { host, header, value } of credentials) {
-		headersByHost.set(host, { ...headersByHost.get(host), [header]: Redacted.value(value) });
-	}
-	return Object.fromEntries(
-		[...headersByHost].map(([host, headers]) => [host, [{ transform: { headers } }]]),
-	);
 }
 
 /**

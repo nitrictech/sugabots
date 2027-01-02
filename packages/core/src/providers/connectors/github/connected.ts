@@ -1,8 +1,8 @@
 import { type DomainError, userText } from "@sugabots/errors";
 import { Effect, ErrorReporter, Schema } from "effect";
-import type { ComputerSignIn } from "../../../computers/computer-sign-in.ts";
 import type { ConnectorRow, GitHubConnectorSettings } from "../../../database/schema.ts";
 import type { EgressHttpClient } from "../../network/egress.ts";
+import { fetchBundle, type Transfer } from "./fetch.ts";
 import * as GitHub from "./github.ts";
 import * as GitHubReads from "./github-reads.ts";
 
@@ -13,9 +13,8 @@ export const BOT_BRANCH_PREFIX = "sugabots/";
 const TOKEN_USERNAME = "x-access-token";
 
 /**
- * A project's GitHub app as the turns and computer working on the project use
- * it: each token is for its account's installation, and only for its
- * repositories.
+ * A project's GitHub App. Each token is for its account's installation and
+ * only for repositories the project selected.
  */
 export class Connected {
 	readonly connector: ConnectorRow;
@@ -27,6 +26,7 @@ export class Connected {
 	/** The login GitHub shows for what the connector's app writes. */
 	private readonly botLogin: string;
 	private readonly http: EgressHttpClient;
+	private readonly git: EgressHttpClient;
 	/** Reaches where GitHub's API redirects to, such as a job's log at its storage. */
 	private readonly storage: EgressHttpClient;
 
@@ -34,7 +34,7 @@ export class Connected {
 		connector: ConnectorRow,
 		app: GitHub.InstalledApp,
 		settings: GitHubConnectorSettings,
-		clients: { api: EgressHttpClient; storage: EgressHttpClient },
+		clients: { api: EgressHttpClient; storage: EgressHttpClient; git: EgressHttpClient },
 	) {
 		this.connector = connector;
 		this.app = app;
@@ -42,6 +42,7 @@ export class Connected {
 		this.repositories = settings.repositories.map((one) => one.path);
 		this.ids = new Map(settings.repositories.map((one) => [one.path, one.id]));
 		this.http = clients.api;
+		this.git = clients.git;
 		this.storage = clients.storage;
 	}
 
@@ -67,41 +68,16 @@ export class Connected {
 
 	/** A read-only token for the connector's repositories. */
 	readToken() {
-		return Effect.map(
-			GitHub.accessToken(this.http, this.app, {
-				repositoryIds: [...this.ids.values()],
-				permissions: GitHub.READ_PERMISSIONS,
-			}),
-			(token) => token.token,
-		);
+		return GitHub.accessToken(this.http, this.app, {
+			repositoryIds: [...this.ids.values()],
+			permissions: GitHub.READ_PERMISSIONS,
+		});
 	}
 
-	/**
-	 * What the computer of the project the turn works in reads the repositories with: git's sign-in to the
-	 * account's paths, added outside the computer by its provider. Nothing for
-	 * GitHub's API, whose paths don't all name the account: bots read through
-	 * the connector's tools instead.
-	 */
-	computerSignIn() {
-		return Effect.map(
-			GitHub.accessToken(this.http, this.app, {
-				repositoryIds: [...this.ids.values()],
-				permissions: { contents: "read", metadata: "read" },
-			}),
-			(token): ComputerSignIn.SignedIn => ({
-				credentials: [
-					{
-						host: new URL(GitHub.WEB_URL).host,
-						pathPrefix: `/${this.account}/`,
-						header: "Authorization",
-						value: GitHub.redactedBasicAuthorization({
-							username: TOKEN_USERNAME,
-							token: token.token,
-						}),
-					},
-				],
-				expiresAt: token.expiresAt,
-			}),
+	/** A self-contained Git bundle from this repository alone. */
+	fetchRepository<E, R>(repository: string, transfer: Transfer<E, R>) {
+		return Effect.flatMap(this.tokenFor(repository, { contents: "read" }), (token) =>
+			fetchBundle(this.git, repository, { username: TOKEN_USERNAME, token }, transfer),
 		);
 	}
 
@@ -236,7 +212,6 @@ export class Connected {
 				permissions,
 			}),
 		).pipe(
-			Effect.map(({ token }) => token),
 			Effect.catchIf(
 				(failure) =>
 					failure.status === UNGRANTED_PERMISSIONS_STATUS &&

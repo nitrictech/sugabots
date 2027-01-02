@@ -191,7 +191,7 @@ export class NotGitHubConnector
 	}
 }
 
-/** A second GitHub app for a project, whose computer can be signed in to only one account there. */
+/** The project already has a GitHub App. */
 export class ProjectHasGitHubConnector
 	extends Schema.TaggedError<ProjectHasGitHubConnector>()("ProjectHasGitHubConnector", {})
 	implements DomainError

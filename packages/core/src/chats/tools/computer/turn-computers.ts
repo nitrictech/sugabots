@@ -232,7 +232,7 @@ export const make = Effect.gen(function* () {
 					attach,
 					sharing,
 				});
-				return { note: NO_COMPUTER_NOTE, atPlace: undefined, signsIn: false, asksForHosts: false };
+				return { note: NO_COMPUTER_NOTE, atPlace: undefined, asksForHosts: false };
 			}
 			const project = { workspaceId, projectId };
 			const at = computers.forAccess(provider.access);
@@ -301,7 +301,6 @@ export const make = Effect.gen(function* () {
 				return {
 					note: NO_COMPUTER_NOTE,
 					atPlace: undefined,
-					signsIn: false,
 					asksForHosts: false,
 				};
 			}
@@ -312,6 +311,7 @@ export const make = Effect.gen(function* () {
 				atPlace: {
 					run,
 					place,
+					stagingPath: Effect.map(ids.random, (id) => `/tmp/sugabots-${id}`),
 					open: async () => {
 						const checkedProvider = await run(
 							operation(
@@ -329,7 +329,6 @@ export const make = Effect.gen(function* () {
 						return bindComputer(checkedProvider).open();
 					},
 				},
-				signsIn: at.capabilities.credentials !== "none",
 				asksForHosts: reach.kind === "allowed-hosts-only",
 			};
 		});
@@ -459,8 +458,6 @@ export interface Step {
 	readonly note: string | undefined;
 	/** The computer and the bot's place in it, when the bot may use it, for other tools that work there. */
 	readonly atPlace: ComputerAtPlace | undefined;
-	/** Whether the computer's provider signs its requests in, outside it. */
-	readonly signsIn: boolean;
 	/** Whether the computer reaches only the hosts allowed it, so the bot may ask for more. */
 	readonly asksForHosts: boolean;
 }

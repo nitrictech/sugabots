@@ -23,7 +23,7 @@ export function pushTool(
 ) {
 	return {
 		push_branch: tool({
-			description: `Push a commit from a git checkout in the computer to a branch of one of the connector's repositories. Commit your work first, and pass the commit's full hash. The branch must start with ${BOT_BRANCH_PREFIX}. The checkout must have its full history: if it is shallow, run git fetch --unshallow first. GitHub refuses changes to .github/workflows. Pushing to the branch of an open pull request updates it; for a new branch, call open_pull_request once it's pushed.`,
+			description: `Push a commit from a git checkout in the computer to a branch of one of the connector's repositories. Commit your work first, and pass the commit's full hash. The branch must start with ${BOT_BRANCH_PREFIX}. The checkout must have its full history. GitHub refuses changes to .github/workflows. Pushing to the branch of an open pull request updates it. For a new branch, call open_pull_request once it's pushed.`,
 			inputSchema: Schema.Struct({
 				repository: repositorySchema,
 				branch: botBranchSchema,
@@ -116,7 +116,7 @@ function bundleCommit(
 				break;
 			case SHALLOW_EXIT_CODE:
 				return failed(
-					userText`The checkout is a shallow clone. Run git fetch --unshallow there, then push again.`,
+					userText`The checkout is a shallow clone. Apply your changes in a full clone, then push again.`,
 				);
 			case MISSING_COMMIT_EXIT_CODE:
 				return failed(userText`The checkout doesn't contain that commit.`);

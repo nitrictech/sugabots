@@ -18,6 +18,7 @@ import {
 } from "../../../providers/connectors/github/github-tools.ts";
 import type { ComputerAtPlace } from "../computer/tools.ts";
 import { type OfferedTool, offeredTool } from "../connector-catalog.ts";
+import { fetchTool } from "./fetch-tool.ts";
 import { issueTools } from "./issue-tools.ts";
 import { pullRequestTools } from "./pull-request-tools.ts";
 import { pushTool } from "./push-tool.ts";
@@ -40,7 +41,7 @@ export function gitHubTools({
 	connected: Connected;
 	turnId: string;
 	botId: string;
-	/** Undefined when the turn has no computer, so pushes are refused. */
+	/** Undefined when the turn has no computer, so fetches and pushes are refused. */
 	computer: ComputerAtPlace | undefined;
 	run: RunEffect<Database>;
 }): Record<string, OfferedTool> {
@@ -48,6 +49,7 @@ export function gitHubTools({
 	const context = toolContext({ connected, turnId, botId, run });
 	// Every tool the connector describes, so one described without being built doesn't compile.
 	const tools: Record<GitHubToolName, Tool> = {
+		...fetchTool(context, computer),
 		...pushTool(context, computer),
 		...pullRequestTools(context),
 		...issueTools(context),
@@ -64,7 +66,8 @@ export function gitHubTools({
 			const [key, offered] = offeredTool(offering, described, tools[described.name]);
 			offered.resolveApprovalTargets = (input) =>
 				resolveGitHubTargets(connected, described.name, input, "toolCall");
-			if (computer && described.name === "push_branch") offered.usesComputer = () => true;
+			if (computer && (described.name === "push_branch" || described.name === "fetch_repository"))
+				offered.usesComputer = () => true;
 			return [key, offered];
 		}),
 	);
@@ -118,12 +121,24 @@ const isMissingTarget = (error: unknown) => {
 };
 
 /** What the model is told of the bot's GitHub connector with the turn. */
-export function gitHubNote(connected: Connected, signedIn: boolean): string {
+export function gitHubNote(connected: Connected, hasComputer: boolean): string {
 	const listed = connected.repositories
 		.map((repository) => `${repository} (https://github.com/${repository}.git)`)
 		.join(", ");
-	const reading = signedIn
-		? "In the computer, git clone and fetch of them are signed in to read, outside the computer, without a token. There is no gh; read issues, pull requests and checks with the connector's tools."
-		: "The computer isn't signed in to them, so only public ones can be cloned.";
-	return `Your GitHub connector, ${connected.connector.handle}, works on: ${listed}. ${reading} Nothing on your computer can push: commit your work, then use ${connected.connector.handle}'s push_branch with the commit's hash and a branch under ${BOT_BRANCH_PREFIX}, then open_pull_request. Stack a chain of pull requests, each based on the branch of the one below, with create_stack, and put more on top of a stack with add_to_stack. Change a pull request you opened with update_pull_request, or push to its branch again; answer its reviewers with comment_on_pull_request and reply_to_code_comment. Review others' with review_pull_request. Work on issues with comment_on_issue, open_issue and update_issue, and acknowledge what you were asked with react. When a check fails, read why with list_check_runs and get_job_log.`;
+	const { handle, toolAccess } = connected.connector;
+	const computer = [];
+	if (hasComputer) {
+		computer.push(
+			"Plain git runs without the connector's sign-in. Other bots using this computer can read the copies you leave there.",
+		);
+		if (toolAccess.fetch_repository !== "off")
+			computer.push("Use fetch_repository to clone or fetch private code.");
+		if (toolAccess.push_branch !== "off")
+			computer.push(
+				`Commit your work, then use ${handle}'s push_branch with the commit's hash and a branch under ${BOT_BRANCH_PREFIX}, then open_pull_request.`,
+			);
+	} else {
+		computer.push("You have no computer to fetch code to or push from in this turn.");
+	}
+	return `Your GitHub connector ${handle} can use ${listed || "no repositories yet"}. ${computer.join(" ")} Stack a chain of pull requests, each based on the branch of the one below, with create_stack, and put more on top of a stack with add_to_stack. Change a pull request you opened with update_pull_request, or push to its branch again. Answer its reviewers with comment_on_pull_request and reply_to_code_comment. Review others' with review_pull_request. Work on issues with comment_on_issue, open_issue and update_issue, and acknowledge what you were asked with react. When a check fails, read why with list_check_runs and get_job_log.`;
 }

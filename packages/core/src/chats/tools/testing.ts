@@ -18,7 +18,6 @@ export const NO_TURN = {
 	chatId: CHAT_ID,
 	files: { read: () => Effect.die(new Error("No chat files in this test")) },
 	computer: undefined,
-	computerSignsIn: false,
 };
 
 export async function catalogReachFixture() {

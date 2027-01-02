@@ -12,7 +12,6 @@ import type { Computers } from "./computers.ts";
 
 const BLOCKS_HOSTS: Computers.Capabilities = {
 	sleepKeeps: "disk",
-	credentials: "host",
 	blocksHosts: true,
 };
 

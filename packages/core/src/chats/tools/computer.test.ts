@@ -15,21 +15,16 @@ import {
 	seedWorkspace,
 } from "../../authentication/seed.test-support.ts";
 import { ComputerProviderStore } from "../../computers/computer-provider-store.ts";
-import { ComputerSignIn } from "../../computers/computer-sign-in.ts";
 import { Computers } from "../../computers/computers.ts";
 import { ProjectComputers } from "../../computers/project-computers.ts";
-import {
-	inMemoryComputers,
-	localComputerEgress,
-	noComputers,
-	removeWorkVolumes,
-} from "../../computers/testing.ts";
+import { noComputers, removeWorkVolumes } from "../../computers/testing.ts";
 import { allowedHost, computerProvider, projectBot } from "../../database/schema.ts";
 import { closeDatabase, onDatabase, runOnPostgres } from "../../database/testing.ts";
 import { ChatFileStore } from "../../files/chat-file-store.ts";
 import { authenticators, principals } from "../../proofs/world.test-support.ts";
 import {
 	destroyWorkspaceComputers,
+	inMemoryTurnComputers,
 	localComputerTools,
 	stepOnComputer,
 } from "./computer/testing.ts";
@@ -82,39 +77,7 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 		const bot = await seedBot(workspaceId, { usesComputer: true, createdById: memberId });
 		const chatId = await seedProjectChat(workspaceId, bot.defaultProject, memberId);
 		const as = principals(await authenticators());
-		const providers = await runOnPostgres(
-			Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
-		);
-		await runOnPostgres(
-			providers.create(workspaceId, {
-				createdById: memberId,
-				provider: {
-					settings: {
-						builtIn: "opensandbox",
-						serverUrl: "https://computers.example.com",
-						image: "sugabots-computer:dev",
-					},
-					enabled: true,
-					apiKey: "never-used",
-				},
-			}),
-		);
-		const provider = inMemoryComputers();
-		const computers = await runOnPostgres(
-			Effect.provide(TurnComputers.Service, TurnComputers.layerNoDeps).pipe(
-				Effect.provide([
-					ProjectComputers.layerNoDeps,
-					ComputerProviderStore.layer,
-					ChatFileStore.layer,
-				]),
-				Effect.provide([
-					provider.layer,
-					ComputerProviderStore.layer,
-					ComputerSignIn.none,
-					localComputerEgress,
-				]),
-			),
-		);
+		const { provider, computers } = await inMemoryTurnComputers(workspaceId, memberId);
 		const workspace = await mkdtemp(join(tmpdir(), "computer-folders-"));
 		const localPath = (path: string) => path.replace("/workspace", workspace);
 		const oldChat = join(localPath("/workspace/threads"), chatId);
@@ -257,36 +220,9 @@ describe.skipIf(!process.env.DATABASE_URL)("computer tool step lifetimes", () =>
 		const bot = await seedBot(workspaceId, { usesComputer: true, createdById: memberId });
 		const chatId = await seedProjectChat(workspaceId, bot.defaultProject, memberId);
 		const principal = await principals(await authenticators()).botFor(memberId, bot.id, chatId);
-		const providers = await runOnPostgres(
-			Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
-		);
-		const settings = {
-			builtIn: "opensandbox",
-			serverUrl: "https://computers.example.com",
-			image: "sugabots-computer:dev",
-			networkMode: "allowed-hosts-only",
-		} as const;
-		const configured = await runOnPostgres(
-			providers.create(workspaceId, {
-				createdById: memberId,
-				provider: { settings, enabled: true, apiKey: "never-used" },
-			}),
-		);
-		const provider = inMemoryComputers();
-		const computers = await runOnPostgres(
-			Effect.provide(TurnComputers.Service, TurnComputers.layerNoDeps).pipe(
-				Effect.provide([
-					ProjectComputers.layerNoDeps,
-					ComputerProviderStore.layer,
-					ChatFileStore.layer,
-				]),
-				Effect.provide([
-					provider.layer,
-					ComputerProviderStore.layer,
-					ComputerSignIn.none,
-					localComputerEgress,
-				]),
-			),
+		const { computers, providers, settings, configured } = await inMemoryTurnComputers(
+			workspaceId,
+			memberId,
 		);
 		const scope = Effect.runSync(Scope.make());
 		try {

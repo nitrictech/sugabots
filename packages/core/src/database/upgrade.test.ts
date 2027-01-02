@@ -12,14 +12,12 @@ import { automationsContracts } from "@sugabots/contracts/operations/automations
 import { chatReadsContracts } from "@sugabots/contracts/operations/chat-reads";
 import { chatsContracts } from "@sugabots/contracts/operations/chats";
 import { WorkflowEngines } from "@sugabots/workflow/engine";
-import { sql } from "drizzle-orm";
 import { makeWithDefaults } from "drizzle-orm/effect-postgres";
 import { migrate } from "drizzle-orm/effect-postgres/migrator";
 import {
 	ConfigProvider,
 	Duration,
 	Effect,
-	Fiber,
 	Layer,
 	Logger,
 	ManagedRuntime,
@@ -47,7 +45,6 @@ import { TurnRequests } from "../chats/turns/turns.ts";
 import { prepareDiskClearing } from "../computers/computer-disk-clearing.ts";
 import { ComputerNetwork } from "../computers/computer-network.ts";
 import { ComputerProviderStore } from "../computers/computer-provider-store.ts";
-import { ComputerSignIn } from "../computers/computer-sign-in.ts";
 import { ProjectComputers } from "../computers/project-computers.ts";
 import { inMemoryComputers } from "../computers/testing.ts";
 import { ChatFileStore } from "../files/chat-file-store.ts";
@@ -57,7 +54,6 @@ import { forMessage } from "../notifications/recipients.ts";
 import { blockHost } from "../operations/computers/block-host.ts";
 import { runCommand } from "../operations/computers/use-computer.ts";
 import { viewDesktop } from "../operations/computers/view-desktop.ts";
-import { update as updateConnector } from "../operations/connectors/update.ts";
 import { servedOperations } from "../operations/testing.ts";
 import { usageMonth } from "../operations/workspace/usage-month.ts";
 import type { UserSession } from "../principal.ts";
@@ -65,9 +61,6 @@ import { proveCanReachConnector } from "../proofs/can-use-connector.ts";
 import { proveCanRunAutomations } from "../proofs/project-permissions.ts";
 import { named } from "../proofs/proof.ts";
 import { proveReachesProject } from "../proofs/reaches-project.ts";
-import { ConnectorSignIn } from "../providers/connectors/connector-sign-in.ts";
-import { ConnectorStore } from "../providers/connectors/connector-store.ts";
-import { Connectors } from "../providers/connectors/connectors.ts";
 import { encryptAppCredential } from "../providers/connectors/github/credential.ts";
 import {
 	egressToGitHub,
@@ -77,7 +70,7 @@ import {
 	standInGitHub,
 	WEBHOOK_SECRET,
 } from "../providers/connectors/github/github.test-support.ts";
-import { GitHubSignIn } from "../providers/connectors/github/github-sign-in.ts";
+import { GitHubConnectors } from "../providers/connectors/github/github-connectors.ts";
 import { Egress } from "../providers/network/egress.ts";
 import { Secrets } from "../secrets/secrets.ts";
 import { Streams } from "../streams/streams.ts";
@@ -498,23 +491,11 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			).toEqual([{ to_chat_id: legacy.threads.trip }]);
 		});
 
-		it("keeps the converted project's computer signed in to the shared GitHub repositories", async () => {
-			const signIn = (projectId: string) => readComputerSignIn(upgraded, projectId, github.fetch);
-
-			expect((await signIn(legacy.pods.family))?.credentials).toEqual([
-				expect.objectContaining({
-					host: "github.com",
-					pathPrefix: "/acme/",
-					header: "Authorization",
-				}),
+		it("keeps the selected GitHub repositories in the converted project", async () => {
+			expect(await repositoriesOf(upgraded, legacy.pods.family, github.fetch)).toEqual([
+				"acme/web",
 			]);
-			expect(github.asked.filter(({ path }) => path.endsWith("/access_tokens"))).toEqual([
-				expect.objectContaining({
-					path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
-					body: { repository_ids: [101], permissions: { contents: "read", metadata: "read" } },
-				}),
-			]);
-			expect(await signIn(legacy.pods.notes)).toEqual(ComputerSignIn.NOT_SIGNED_IN);
+			expect(await repositoriesOf(upgraded, legacy.pods.notes, github.fetch)).toBeUndefined();
 		});
 
 		it("keeps the allowed-host tables and drops the staging table", async () => {
@@ -801,7 +782,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						Effect.provide(
 							DesktopViewer.layer.pipe(
 								Layer.provide([
-									ComputerSignIn.none,
 									unimplemented(Egress.Service, { providers: { for: () => fetchComputer } }),
 								]),
 							),
@@ -1915,7 +1895,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			}
 		});
 
-		it("loads upgraded computer folders on first use and rechecks sign-in and network for later calls", async () => {
+		it("loads upgraded computer folders on first use and rechecks the network for later calls", async () => {
 			const projectId = legacy.pods.family;
 			const chatId = legacy.threads.trip;
 			const botId = legacy.bots.planner;
@@ -1928,7 +1908,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 			});
 			const egress = egressToGitHub(github.fetch);
 			const projectComputers = ProjectComputers.layerNoDeps.pipe(
-				Layer.provide([provider.layer, ComputerProviderStore.layer, GitHubSignIn.layer]),
+				Layer.provide([provider.layer, ComputerProviderStore.layer]),
 			);
 			const turnComputers = TurnComputers.layerNoDeps.pipe(
 				Layer.provide([
@@ -1937,9 +1917,6 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 					ComputerProviderStore.layer,
 					ChatFileStore.layer,
 				]),
-			);
-			const connectors = Connectors.layerNoDeps.pipe(
-				Layer.provide([projectComputers, ConnectorStore.layer, ConnectorSignIn.layer]),
 			);
 			const network = ComputerNetwork.layerNoDeps.pipe(
 				Layer.provide([projectComputers, ComputerProviderStore.layer, provider.layer]),
@@ -1985,7 +1962,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						const authenticator = yield* TurnAuthentication.make;
 						const principal = yield* authenticator.authenticate(row.id);
 						const computers = yield* TurnComputers.Service;
-						const step = computers.forStep(principal, {
+						yield* computers.forStep(principal, {
 							workspaceId,
 							projectId,
 							chatId,
@@ -1995,25 +1972,7 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 							naturalBrowsing: false,
 							acceptsImages: false,
 						});
-						// The step's finalizers must run before the transaction closes.
-						const [folderReads] = yield* transaction(
-							Effect.scoped(
-								step.pipe(
-									Effect.andThen(
-										query((db) =>
-											db.execute<{ scans: number }>(
-												sql`select (seq_scan + coalesce(idx_scan, 0))::int as scans
-													from pg_stat_xact_user_tables
-													where schemaname = 'public' and relname = 'computer_folder_move'`,
-												"objects",
-											),
-										),
-									),
-								),
-							),
-						);
-						expect(folderReads?.scans).toBe(0);
-						yield* step;
+						expect(provider.computers()).toHaveLength(0);
 						const command = runCommand.run(
 							principal,
 							{ command: "pwd", timeout_seconds: 30 },
@@ -2023,44 +1982,18 @@ describe.skipIf(!process.env.DATABASE_URL).for<Store>(["postgres", "filesystem"]
 						expect(preparedCollaborationFolders).toBe(true);
 						const [machine] = provider.computers();
 						if (!machine) throw new Error("No computer was opened");
-						expect(machine.networks.at(-1)?.credentials).toHaveLength(1);
-
-						const refresh = provider.holdOpening(machine.id);
-						const switchingOff = yield* Effect.forkScoped(
-							updateConnector.run(
-								member,
-								{
-									projectId,
-									connectorId: legacy.familyGitHubConnector,
-									changes: { enabled: false },
-								},
-								{ kind: "request" },
-							),
-						);
-						yield* Effect.addFinalizer(() => Effect.sync(refresh.release));
-						const started = yield* Effect.raceFirst(
-							Effect.promise(() => refresh.started(1)).pipe(Effect.as(true)),
-							Fiber.join(switchingOff).pipe(Effect.as(false)),
-						);
-						expect(started).toBe(true);
-						expect(yield* command).toMatchObject({ status: "failed" });
-						refresh.release();
-						expect(yield* Fiber.join(switchingOff)).toMatchObject({ enabled: false });
-						expect(machine.networks.at(-1)?.credentials).toEqual([]);
-						expect(yield* command).toMatchObject({ exitCode: 0 });
-
 						const host = "example.com";
-						expect(machine.networks.at(-1)?.reach).toEqual({ kind: "open", blockedHosts: [] });
+						expect(machine.networks.at(-1)).toEqual({ kind: "open", blockedHosts: [] });
 						provider.failNetworkUpdates(1);
 						expect(
 							yield* blockHost.run(member, { workspace: workspaceId, host }, { kind: "request" }),
 						).toMatchObject({
 							blockedHosts: expect.arrayContaining([expect.objectContaining({ host })]),
 						});
-						expect(machine.networks.at(-1)?.reach).toEqual({ kind: "open", blockedHosts: [] });
+						expect(machine.networks.at(-1)).toEqual({ kind: "open", blockedHosts: [] });
 						expect(yield* command).toMatchObject({ status: "failed" });
 					}),
-				).pipe(Effect.provide([turnComputers, connectors, network]), Effect.provide(egress)),
+				).pipe(Effect.provide([turnComputers, network]), Effect.provide(egress)),
 			);
 		});
 	},
@@ -2255,7 +2188,7 @@ it.skipIf(!process.env.DATABASE_URL)(
 );
 
 it.skipIf(!process.env.DATABASE_URL)(
-	"keeps the computer signed in and delivers to the younger personal bot's GitHub trigger",
+	"keeps the GitHub app with the computer and delivers to the younger personal bot's trigger",
 	async () => {
 		const url = upgradeDatabaseUrl(process.env.DATABASE_URL ?? "", "personal_github");
 		const github = standInGitHub(mintsTokens);
@@ -2307,20 +2240,8 @@ it.skipIf(!process.env.DATABASE_URL)(
 			);
 			if (!computer) throw new Error("The upgraded computer is missing");
 			expect(computer.default_of_bot_id).toBe(legacy.bots.helper);
-			expect(
-				(await readComputerSignIn(upgraded, computer.project_id, github.fetch))?.credentials,
-			).toEqual([
-				expect.objectContaining({
-					host: "github.com",
-					pathPrefix: "/acme/",
-					header: "Authorization",
-				}),
-			]);
-			expect(github.asked.filter(({ path }) => path.endsWith("/access_tokens"))).toEqual([
-				expect.objectContaining({
-					path: `/app/installations/${INSTALLATION_ID}/access_tokens`,
-					body: { repository_ids: [101], permissions: { contents: "read", metadata: "read" } },
-				}),
+			expect(await repositoriesOf(upgraded, computer.project_id, github.fetch)).toEqual([
+				"acme/web",
 			]);
 
 			const deliveryId = "personal-issue-after-upgrade";
@@ -2814,16 +2735,13 @@ async function deliverGitHubIssue(upgraded: Upgraded, connectorId: string, deliv
 	});
 }
 
-function readComputerSignIn(upgraded: Upgraded, projectId: string, github: typeof fetch) {
-	return upgraded.run(
-		ComputerSignIn.Service.use((signIns) =>
-			signIns
-				.forProject({ workspaceId: legacy.workspace, projectId })
-				.pipe(
-					Effect.flatMap((signIn) => signIn?.load ?? Effect.succeed(ComputerSignIn.NOT_SIGNED_IN)),
-				),
-		).pipe(Effect.provide(GitHubSignIn.layer.pipe(Layer.provide(egressToGitHub(github))))),
+async function repositoriesOf(upgraded: Upgraded, projectId: string, github: typeof fetch) {
+	const app = await upgraded.run(
+		GitHubConnectors.Service.use((connectors) =>
+			connectors.forProject({ workspaceId: legacy.workspace, projectId }),
+		).pipe(Effect.provide(GitHubConnectors.layer.pipe(Layer.provide(egressToGitHub(github))))),
 	);
+	return app?.repositories;
 }
 
 /** The server's database and blob store on the upgraded database, started as the server starts them. */

@@ -1,11 +1,15 @@
 import type { InputOf } from "@sugabots/contracts/operations";
 import { Effect, Layer, Scope } from "effect";
 import { ComputerProviderStore } from "../../../computers/computer-provider-store.ts";
-import { ComputerSignIn } from "../../../computers/computer-sign-in.ts";
-import type { ProjectComputers } from "../../../computers/project-computers.ts";
-import { localComputerEgress, recordingIds } from "../../../computers/testing.ts";
+import { ProjectComputers } from "../../../computers/project-computers.ts";
+import {
+	inMemoryComputers,
+	localComputerEgress,
+	recordingIds,
+} from "../../../computers/testing.ts";
 import type { Database } from "../../../database/database.ts";
 import { runOnPostgres } from "../../../database/testing.ts";
+import { ChatFileStore } from "../../../files/chat-file-store.ts";
 import {
 	copyChatFile,
 	readFile,
@@ -55,8 +59,34 @@ export async function stepOnComputer(
 	return { step, call };
 }
 
+/** Register an in-memory provider and open turn steps against it. */
+export async function inMemoryTurnComputers(workspaceId: string, memberId: string) {
+	const providers = await runOnPostgres(
+		Effect.provide(ComputerProviderStore.Service, ComputerProviderStore.layer),
+	);
+	const settings = {
+		builtIn: "opensandbox",
+		serverUrl: "https://computers.example.com",
+		image: `sugabots-computer@sha256:${"a".repeat(64)}`,
+		networkMode: "allowed-hosts-only",
+	} as const;
+	const configured = await runOnPostgres(
+		providers.create(workspaceId, {
+			createdById: memberId,
+			provider: { settings, enabled: true, apiKey: "never-used" },
+		}),
+	);
+	const provider = inMemoryComputers();
+	const layer = TurnComputers.layerNoDeps.pipe(
+		Layer.provide([ProjectComputers.layerNoDeps, ComputerProviderStore.layer, ChatFileStore.layer]),
+		Layer.provide([provider.layer, ComputerProviderStore.layer, localComputerEgress]),
+	);
+	const computers = await runOnPostgres(Effect.provide(TurnComputers.Service, layer));
+	return { computers, provider, providers, settings, configured };
+}
+
 export const localComputerTools = (computerIds: Set<string>) =>
-	Layer.mergeAll(ComputerSignIn.none, recordingIds(computerIds), localComputerEgress);
+	Layer.mergeAll(recordingIds(computerIds), localComputerEgress);
 
 export async function destroyWorkspaceComputers(
 	workspaceId: string,

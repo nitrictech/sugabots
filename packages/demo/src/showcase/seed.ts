@@ -15,7 +15,6 @@ import { ProjectAutomations } from "@sugabots/core/chats/automations/project-aut
 import { AutomationRuns } from "@sugabots/core/chats/automations/runs";
 import { AutomationSettlement } from "@sugabots/core/chats/automations/settlement";
 import { ChatEvents } from "@sugabots/core/chats/chat-events";
-import { ComputerSignIn } from "@sugabots/core/computers/computer-sign-in";
 import { layer as databaseLayer, query, transaction } from "@sugabots/core/database/database";
 import { EventOutbox } from "@sugabots/core/database/events/outbox";
 import {
@@ -1745,7 +1744,6 @@ seed.pipe(
 					Secrets.layer,
 					// Leaving and deleting go through the bots' computers; the seed never makes one.
 					Egress.layer,
-					ComputerSignIn.none,
 					seedAccountsLayer,
 					// No server runs, so no stream follows a session to hear it end.
 					Layer.succeed(EventOutbox.Service, { publish: () => Effect.void }).pipe(processLayer),

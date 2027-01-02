@@ -96,8 +96,8 @@ API, so a wrong secret shows up only when a bot first uses it.
 
 ## GitHub
 
-Each project, and so each bot, can have its own **GitHub app**, made for it
-and installed on one GitHub account or organization:
+Each project can have one **GitHub App**, installed on a GitHub account or
+organization.
 
 1. Choose **GitHub** under **Add connector**. Name an **Organization** to own
    the app, or leave it empty to own it yourself, and choose **Make on GitHub**.
@@ -107,11 +107,23 @@ and installed on one GitHub account or organization:
    the installation reaches.
 
 The project's [automations](/docs/automations) can then start on GitHub
-events, and its [computer](/docs/projects#computer) is signed in to read those repositories.
-A project has at most one GitHub app, since its computer can be signed in to
-only one account there. A bot working in a project's chat uses the project's
-GitHub app. Automatic computer sign-in requires every bot with computer
-access to have access to the project's GitHub connector.
+events. Choose which bots can use the connector in this project.
+
+### Fetch private code
+
+Give the bot access to both the GitHub connector and the project's
+[computer](/docs/projects#computer). The connector's `fetch_repository` tool
+clones a selected repository or updates its remote branches and follows new
+tags in an existing checkout. Fetching leaves local branches, existing tags
+and working files alone.
+Sugabots checks the bot's access on each fetch and keeps the GitHub
+credential outside the computer. Plain Git commands run without that sign-in,
+so `git pull`, Git LFS files and submodules don't work for private repositories.
+
+Any bot with computer access can read copies left there. For example, if
+Scout has both permissions and Fig has only computer access, Fig can read
+Scout's copy. Only Scout can fetch new changes. Removing Scout's connector
+access stops future fetches and leaves the copy in place.
 
 ## Look after it
 

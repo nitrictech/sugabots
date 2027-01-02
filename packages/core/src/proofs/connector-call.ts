@@ -7,9 +7,17 @@ import { Turns } from "../chats/turns/turns.ts";
 import { transaction } from "../database/database.ts";
 import type { Call, ResolvedTargets } from "../operations/operation.ts";
 import type { Principal } from "../principal.ts";
-import { needsConnectorApprovalTargets, proveConnectorApproved } from "./approved.ts";
+import {
+	computerApprovalTarget,
+	needsConnectorApprovalTargets,
+	proveConnectorApproved,
+} from "./approved.ts";
 import { proveCanUseChatComputer } from "./can-use-computer.ts";
-import { proveCanUseConnector } from "./can-use-connector.ts";
+import {
+	type CanUseConnector,
+	checkConnectorCallSettings,
+	proveCanUseConnector,
+} from "./can-use-connector.ts";
 import { type Named, named } from "./proof.ts";
 import type { RunsTurn } from "./runs-turn.ts";
 
@@ -65,3 +73,34 @@ export const proveConnectorCall = <P, T, K, X, I>(
 			}),
 		);
 	});
+
+/** A transfer can outlast the execution, grant or tool settings it started with.
+ * The approved call can itself create the computer, so check the machine it opened. */
+export const currentComputerForConnectorCall = <P, T, K>(
+	running: RunsTurn<P, T>,
+	use: CanUseConnector<NoInfer<P>, K>,
+) =>
+	transaction(
+		Effect.gen(function* () {
+			const principal = running.principal.value;
+			if (
+				(principal._tag !== "BotForAsker" && principal._tag !== "AutomationRun") ||
+				use.access === "off"
+			)
+				return yield* new ApprovalRefused();
+			yield* Turns.holdTurnForToolWrite(running);
+			const changed = yield* checkConnectorCallSettings(
+				{
+					turnId: running.turn.value,
+					connectorId: use.reach.connector.value,
+					connectorRevision: use.reach.revision,
+					remoteToolName: use.tool,
+				},
+				{ approvalConnectorAccess: use.access, writeOrDelete: use.writeOrDelete },
+			);
+			if (changed) return yield* new ApprovalRefused();
+			return yield* named(principal.chat, (chat) =>
+				Effect.map(proveCanUseChatComputer(running.principal, chat), computerApprovalTarget),
+			);
+		}),
+	);

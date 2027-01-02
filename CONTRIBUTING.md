@@ -133,6 +133,8 @@ docker compose stop
 Stop every copy of Sugabots and back up the database, keys and any file
 volume together. Keep the encryption key to read saved credentials and the
 signing key to keep sessions. Back up work on provider computers separately.
+If your computers signed in to GitHub, [pause them at the provider](packages/docs/content/deploy-with-docker.mdx#updating)
+for an hour so the old tokens expire before you restart.
 
 Run migrations once before starting the new servers. The migration that
 renames `member` to `user` changes table and column names that older servers

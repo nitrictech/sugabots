@@ -1,33 +1,14 @@
 import { createHmac } from "node:crypto";
 import type { InputOf, OutputOf, RequestOperationName } from "@sugabots/contracts/operations";
-import { eq } from "drizzle-orm";
-import { Deferred, Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebhookAuthentication } from "../../../authentication/webhook.ts";
-import { ConnectorCatalog } from "../../../chats/tools/connector-catalog.ts";
-import { NO_TURN } from "../../../chats/tools/testing.ts";
-import { ComputerProviderStore } from "../../../computers/computer-provider-store.ts";
-import { Computers } from "../../../computers/computers.ts";
-import { ProjectComputers } from "../../../computers/project-computers.ts";
-import {
-	computer,
-	computerLease,
-	connector,
-	connectorGrant,
-	projectBot,
-} from "../../../database/schema.ts";
-import { closeDatabase, onDatabase, runOnPostgres } from "../../../database/testing.ts";
-import { setOnInProject } from "../../../operations/connectors/set-on-in-project.ts";
-import { update } from "../../../operations/connectors/update.ts";
-import { ConnectorSignIn } from "../connector-sign-in.ts";
-import { ConnectorStore } from "../connector-store.ts";
-import { Connectors } from "../connectors.ts";
+import { closeDatabase, runOnPostgres } from "../../../database/testing.ts";
 import type { Connected } from "./connected.ts";
 import {
 	egressToGitHub,
 	type GitHubSetup,
 	gitHubSetupAt,
-	INSTALLATION_ID,
 	installedConnector,
 	json,
 	listsRepositories,
@@ -40,7 +21,6 @@ import {
 } from "./github.test-support.ts";
 import { GitHubConnectors } from "./github-connectors.ts";
 import * as GitHubReads from "./github-reads.ts";
-import { GitHubSignIn } from "./github-sign-in.ts";
 
 /** What GitHub shows the stand-in's app, `acme-sugabots`, as the author of. */
 const BOT_LOGIN = "acme-sugabots[bot]";
@@ -217,165 +197,6 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 			setup.call(await setup.member(memberId), name, input);
 	const project = () => ({ workspaceId: fixture.workspaceId, projectId: fixture.projectId });
 
-	it.each([
-		{ outcome: "on switch-off", refreshFails: false },
-		{ outcome: "at lease renewal after a failed refresh", refreshFails: true },
-	])("takes GitHub credentials away $outcome", async ({ refreshFails }) => {
-		const { workspaceId, projectId, adminId, botId } = await workspaceWithProject("Switching off");
-		const project = { workspaceId, projectId };
-		const connectorId = await installedConnector(setup, { projectId, adminId });
-		await as(adminId)("gitHubConnectors.addRepository", {
-			projectId,
-			connectorId,
-			repository: "acme/web",
-		});
-
-		await onDatabase((db) =>
-			db.insert(projectBot).values({ workspaceId, projectId, botId, computerGranted: true }),
-		);
-		expect(await runOnPostgres(connectors.signInComputer(project))).toBeUndefined();
-		const [source] = await onDatabase((db) =>
-			db.select().from(connector).where(eq(connector.id, connectorId)),
-		);
-		if (!source) throw new Error("Missing GitHub app");
-		await onDatabase((db) =>
-			db
-				.insert(connectorGrant)
-				.values({ projectId, botId, connectorId, addressRevision: source.addressRevision }),
-		);
-		expect(await runOnPostgres(connectors.signInComputer(project))).toBeDefined();
-		const savedProvider = await runOnPostgres(
-			Effect.flatMap(ComputerProviderStore.Service, (providers) =>
-				providers.create(workspaceId, {
-					createdById: adminId,
-					provider: {
-						settings: { builtIn: "opensandbox", serverUrl: "http://computers.test" },
-						enabled: true,
-						apiKey: "computer-provider-key",
-					},
-				}),
-			).pipe(Effect.provide(ComputerProviderStore.layer)),
-		);
-		const id = Computers.ComputerId("running-computer");
-		const computerId = crypto.randomUUID();
-		const holder = { kind: "turn", id: "turn-using-github" } satisfies ProjectComputers.Holder;
-		await onDatabase((db) =>
-			db.insert(computer).values({
-				...project,
-				id: computerId,
-				computerProviderId: savedProvider.id,
-				providerComputerId: id,
-				image: "test",
-			}),
-		);
-		await onDatabase((db) =>
-			db.insert(computerLease).values({
-				computerId,
-				providerComputerId: id,
-				holderKind: holder.kind,
-				holderId: holder.id,
-				expiresAt: new Date(Date.now() + 60_000),
-			}),
-		);
-		const unused = () => Effect.die("This test only refreshes a running computer");
-		let credentials: readonly Computers.Credential[] = [];
-		const credentialsRemoved = Deferred.makeUnsafe<void>();
-		let failRefresh = false;
-		const running: Computers.Computer = {
-			id,
-			exec: unused,
-			readFile: unused,
-			writeFile: unused,
-			downloadFile: unused,
-			uploadFile: unused,
-			endpoint: unused,
-			setNetwork: (network) =>
-				Effect.gen(function* () {
-					if (failRefresh) {
-						return yield* new Computers.Unavailable({
-							provider: "opensandbox",
-							cause: new Error("Could not update the network"),
-						});
-					}
-					credentials = network.credentials;
-					if (credentials.length === 0) yield* Deferred.succeed(credentialsRemoved, undefined);
-				}),
-		};
-		const provider: Computers.Provider = {
-			capabilities: { sleepKeeps: "disk", credentials: "host-and-path", blocksHosts: true },
-			networkMode: "open",
-			check: Effect.void,
-			create: unused,
-			open: () => Effect.succeed({ computer: running, resumed: false }),
-			info: unused,
-			sleep: unused,
-			destroy: unused,
-			labelled: unused,
-		};
-		const projectComputers = ProjectComputers.layerNoDeps.pipe(
-			Layer.provide([
-				ComputerProviderStore.layer,
-				GitHubSignIn.layer,
-				Layer.succeed(Computers.Service, { forAccess: () => provider }),
-			]),
-		);
-		const services = Layer.mergeAll(
-			projectComputers,
-			ConnectorCatalog.layer,
-			Connectors.layerNoDeps.pipe(
-				Layer.provide([ConnectorStore.layer, ConnectorSignIn.layer, projectComputers]),
-			),
-		).pipe(Layer.provide(egressToGitHub(github.fetch)));
-		const principal = await setup.member(adminId);
-		const setEnabled = (enabled: boolean) =>
-			update.run(principal, { projectId, connectorId, changes: { enabled } }, { kind: "request" });
-		const expectedCredentials = [
-			expect.objectContaining({ host: "github.com", pathPrefix: "/acme/" }),
-		];
-
-		await runOnPostgres(
-			Effect.gen(function* () {
-				const computers = yield* ProjectComputers.Service;
-				const tools = yield* ConnectorCatalog.Service;
-				const offered = () =>
-					tools.forTurn(workspaceId, { projectId, ownProjectId: null }, { ...NO_TURN, principal });
-				yield* computers.applyNetwork(project);
-				expect(credentials).toEqual(expectedCredentials);
-				const before = yield* offered();
-				expect(Object.keys(before.tools).length).toBeGreaterThan(0);
-				expect(Object.keys(before.instructions)).toHaveLength(1);
-
-				failRefresh = refreshFails;
-				const switchedOff = yield* setEnabled(false);
-
-				expect(switchedOff.enabled).toBe(false);
-				const after = yield* offered();
-				expect(after.tools).toEqual({});
-				expect(after.instructions).toEqual({});
-				expect(yield* connectors.forProject(project)).toBeUndefined();
-
-				if (refreshFails) {
-					expect(credentials).toEqual(expectedCredentials);
-					failRefresh = false;
-					yield* computers.renew(holder);
-					yield* Deferred.await(credentialsRemoved);
-				}
-				expect(credentials).toEqual([]);
-
-				yield* setEnabled(true);
-				expect(credentials).toEqual(expectedCredentials);
-				for (const on of [false, true]) {
-					yield* setOnInProject.run(
-						principal,
-						{ projectId, botId, connectorId, on, addressRevision: source.addressRevision },
-						{ kind: "request" },
-					);
-					expect(credentials).toEqual(on ? expectedCredentials : []);
-				}
-			}).pipe(Effect.scoped, Effect.provide(services)),
-		);
-	});
-
 	it("lists what the app reaches, for someone who manages the bot's connectors", async () => {
 		const { projectId, adminId, editorId } = fixture;
 
@@ -418,29 +239,6 @@ describe.skipIf(!process.env.DATABASE_URL)("GitHub connectors, against Postgres"
 		).toMatchObject({
 			account: "acme",
 			repositories: [{ repository: "acme/web", addedByName: "Ada" }],
-		});
-	});
-
-	it("signs the computer in to read only the connector's repositories, with git, as its account", async () => {
-		const connected = await runOnPostgres(connectors.forProject(project()));
-		if (!connected) throw new Error("Not connected");
-		github.asked.length = 0;
-
-		const signedIn = await runOnPostgres(connected.computerSignIn());
-
-		expect(signedIn.credentials.map(({ host, pathPrefix }) => ({ host, pathPrefix }))).toEqual([
-			{ host: "github.com", pathPrefix: "/acme/" },
-		]);
-		const [git] = signedIn.credentials;
-		const token = Buffer.from(
-			(git ? Redacted.value(git.value) : "").replace("Basic ", ""),
-			"base64",
-		).toString();
-		expect(token).toMatch(new RegExp(`^x-access-token:token-${INSTALLATION_ID}-\\d+$`));
-		const asked = github.asked.find((request) => request.path.endsWith("/access_tokens"));
-		expect(asked?.body).toEqual({
-			repository_ids: [101],
-			permissions: { contents: "read", metadata: "read" },
 		});
 	});
 
