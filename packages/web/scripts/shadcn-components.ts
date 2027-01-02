@@ -74,6 +74,7 @@ export const shadcnComponents: Record<string, ShadcnComponent> = {
 	button: {
 		description:
 			"Save, submit, cancel, or open something. Use the icon size and Tooltip for an icon-only action. For a pressed state, use Toggle. For related actions, use Button Group.",
+		change: "Default to Nova's small size on desktop and preserve the original size on phones.",
 		examples: {
 			Size: "Match the surrounding controls. Use `icon` for a regular icon button or `icon-sm` in a dense row.",
 			Default: "Use for the primary action.",
