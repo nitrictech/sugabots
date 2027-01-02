@@ -158,6 +158,36 @@ describe("uploading directly to Files", () => {
 		});
 	});
 
+	it("interrupts a pending save and refreshes Files in case the server already saved it", async () => {
+		const uploadId = crypto.randomUUID();
+		const file = new File(["sales"], "sales.csv", { type: "text/csv" });
+		client.api.files.create.mockReturnValue(Effect.never);
+		client.api.chats.removeFile.mockReturnValue(Effect.void);
+		mount(`/suga/projects/${salesProject.slug}/files`);
+		await screen.findByText(salesPlan.title);
+		fireEvent.change(screen.getByLabelText("Files to upload"), { target: { files: [file] } });
+		await answerUpload(0, uploadId);
+		await waitFor(() => expect(client.api.files.create).toHaveBeenCalled());
+		client.api.files.listInProject.mockReturnValue(
+			Effect.succeed([
+				{
+					...salesPlan,
+					id: uploadId,
+					chatId: null,
+					kind: "upload",
+					title: file.name,
+					original: { name: file.name, contentType: file.type, size: file.size },
+				},
+			]),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		await screen.findByText(/Upload canceled/);
+		expect(client.api.chats.removeFile).toHaveBeenCalledWith({
+			params: { projectId: salesProject.id, fileId: uploadId },
+		});
+		await screen.findByText("sales.csv");
+	});
+
 	it("prevents the browser from opening dropped files in a read-only project without uploading them", async () => {
 		apiAnswers({ role: "viewer" });
 		mount(`/suga/projects/${salesProject.slug}/files`);

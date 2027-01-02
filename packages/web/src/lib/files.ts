@@ -121,6 +121,7 @@ export async function createFile(
 				params: { projectId },
 				payload: draft ? { ...source, uploadId: draft.id } : source,
 			}),
+			{ signal: upload?.signal },
 		);
 	} catch (error) {
 		if (draft) removeUnsentAttachment(projectId, draft.id);

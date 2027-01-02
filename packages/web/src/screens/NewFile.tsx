@@ -134,8 +134,8 @@ function uploadSummary(status: UploadStatus) {
 		if (total === 1) return "Uploading 1 file…";
 		return `Uploading files… ${saved} of ${total} saved`;
 	}
+	if (status.canceled) return "Upload canceled. Files already saved stay in the list.";
 	const uploaded = `Uploaded ${saved} ${saved === 1 ? "file" : "files"}`;
-	if (status.canceled) return `Upload canceled. ${uploaded}.`;
 	if (status.errors.length)
 		return saved ? `${uploaded}. ${status.errors.length} failed.` : "Upload failed";
 	return total ? uploaded : "No files found in the selected folders.";

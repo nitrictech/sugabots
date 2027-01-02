@@ -168,7 +168,8 @@ export function useProjectFileUploads(projectId: string) {
 			const remaining = files.values();
 			await Promise.all(Array.from({ length: CONCURRENT_UPLOADS }, () => save(remaining)));
 		}
-		if (saved) {
+		// The server may have committed a save just before cancellation interrupted its response.
+		if (saved || signal.aborted) {
 			// Invalidation alone reuses a first load that started before these files were saved.
 			const list = { queryKey: filesKey(projectId) };
 			void queries.cancelQueries(list).then(() => queries.invalidateQueries(list));
