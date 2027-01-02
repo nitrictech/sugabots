@@ -1,4 +1,9 @@
-import { ASK_IN_PROJECT_TOOL, FILE_READ_TOOL, START_CHAT_TOOL } from "@sugabots/contracts";
+import {
+	ASK_IN_PROJECT_TOOL,
+	FILE_LIST_TOOL,
+	FILE_READ_TOOL,
+	START_CHAT_TOOL,
+} from "@sugabots/contracts";
 import {
 	ActionForbidden,
 	ApprovalRefused,
@@ -319,6 +324,59 @@ Use the opal account`,
 		expect(JSON.stringify(requests[1]?.continuationMessages)).toContain(
 			new ResourceHidden({ resource: "chat" }).userMessage,
 		);
+	});
+
+	it("finds and reads a CSV saved in Files from a new direct chat, leaving drafts private", async () => {
+		const member = chatsAs(adminId);
+		const upload = (name: string) =>
+			member.chatFiles.upload({
+				projectId: directProjectId,
+				name,
+				type: "text/csv",
+				stream: Stream.succeed(new TextEncoder().encode("month,total\nJune,4200")),
+			});
+		const draft = await upload("draft.csv");
+		const title = "Reports/sales.csv";
+		const { fileId } = await loop.call(await member.principal(), "files.create", {
+			projectId: directProjectId,
+			kind: "upload",
+			uploadId: (await upload("sales.csv")).id,
+			title,
+		});
+		const { chat } = await member.startProjectChat({
+			projectId: directProjectId,
+			retryKey: crypto.randomUUID(),
+			message: "What was the June total in Reports/sales.csv?",
+		});
+		const { model, requests } = scriptedSteps(
+			{ calls: [{ toolCallId: "list", toolName: FILE_LIST_TOOL, input: {} }] },
+			{
+				calls: [
+					{
+						toolCallId: "read",
+						toolName: "read_chat_file",
+						input: { file: fileId, pattern: "June" },
+					},
+					{ toolCallId: "draft", toolName: "read_chat_file", input: { file: draft.id } },
+					{
+						toolCallId: "wrong-chat",
+						toolName: "read_chat_file",
+						input: { file: fileId, chat: chat.id },
+					},
+				],
+			},
+			{ text: ["4200"] },
+		);
+		await loop.runTurn(chat.id, { model });
+		expect(toolResultFor(requests[1], "list")).toMatchObject({
+			value: { files: [{ fileId, kind: "upload", title }] },
+		});
+		expect(toolResultFor(requests[2], "read")).toMatchObject({
+			value: { lines: "2\tJune,4200", totalLines: 2 },
+		});
+		const hidden = failedCall(new ResourceHidden({ resource: "file" }).userMessage);
+		expect(toolResultFor(requests[2], "draft")).toEqual(hidden);
+		expect(toolResultFor(requests[2], "wrong-chat")).toEqual(hidden);
 	});
 
 	it("offers and runs read-only operations for a viewer within the turn's bounds", async () => {

@@ -170,10 +170,10 @@ export interface Interface {
 	readonly remove: <P, F>(
 		deletion: CanDeleteFile<P, F>,
 	) => Effect.Effect<void, ResourceHidden | ActionForbidden | BotCannotReach>;
-	readonly listWritten: <P, C, X>(
+	readonly listForTurn: <P, C, X>(
 		reach: ReachesChat<P, C>,
 		approved: Approved<P, X, [C], "files.listWritten">,
-	) => Effect.Effect<ListedWrittenFile[]>;
+	) => Effect.Effect<ListedFile[]>;
 	/** The written file at its current version, or as its live document holds it when it has one. */
 	readonly readWritten: <P, F, X>(
 		reach: ReachesFile<P, F>,
@@ -555,13 +555,7 @@ export const make = Effect.gen(function* () {
 				),
 			),
 
-		listWritten: (reach, _approved) =>
-			operation(
-				"listWritten",
-				Effect.map(listedFilesIn(reach.project.id), (rows) =>
-					rows.filter((row) => row.kind !== "upload"),
-				),
-			),
+		listForTurn: (reach, _approved) => operation("listForTurn", listedFilesIn(reach.project.id)),
 
 		readWritten: (reach, _approved) => operation("readWritten", readCurrent(reach)),
 

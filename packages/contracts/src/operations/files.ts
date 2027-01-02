@@ -75,7 +75,7 @@ const baseVersion = Schema.Int.check(Schema.isGreaterThan(0)).annotate({
 });
 const fileListing = Schema.Struct({
 	fileId,
-	kind: writtenFileKindSchema,
+	kind: Schema.Union([writtenFileKindSchema, Schema.Literal("upload")]),
 	title: Schema.String,
 	version: baseVersion,
 	updatedAt: isoTimestampSchema,
@@ -258,7 +258,7 @@ export const filesContracts = {
 	}),
 	"files.listWritten": OperationContract.make("files.listWritten", {
 		description:
-			"List the documents, slide decks and pages written in the project this chat works in, newest first.",
+			"List files in this chat's project, newest first. For kind upload, pass the fileId as file to read_chat_file and omit chat. Use file_read for documents, slide decks and pages.",
 		input: Schema.Record(Schema.String, Schema.Never),
 		output: Schema.Struct({ files: Schema.Array(fileListing) }),
 		errors: readErrors,
@@ -268,11 +268,12 @@ export const filesContracts = {
 	}),
 	"files.readWritten": OperationContract.make("files.readWritten", {
 		description:
-			"Read the current content and version of a document, slide deck or page from file_list. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. A file on a message is read with read_chat_file.",
+			"Read the current content and version of a document, slide deck or page from file_list. For a long result, use read_chat_file on the returned file to search or page through the source. Use the original fileId for edits. updatedAt is the file's last update time and does not identify who saved a version or when. For uploads and message attachments, use read_chat_file.",
 		input: Schema.Struct({ fileId }),
 		output: Schema.Struct({
 			status: Schema.Literal("found"),
 			...fileListing.fields,
+			kind: writtenFileKindSchema,
 			link: Schema.optional(Schema.String),
 			content: Schema.String,
 			revision: Schema.String,
