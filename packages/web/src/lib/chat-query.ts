@@ -87,11 +87,23 @@ export function useChatContext(chatId: string) {
 	});
 }
 
-/**
- * A chat and a page of its messages as it is fetched, merged into what the
- * cache already holds of it.
- */
-export function chatQuery(chatId: string | undefined) {
+function keepLiveReplies(current: ChatDetails, latest: ChatDetails): ChatDetails {
+	const fetchedIds = new Set(latest.messages.map((message) => message.id));
+	const retained = current.messages.filter(
+		(message) => message.status !== "writing" || fetchedIds.has(message.id),
+	);
+	return {
+		...latest,
+		messages: mergeChatMessages(retained, latest.messages.map(keepStreamedText(current))),
+		olderMessagesCursor:
+			retained.length > latest.messages.length
+				? current.olderMessagesCursor
+				: latest.olderMessagesCursor,
+	};
+}
+
+/** A chat and its latest page, keeping streamed replies unless the stream starts over. */
+export function chatQuery(chatId: string | undefined, merge = keepLiveReplies) {
 	const queryKey = ["chat", chatId] as const;
 	return queryOptions<ChatDetails>({
 		queryKey,
@@ -106,21 +118,7 @@ export function chatQuery(chatId: string | undefined) {
 						{ signal },
 					);
 					const current = queries.getQueryData<ChatDetails>(queryKey);
-					if (!current) {
-						return latest;
-					}
-					const fetchedIds = new Set(latest.messages.map(({ id }) => id));
-					const retained = current.messages.filter(
-						(message) => message.status !== "writing" || fetchedIds.has(message.id),
-					);
-					const retainedOlderMessages = retained.length > latest.messages.length;
-					return {
-						...latest,
-						messages: mergeChatMessages(retained, latest.messages.map(keepStreamedText(current))),
-						olderMessagesCursor: retainedOlderMessages
-							? current.olderMessagesCursor
-							: latest.olderMessagesCursor,
-					};
+					return current ? merge(current, latest) : latest;
 				}
 			: skipToken,
 	});
@@ -151,7 +149,7 @@ export function useChat(chatId: string | undefined) {
 							messages: mergeChatMessages(page.messages, current.messages),
 							olderMessagesCursor: page.olderMessagesCursor,
 						}
-					: page,
+					: undefined,
 			);
 		},
 	});

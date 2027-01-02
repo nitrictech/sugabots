@@ -10,6 +10,7 @@ import {
 import { BadRequest, Conflict, NotFound } from "@sugabots/contracts/http";
 import { listedChat, type TestConnector, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
+import { onlineManager } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -273,10 +274,100 @@ describe("a project's chat", () => {
 		mount(link);
 		await screen.findByText("Chat not found");
 		expect(screen.queryByText(result.content)).toBeNull();
+		expect(screen.queryByText(chat.title)).toBeNull();
 
 		client.api.chats.get.mockReturnValue(Effect.succeed(chats[chatId]));
 		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
 		await screen.findByText(result.content);
+		await screen.findByRole("link", { name: new RegExp(chat.title) });
+	});
+
+	it("reopens a chat when access returns before the original refusal arrives", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		const first = pendingAnswer();
+		client.api.chats.get.mockReturnValue(first.effect);
+		mount(link);
+		await screen.findByText(chat.title);
+
+		client.api.chats.get.mockReturnValue(Effect.succeed(chats[chatId]));
+		await act(async () =>
+			updates.emit(
+				streamEvent("reach.changed", { about: { kind: "project", projectId: project.id } }),
+			),
+		);
+		first.answer(Effect.fail(new NotFound({ message: userText`No such chat` })));
+		await screen.findByText(result.content);
+	});
+
+	it("keeps a deleted chat closed when an earlier stream refresh finishes", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		const events = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		client.events.chat.mockReturnValue(events.stream);
+		mount(link);
+		await screen.findByText(result.content);
+
+		const earlier = pendingAnswer();
+		client.api.chats.get.mockClear().mockReturnValueOnce(earlier.effect);
+		events.emit(streamEvent("ready"));
+		await waitFor(() => expect(client.api.chats.get).toHaveBeenCalled());
+		const removed = Effect.fail(new NotFound({ message: userText`No such chat` }));
+		client.api.chats.get.mockReturnValue(removed);
+		client.api.chats.messages.mockReturnValue(removed);
+		client.api.chats.projectChats.mockReturnValue(
+			Effect.succeed({ chats: [], automations: [], runs: [] }),
+		);
+		updates.emit(
+			streamEvent("reach.changed", {
+				about: { kind: "project", projectId: project.id, deletedChatId: chatId },
+			}),
+		);
+		await screen.findByText("Chat not found");
+		await act(async () => earlier.answer(Effect.succeed(chats[chatId])));
+		// Let React Query deliver any update from the late response.
+		await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+		expect(screen.queryByText(result.content)).toBeNull();
+		screen.getByText("Chat not found");
+	});
+
+	it("keeps previously loaded chats pending while access cannot be checked offline", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		mount(`/suga/projects/${project.slug}`);
+		await screen.findByText(chat.title);
+		try {
+			onlineManager.setOnline(false);
+			updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+			await screen.findByRole("status", { name: "Loading chats" });
+			expect(screen.queryByText(chat.title)).toBeNull();
+			expect(screen.queryByText("No chats yet")).toBeNull();
+		} finally {
+			onlineManager.setOnline(true);
+		}
+		await screen.findByText(chat.title);
+	});
+
+	it("hides run titles when the project refuses its history and the other refreshes fail", async () => {
+		onWideScreen();
+		const updates = controlledEventStream();
+		client.events.workspace.mockReturnValue(updates.stream);
+		serveProjectRuns([run]);
+		mount(`/suga/projects/${project.slug}`);
+		fireEvent.click(await screen.findByRole("button", { name: /^Automation runs/ }));
+		await screen.findByText(run.automationName);
+		const failed = Effect.fail(new BadRequest({ message: userText`Couldn't refresh` }));
+		client.api.projects.list.mockReturnValue(failed);
+		client.api.automations.projectRuns.mockReturnValue(failed);
+		client.api.chats.projectChats.mockReturnValue(
+			Effect.fail(new NotFound({ message: userText`No such project` })),
+		);
+		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+		await screen.findByText("Couldn't load these chats.");
+		expect(screen.queryByText(run.automationName)).toBeNull();
 	});
 
 	it("opens a chat from its own response while the project list is loading", async () => {

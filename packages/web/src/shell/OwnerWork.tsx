@@ -290,7 +290,8 @@ export function useOwnerWork(owner: ResourceOwner) {
 	const list = useProjectChats(projectId);
 	const openRuns = useProjectRuns(projectId, "open");
 	const resolvedRuns = useProjectRuns(projectId, "resolved");
-	const runLists = [openRuns, resolvedRuns];
+	// A cached run can outlive the member's access to its project.
+	const runLists = list.data ? [openRuns, resolvedRuns] : [];
 	const failed = runLists.filter((runs) => runs.isLoadingError);
 	// Without how it stands, for somebody who may not read its runs, one that paused itself is still failing.
 	const automationFailing = (list.data?.automations ?? []).some(

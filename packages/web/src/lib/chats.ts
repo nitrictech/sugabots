@@ -14,6 +14,7 @@ import type {
 	MessageReplyTo,
 	NewMessage,
 	Project,
+	ProjectChatList,
 	Run,
 } from "@sugabots/contracts";
 import type { InputOf } from "@sugabots/contracts/operations";
@@ -106,6 +107,18 @@ export function projectChatsQuery(workspaceId: string | undefined, projectId: st
  */
 export function useProjectChats(projectId: string | undefined) {
 	return useQuery(projectChatsQuery(useWorkspace().workspace?.id, projectId));
+}
+
+/** A refused chat can still be listed in a history read before the refusal. */
+export function removeChatFromLists(
+	queries: QueryClient,
+	queryKey: ReturnType<typeof projectChatsKey>,
+	chatId: string,
+) {
+	queries.setQueriesData<ProjectChatList>({ queryKey }, (list) => {
+		if (!list?.chats.some(({ chat }) => chat.id === chatId)) return undefined;
+		return { ...list, chats: list.chats.filter(({ chat }) => chat.id !== chatId) };
+	});
 }
 
 /** Whether an open chat waits on the viewer: a tool call for them to approve, or a mention of them. */
@@ -280,41 +293,30 @@ export function refreshEveryWorkspaceApprovals(queries: QueryClient) {
 	]);
 }
 
+function workspaceSummaryKeys(workspaceId: string) {
+	return [...attentionKeys(workspaceId), workspaceApprovalsKey(workspaceId)];
+}
+
+/** A revocation doesn't name the affected project. Keep its titles hidden until access is confirmed. */
+export function resetWorkspaceHistory(queries: QueryClient, workspaceId: string) {
+	void queries.resetQueries({ queryKey: projectChatsKey(workspaceId) });
+	for (const key of [...workspaceSummaryKeys(workspaceId), [AUTOMATIONS_KEY]]) {
+		void refreshAfterChange(queries, key);
+	}
+}
+
 /** Reads the lists affected by workspace events, including the runs of each affected project. */
 export function refreshAfterChatChange(
 	queries: QueryClient,
 	workspaceId: string,
 	runProjects: ReadonlySet<string> | "allAutomations" = new Set(),
-	histories: "refresh" | "recheck" | "reset" = "refresh",
 ) {
 	const runs =
 		runProjects === "allAutomations"
 			? [[AUTOMATIONS_KEY]]
 			: Array.from(runProjects, projectRunsKey);
-	const keys = [...attentionKeys(workspaceId), workspaceApprovalsKey(workspaceId), ...runs];
-	const lists = projectChatsKey(workspaceId);
-	if (histories === "refresh") keys.push(lists);
-	const reads = keys.map((key) => refreshAfterChange(queries, key));
-	if (histories === "reset") reads.push(queries.resetQueries({ queryKey: lists }));
-	if (histories === "recheck") {
-		reads.push(recheckVisibleHistories(queries, workspaceId));
-	}
-	return Promise.allSettled(reads);
-}
-
-/** Workspace events don't name the affected project. Keep each visible list until its own check settles. */
-async function recheckVisibleHistories(queries: QueryClient, workspaceId: string) {
-	const lists = queries.getQueryCache().findAll({ queryKey: projectChatsKey(workspaceId) });
-	await Promise.all(
-		lists.map(async (list) => {
-			if (!list.isActive()) return list.reset();
-			await refreshAfterChange(queries, list.queryKey);
-			// A successful fetch clears the invalidation. Keep the error so Retry is available.
-			if (list.state.isInvalidated && list.state.fetchStatus !== "fetching") {
-				list.setState({ data: undefined, dataUpdatedAt: 0 });
-			}
-		}),
-	);
+	const keys = [projectChatsKey(workspaceId), ...workspaceSummaryKeys(workspaceId), ...runs];
+	return Promise.all(keys.map((key) => refreshAfterChange(queries, key)));
 }
 
 /**
@@ -374,19 +376,26 @@ function useChatInProject(
 	chatId: string | undefined,
 ): { inProject: boolean; isPending: boolean; error: unknown } {
 	const workspaceId = useWorkspace().workspace?.id;
+	const queries = useQueryClient();
 	const list = useQuery(projectChatsQuery(workspaceId, projectId));
 	// Keep the route subscribed even when listed so a change in access can reverse a refusal.
 	const details = useQuery({
 		...chatQuery(chatId),
 		enabled: !!projectId && !!chatId && !!workspaceId,
 	});
-	if (isAccessDenied(list.error) || isAccessDenied(details.error)) {
-		return { inProject: false, isPending: false, error: undefined };
-	}
 	const listed =
 		list.data?.chats.some((item) => item.chat.id === chatId) ||
 		list.data?.automations.some((item) => item.chat?.id === chatId) ||
 		false;
+	const refused = isAccessDenied(details.error);
+	useEffect(() => {
+		if (refused && listed && chatId) {
+			removeChatFromLists(queries, projectChatsKey(workspaceId, projectId), chatId);
+		}
+	}, [queries, workspaceId, projectId, chatId, listed, refused]);
+	if (isAccessDenied(list.error) || refused) {
+		return { inProject: false, isPending: false, error: undefined };
+	}
 	const chat = details.data?.chat;
 	const inProject =
 		listed ||

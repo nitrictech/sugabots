@@ -23,7 +23,11 @@ export function createQueryClient(): QueryClient {
 		queryCache: new QueryCache({
 			onError(error, query) {
 				// A later outage replaces the error. It mustn't bring back a refused history.
-				if (query.meta?.discardOnAccessDenied && isAccessDenied(error)) {
+				if (
+					query.state.data !== undefined &&
+					query.meta?.discardOnAccessDenied &&
+					isAccessDenied(error)
+				) {
 					query.setState({ data: undefined, dataUpdatedAt: 0 });
 				}
 			},
