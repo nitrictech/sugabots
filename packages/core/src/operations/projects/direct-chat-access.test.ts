@@ -28,6 +28,13 @@ describe.skipIf(!process.env.DATABASE_URL)("project access in direct chats", () 
 			const first = await direct();
 			const { settings } = await call(ed, "projects.directChatAccess", home);
 			expect(settings.default).toBe("ask");
+			const earlier = await seedProjectChat(a.workspace, home.projectId, a.ed);
+			await seedMessage(earlier, { member: a.ed });
+			const own = await call(first, "workspaces.searchInChat", {
+				query: "hello",
+				projectId: home.projectId,
+			});
+			expect(own.messages.map((hit) => hit.chatId)).toEqual([earlier]);
 			await expect(
 				call(first, "workspaces.searchInChat", { query: "hello", projectId: a.otherProject }),
 			).rejects.toMatchObject({ _tag: "ApprovalNeeded" });

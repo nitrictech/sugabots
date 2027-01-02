@@ -75,7 +75,7 @@ export const searchHistory = Effect.fn("ChatHistory.searchHistory")(function* <P
 		: [];
 	if (searchesCurrentChat && scope.kind === "chat" && !current?.keptFrom) {
 		return {
-			refused: "You have the whole history here already; there is nothing older to search.",
+			refused: "You already have this whole chat, and this search covered only this chat.",
 		};
 	}
 
