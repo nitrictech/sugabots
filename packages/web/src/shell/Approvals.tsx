@@ -123,7 +123,7 @@ export function Approvals() {
  */
 function WaitingCard({ request }: { request: ApprovalRequest }) {
 	const { bot, call } = request;
-	const { action, hostRequest, connector, toolSourceName } = useApprovalToolSource(
+	const { action, builtIn, connector, toolSourceName } = useApprovalToolSource(
 		request,
 		awaitsApproval(call),
 	);
@@ -137,8 +137,8 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 			className="wrap-anywhere"
 		>
 			<ListRow render={<Link {...approvalLink(request)} />} className="items-start">
-				{hostRequest ? (
-					<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
+				{builtIn ? (
+					<ConnectorMark name={action} icon={builtIn.icon} size="md" />
 				) : connector ? (
 					<ConnectorMark name={toolSourceName} markId={connector.markId} size="md" />
 				) : (
@@ -154,8 +154,8 @@ function WaitingCard({ request }: { request: ApprovalRequest }) {
 						</Text>
 					)}
 					<Text tone="muted" size="xs">
-						{hostRequest ? (
-							<SpacedText parts={[hostRequest.description, asked]} />
+						{builtIn ? (
+							<SpacedText parts={[builtIn.description, asked]} />
 						) : (
 							`${bot.name} asked ${asked}`
 						)}
@@ -201,14 +201,14 @@ function ResolvedRow({
 	ref?: Ref<HTMLAnchorElement>;
 }) {
 	const { bot, answer, call } = request;
-	const { action, hostRequest, toolSourceName } = useApprovalToolSource(request, false);
+	const { action, builtIn, toolSourceName } = useApprovalToolSource(request, false);
 	const at = answer.status === "closed" ? answer.closedAt : answer.decidedAt;
 	return (
 		<DirectoryRow
 			render={<Link {...approvalLink(request)} ref={ref} />}
 			icon={
-				hostRequest ? (
-					<ConnectorMark name={action} icon={hostRequest.icon} size="md" />
+				builtIn ? (
+					<ConnectorMark name={action} icon={builtIn.icon} size="md" />
 				) : (
 					<BotAvatar color={bot.color} eyes={bot.eyes} shape={bot.shape} size={24} />
 				)
@@ -219,7 +219,7 @@ function ResolvedRow({
 					<SpacedText
 						parts={[
 							toolSourceName !== action ? toolSourceName : undefined,
-							hostRequest?.description ?? bot.name,
+							builtIn?.description ?? bot.name,
 							<time key="time" dateTime={at}>
 								{formatListTime(new Date(at), new Date())}
 							</time>,

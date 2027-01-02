@@ -5,6 +5,7 @@ import { type CSSProperties, type RefObject, useLayoutEffect, useRef, useState }
 import { deletedBotNotice } from "@/lib/bots.ts";
 import { draftKey, useChatDraft, useReplyDraft } from "@/lib/chat-draft.ts";
 import {
+	mergeChatMessages,
 	useChatEvents,
 	useChatNotices,
 	useMembersTyping,
@@ -125,10 +126,10 @@ export function ChatPane({
 	// Measured again once the messages are in, as their column is drawn only then.
 	const headerCrowded = useHeaderCrowding(headerBox, messageColumn, messages.isSuccess);
 	// An older page and the live messages at the foot can have years between them.
-	const items =
-		messages.hasPreviousPage || (target && !messages.isSuccess)
-			? messages.items
-			: mergeChatItems(messages.items, optimistic, details?.messages ?? []);
+	const readingHistory = messages.hasPreviousPage || (target && !messages.isSuccess);
+	const items = readingHistory
+		? messages.items
+		: mergeChatItems(messages.items, optimistic, details?.messages ?? []);
 	const shownMessages = messagesIn(items);
 	const fileRequests = useFileRequests(chatLocation, shownMessages);
 
@@ -313,6 +314,11 @@ export function ChatPane({
 								<ChatFooter
 									chatLocation={chatLocation}
 									details={details}
+									approvalMessages={
+										readingHistory
+											? mergeChatMessages(shownMessages, details.messages)
+											: shownMessages
+									}
 									signedIn={signedIn}
 									chatName={bot?.name ?? projectChat.name}
 									draft={draft}

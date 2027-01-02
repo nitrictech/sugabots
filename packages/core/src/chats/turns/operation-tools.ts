@@ -164,7 +164,7 @@ function operationTool(
 				const normallyAsks = approvalNeed(facts, rule) === "approver";
 				if (!planned && !byProject && !normallyAsks) return undefined;
 				const details = yield* check(input);
-				if (!planned && details && !(details.projectApproval ?? normallyAsks)) return undefined;
+				if (!planned && details && !(details.requiresApproval ?? normallyAsks)) return undefined;
 				return details ? ask(input, details) : (false as const);
 			}),
 		);

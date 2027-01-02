@@ -252,6 +252,8 @@ export interface ControlsInterface {
 	 * decide records and signals the member's decision in the same transaction.
 	 * On Allow, `checkConnector` checks the connector's server before the
 	 * transaction and `allow` checks the recorded call under the turn's lock.
+	 * A remembered choice covers the other pending web page reads in the
+	 * same reply and saves access only if the decision commits.
 	 * If a check returns a reason, decide closes the request and wakes the turn
 	 * before returning the conflict. Deny records the member's denial.
 	 * An approval that is no longer current is not found. An approval that

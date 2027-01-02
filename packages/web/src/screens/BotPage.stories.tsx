@@ -5,6 +5,8 @@ import {
 	type Run,
 	type StreamEvent,
 	streamEvent,
+	type ToolApprovalDecision,
+	type ToolCallPart,
 } from "@sugabots/contracts";
 import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { delay, HttpResponse, http, type WebSocketHandler } from "msw";
@@ -156,30 +158,29 @@ export const FollowsExpandedThinking = meta.story({
 	},
 });
 
+function chatStream() {
+	const { readable: stream, writable } = new TransformStream<Uint8Array>();
+	const writer = writable.getWriter();
+	const encoder = new TextEncoder();
+	return {
+		stream,
+		emit: (event: StreamEvent) =>
+			writer.write(encoder.encode(`data: ${JSON.stringify(event)}\n\n`)),
+	};
+}
+
+function chatEvents(stream: ReadableStream<Uint8Array>) {
+	return http.get(
+		`${API}/chats/:chatId/events`,
+		() => new HttpResponse(stream, { headers: { "content-type": "text/event-stream" } }),
+	);
+}
+
 /** A reader at the foot of the chat keeps seeing the bot's reply as it arrives. */
 export const FollowsTheReply = meta.story({
-	loaders: [
-		() => {
-			const connected = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
-			const stream = new ReadableStream<Uint8Array>({ start: connected.resolve });
-			const encoder = new TextEncoder();
-			return {
-				stream,
-				async emit(event: StreamEvent) {
-					const controller = await connected.promise;
-					controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-				},
-			};
-		},
-	],
+	loaders: [chatStream],
 	beforeEach({ msw, loaded }) {
-		msw.use(
-			http.get(
-				`${API}/chats/:chatId/events`,
-				() => new HttpResponse(loaded.stream, { headers: { "content-type": "text/event-stream" } }),
-			),
-			...historyHandlers(),
-		);
+		msw.use(chatEvents(loaded.stream), ...historyHandlers());
 	},
 	play: async ({ canvas, loaded }) => {
 		const viewport = await chatViewport(canvas);
@@ -217,6 +218,112 @@ export const FollowsTheReply = meta.story({
 			expect(viewport.scrollTop).toBeGreaterThan(beforeCompletion);
 			expect(distanceFromLatest(viewport)).toBeLessThan(2);
 		});
+	},
+});
+
+const research: Message = {
+	...said("fa", "bot", "I’ll check the two pricing pages.", "2026-09-18T06:25:00.000Z"),
+	status: "writing",
+};
+
+function pageRequest(id: string, url: string): ToolCallPart {
+	return {
+		type: "tool_call",
+		id: `0199a3a0-0000-7000-8000-0000000008${id}`,
+		tool: "web_fetch",
+		input: { url },
+		output: null,
+		error: null,
+		status: "awaiting_approval",
+		atOffset: research.content.length,
+		startedAt: research.createdAt,
+		finishedAt: null,
+		approval: {
+			id: `approval-${id}`,
+			status: "pending",
+			approvers: "chat",
+			canRememberWebPages: true,
+			decidedAt: null,
+			decidedByName: null,
+		},
+	};
+}
+
+const monthly = pageRequest("01", "https://example.com/pricing/monthly");
+const annual = pageRequest("02", "https://example.com/pricing/annual?currency=USD&region=us");
+
+/** A tool request arrives in an earlier reply while the member reads back through the chat. */
+export const ApprovalAboveTheDraft = meta.story({
+	loaders: [chatStream],
+	beforeEach({ msw, loaded }) {
+		const newer = said("fb", "you", "Include the cost per seat, too.", "2026-09-18T06:26:00.000Z");
+		const reply = { ...research };
+		let pages = [monthly, annual];
+		msw.use(
+			chatEvents(loaded.stream),
+			http.get(`${API}/projects/:projectId/files`, () => HttpResponse.json([])),
+			http.post(`${API}/tool-calls/:id/approval`, async ({ params, request }) => {
+				const { decision } = (await request.json()) as ToolApprovalDecision;
+				pages =
+					decision === "allow_once" || decision === "deny"
+						? pages.filter((call) => call.id !== params.id)
+						: [];
+				reply.parts = [...research.parts, ...pages];
+				if (!pages.length) reply.status = "complete";
+				return new HttpResponse(null, { status: 202 });
+			}),
+			...appHandlers({ messages: { [growthDesk.id]: [...chatWithHistory, reply, newer] } }),
+		);
+	},
+	play: async ({ canvas, loaded, userEvent }) => {
+		const viewport = await chatViewport(canvas);
+		const log = canvas.getByRole("log", { name: "Chat messages" });
+		const composer = canvas.getByRole("textbox", { name: /^Message / });
+		await waitFor(() => {
+			expect(distanceFromLatest(viewport)).toBeLessThan(2);
+			expect(within(log).getByText("Include the cost per seat, too.")).toBeVisible();
+		});
+		await scrollBack(viewport);
+		for (const toolCall of [monthly, annual]) {
+			await loaded.emit(
+				streamEvent("tool_call.updated", {
+					chatId: research.chatId,
+					messageId: research.id,
+					toolCall,
+				}),
+			);
+		}
+		const request = await canvas.findByRole("region", { name: "Approval request: Read web pages" });
+		await expect(log).not.toContainElement(request);
+		await expect(viewport.scrollTop).toBe(0);
+		await expect(request.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			viewport.getBoundingClientRect().top,
+		);
+		await expect(request.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+			composer.getBoundingClientRect().top,
+		);
+		await expect(request).toHaveTextContent("https://example.com/pricing/monthly");
+		// Bringing the phone tabs back mid-tap would move the button out from under the finger.
+		await userEvent.click(composer);
+		await userEvent.click(await canvas.findByRole("button", { name: "Next request" }));
+		await expect(composer).toHaveFocus();
+		const previous = canvas.getByRole("button", { name: "Previous request" });
+		previous.focus();
+		await userEvent.keyboard("{Enter}");
+		await expect(previous).toHaveFocus();
+		await expect(canvas.getByText("1 of 2")).toBeVisible();
+		await userEvent.keyboard("{Enter}");
+		await expect(canvas.getByText("2 of 2")).toBeVisible();
+		await expect(canvas.getByText(/https:\/\/example.com\/pricing\/annual/)).toBeVisible();
+		await userEvent.click(canvas.getByRole("button", { name: /More ways to allow/ }));
+		await waitFor(() =>
+			expect(screen.getByRole("menuitem", { name: /^Allow for this chat/ })).toBeVisible(),
+		);
+		await expect(screen.getByRole("menuitem", { name: /^Always allow/ })).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await userEvent.click(await canvas.findByRole("button", { name: "Go to latest" }));
+		await waitFor(() => expect(distanceFromLatest(viewport)).toBeLessThan(2));
+		await expect(canvas.getByRole("button", { name: "Allow once" })).toBeVisible();
 	},
 });
 

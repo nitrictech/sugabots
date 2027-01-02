@@ -168,6 +168,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				});
 				if (!parked) throw new Error("no call parked");
 
+				await expect(
+					chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_chat" }),
+				).rejects.toMatchObject({ _tag: "ActionForbidden" });
 				await chatsAs(adminId).decide({ toolCallId: parked.id, decision: "allow_once" });
 				await setRole(workspaceId, adminId, role);
 				// The workflow resumes the turn: it authenticates it again and takes the next step.

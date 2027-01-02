@@ -11,6 +11,7 @@ import { type Emoji, emojiNamed, findByShortcode } from "@sugabots/emoji";
 import { cn } from "cn";
 import {
 	type KeyboardEvent,
+	type MouseEvent,
 	type ReactNode,
 	type RefObject,
 	useEffect,
@@ -172,6 +173,17 @@ function InterruptButton({ pending, replies, onInterrupt }: Interrupt) {
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
+}
+
+/** Blurring the draft brings back the phone tabs and moves the target before the tap lands. */
+export function keepDraftFocus(event: MouseEvent<HTMLElement>) {
+	const focused = document.activeElement;
+	const chat = event.currentTarget.closest(".flex-chat-viewport") ?? event.currentTarget;
+	if (!(focused instanceof HTMLElement && focused.isContentEditable && chat.contains(focused)))
+		return;
+	const action = event.target instanceof Element && event.target.closest("button, a[href]");
+	// Dialogs opened from here render in a portal and manage their own focus.
+	if (action && event.currentTarget.contains(action)) event.preventDefault();
 }
 
 /**
@@ -412,13 +424,7 @@ export function ChatComposer({
 		<form
 			data-chat-composer
 			ref={form}
-			onMouseDown={(event) => {
-				// Blurring the draft brings back the phone tabs and moves the target before the tap lands.
-				// Dialogs opened from here render in a portal and manage their own focus.
-				if (!draftBox.current?.contains(document.activeElement)) return;
-				const action = event.target instanceof Element && event.target.closest("button, a[href]");
-				if (action && event.currentTarget.contains(action)) event.preventDefault();
-			}}
+			onMouseDown={keepDraftFocus}
 			onSubmit={(event) => {
 				// A dialog opened from a composer notice submits its own form through a portal.
 				if (event.target !== event.currentTarget) return;

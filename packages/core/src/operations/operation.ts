@@ -46,6 +46,9 @@ export function sameResolvedTargets(
 	recorded: ResolvedTargets | null | undefined,
 	current: ResolvedTargets | null | undefined,
 ): boolean {
+	// Earlier one-time web approvals had no revision. They cannot grant future reads.
+	if (!recorded && current?.webPageBotRevision != null && Object.keys(current).length === 1)
+		return true;
 	return isDeepStrictEqual(withoutDisplayNames(recorded), withoutDisplayNames(current));
 }
 
@@ -63,7 +66,7 @@ function withoutDisplayNames(targets: ResolvedTargets | null | undefined): Resol
 }
 
 interface ApprovalCheckDetails {
-	readonly projectApproval?: boolean;
+	readonly requiresApproval?: boolean;
 	readonly computerTarget?: ComputerApprovalTarget;
 	readonly computerProjectId?: string;
 	/** What the call's names and ids stand for now, which its approval covers. */

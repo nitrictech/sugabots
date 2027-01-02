@@ -5,7 +5,9 @@ import { formatTimeAfterVerb } from "@/lib/list-time.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { connectorLabel, HOST_REQUEST_TOOL, splitToolKey, stepLabel } from "@/lib/tool-names.ts";
 
-export function hostRequestPresentation(tool: string, botName: string) {
+export function builtInRequest(tool: string, botName: string) {
+	if (tool === "web_fetch")
+		return { description: `${botName} wants to read a web page`, icon: Globe };
 	if (tool !== HOST_REQUEST_TOOL) return undefined;
 	return {
 		description: `${botName} wants the project's computer to reach a new host`,
@@ -24,7 +26,7 @@ export function useApprovalToolSource(request: ApprovalRequest, canApprove: bool
 	const action = stepLabel(request.call.tool, name);
 	return {
 		connector,
-		hostRequest: hostRequestPresentation(request.call.tool, request.bot.name),
+		builtIn: builtInRequest(request.call.tool, request.bot.name),
 		toolSourceName: handle ? connectorLabel(handle, connector?.name) : action,
 		action,
 	};

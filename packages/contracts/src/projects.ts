@@ -18,7 +18,7 @@ export const projectAccessChoiceSchema = Schema.Literals(["allow", "ask", "deny"
 export type ProjectAccessChoice = typeof projectAccessChoiceSchema.Type;
 
 /** One member’s choices for direct chats with a bot or for one private automation. Omitted actions follow the default. */
-export const directChatAccessSchema = Schema.Struct({
+export const projectAccessSchema = Schema.Struct({
 	botRevision: Schema.Int,
 	/** Prevent a stale dialog from restoring access revoked in another session. */
 	version: Schema.Int,
@@ -30,6 +30,11 @@ export const directChatAccessSchema = Schema.Struct({
 			change: Schema.optional(projectAccessChoiceSchema),
 		}),
 	),
+});
+export const directChatAccessSchema = Schema.Struct({
+	...projectAccessSchema.fields,
+	/** The direct chats where this bot may read web pages without asking this member again. */
+	webPages: Schema.optional(Schema.Union([Schema.Literal("all"), Schema.Array(uuidSchema)])),
 });
 export type DirectChatAccess = typeof directChatAccessSchema.Type;
 

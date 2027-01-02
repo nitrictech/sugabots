@@ -18,11 +18,29 @@ unless someone turns them off for it.
 - **Read web pages** reads public pages only. It can't sign in to anything, and
   it can't reach your private network unless the server allows it with
   [`ALLOW_PRIVATE_WEB_FETCH_NETWORK`](/docs/configuration#network). In a direct chat,
-  both Personal and Shared bots show you the full address and ask before opening it.
+  Personal and Shared bots ask before opening a page unless you've allowed them to
+  [read web pages without asking](#reading-web-pages-in-direct-chats).
 - **Search the web** uses the workspace's [search provider](/docs/web-search#choose-a-provider).
 
 In a project with several bots, a bot can
 [ask another for help](/docs/chats#bots-asking-bots).
+
+## Reading web pages in direct chats
+
+Check the address above the message box. Choose **Allow once** to open just
+that page or **Deny** to skip it. The arrow beside **Allow once** gives you
+two more choices.
+
+- **Allow for this chat** lets the bot read any web page in this chat.
+- **Always allow** lets the bot read any web page in all your direct chats
+  with this bot in this workspace.
+
+Both choices also cover other pages waiting in the same reply. Other tools,
+automations, bots and members keep their own permissions.
+
+To clear saved choices for this bot, open its settings and choose **Ask
+every time** under **Web pages**. If a Shared bot's model or instructions
+change, it asks again.
 
 ## Access to your projects in direct chats
 
@@ -97,8 +115,10 @@ that would write to a connector for a viewer in a project, even on **Allow**.
 
 ## Who can answer
 
-If you can answer a waiting call, you'll see **Allow** and **Deny**. Allow
-applies to that call and the details shown. If the input is too large to
+Requests you can answer appear directly above the message box, even when
+you scroll up. Use the arrows to move between requests and **Review** to see
+the full details. **Allow** applies to that call and the details shown.
+If the input is too large to
 show in full, Sugabots refuses the call. Allowing a browser action lets the
 bot act anywhere on that page, which may change before you decide.
 

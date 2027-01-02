@@ -35,6 +35,11 @@
 	max-height: min(10rem, 33cqh);
 }
 
+/* Keep the draft reachable when a tool proposes a long request above it. */
+@utility max-h-chat-approval {
+	max-height: min(18rem, 60cqh);
+}
+
 /* A choice can overlap a strip or the floating header, but must leave the draft and its buttons clear. */
 @utility fit-chat-suggestions {
 	--gap: calc(1.5 * var(--spacing));

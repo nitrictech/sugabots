@@ -49,6 +49,7 @@ export function toToolCallPart(
 		directProjectNames,
 		directBotChanged,
 		followsDirectChatSettings,
+		webPageBotRevision,
 		briefBotName,
 		briefProjectName,
 		gitHubRepositoryId,
@@ -78,6 +79,7 @@ export function toToolCallPart(
 						decidedAt: row.decidedAt?.toISOString() ?? null,
 						...(closedBecause && { closedBecause }),
 						...(browserUrl && { browserUrl }),
+						...(webPageBotRevision != null && { canRememberWebPages: true as const }),
 						...(directProjectNames != null && {
 							projectAccess: {
 								projects: directProjectNames,

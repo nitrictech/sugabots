@@ -46,12 +46,13 @@ type PrivateAutomation = Pick<Automation, "id" | "name">;
 
 /** Sums up the member's own choices for their direct chats with the bot, whatever their role on it. */
 export function ProjectAccessSettings({ bot, projectId }: { bot: Bot; projectId: string }) {
-	const { access } = useProjectAccess(projectId);
+	const { access, save } = useProjectAccess(projectId);
 	const projects = useProjects();
-	const settings = access.data?.settings;
+	const settings: DirectChatAccess | undefined = access.data?.settings;
+	const pages = settings?.webPages;
 	const customCount =
 		projects.data?.filter((p) => p.isMember && settings?.projects[p.id]).length ?? 0;
-	return (
+	const projectAccess = (
 		<SettingsGroup
 			label="Access to your projects"
 			description={`These settings apply only to your direct chats with ${bot.name} in this workspace.`}
@@ -91,6 +92,34 @@ export function ProjectAccessSettings({ bot, projectId }: { bot: Bot; projectId:
 			/>
 			{access.error && <SettingsRowAlert>{failureMessage(access.error)}</SettingsRowAlert>}
 		</SettingsGroup>
+	);
+	if (!settings || !pages?.length) return projectAccess;
+
+	return (
+		<>
+			{projectAccess}
+			<SettingsGroup label="Web pages">
+				<SettingsRow
+					label="Read without asking"
+					sub={
+						pages === "all"
+							? `All your direct chats with ${bot.name} in this workspace`
+							: `${formatCount(pages.length, "direct chat", "direct chats")} with ${bot.name}`
+					}
+					trailing={
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={save.isPending}
+							onClick={() => save.mutate({ ...settings, webPages: undefined })}
+						>
+							Ask every time
+						</Button>
+					}
+				/>
+				{save.error && <SettingsRowAlert>{failureMessage(save.error)}</SettingsRowAlert>}
+			</SettingsGroup>
+		</>
 	);
 }
 
