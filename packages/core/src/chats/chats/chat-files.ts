@@ -29,7 +29,7 @@ import { processLayer, Tier } from "../../tiers.ts";
 import { makeDocumentReader } from "./document-text.ts";
 import { readChatFileContent } from "./read-chat-file-content.ts";
 
-/** Members upload privately to a project. A file becomes readable through its chat on send. */
+/** Members upload privately until they save the file in Files or send it in a chat. */
 export interface Interface {
 	/**
 	 * Keeps an unsent attachment, inferring the media type from its name if needed.
@@ -111,7 +111,9 @@ export const make = Effect.gen(function* () {
 				"readForTurn",
 				readChatFileContent(
 					readDocument,
-					files.read({ chatId: reach.chat, fileId: reach.file.value }),
+					reach.chat === null
+						? files.readProjectUpload({ projectId: reach.projectId, fileId: reach.file.value })
+						: files.read({ chatId: reach.chat, fileId: reach.file.value }),
 					approved.input,
 					Effect.gen(function* () {
 						const principal = approved.principal.value;

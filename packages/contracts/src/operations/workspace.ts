@@ -151,7 +151,7 @@ export const workspaceContracts = {
 		},
 	}),
 	"workspaces.searchInChat": OperationContract.make("workspaces.searchInChat", {
-		description: `Search the workspace you work in, as far as this chat lets you reach: chats, automations and files whose names hold every word, a chat also by who has taken part in it, and messages that say them, other than this chat's recent ones, which you already have. Returns up to 5 of each kind, best first. An automation's runs are found once, at the newest run that matched. Read on with search_history, giving a result's chatId, and for an automation's run also its runChatId, where the run's own messages are; or with ${FILE_READ_TOOL}, giving a written file's id. In a direct chat, cite the source link keyed by the matching message, chat, automation or file id.`,
+		description: `Search the workspace you work in, as far as this chat lets you reach: chats, automations and files whose names hold every word, a chat also by who has taken part in it, and messages that say them, other than this chat's recent ones, which you already have. Returns up to 5 of each kind, best first. An automation's runs are found once, at the newest run that matched. Read on with search_history, giving a result's chatId, and for an automation's run also its runChatId, where the run's own messages are. Use read_chat_file with an upload's id as file, or ${FILE_READ_TOOL} with a written file's id. In a direct chat, cite the source link keyed by the matching message, chat, automation or file id.`,
 		input: Schema.Struct({
 			query: workspaceSearchQuerySchema,
 			projectId: Schema.optional(

@@ -1,4 +1,4 @@
-import type { ListedWrittenFile } from "@sugabots/contracts";
+import type { ListedFile } from "@sugabots/contracts";
 import { ResourceHidden } from "@sugabots/contracts/errors/proofs";
 import { filesContracts } from "@sugabots/contracts/operations/files";
 import { Effect } from "effect";
@@ -34,8 +34,8 @@ export const listWritten = defineOperation(
 							approvedInput,
 							chat,
 						);
-						const written = yield* files.listWritten(reach, approved);
-						return { files: written.map(listing) };
+						const listed = yield* files.listForTurn(reach, approved);
+						return { files: listed.map(listing) };
 					}),
 			);
 		}),
@@ -79,7 +79,13 @@ export const readWritten = defineOperation(
 		}),
 );
 
-const listing = ({ id, kind, title, version, updatedAt }: ListedWrittenFile) => ({
+const listing = <Kind extends ListedFile["kind"]>({
+	id,
+	kind,
+	title,
+	version,
+	updatedAt,
+}: ListedFile & { kind: Kind }) => ({
 	fileId: id,
 	kind,
 	title,

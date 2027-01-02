@@ -168,6 +168,11 @@ describe("a request to an operation's endpoint", () => {
 	it.each<[string, string, { method: string; body?: object }]>([
 		["a query outside its bounds", `/chats/${CHAT}?limit=0`, { method: "GET" }],
 		[
+			"an upload without a file",
+			`/projects/${PROJECT}/files`,
+			{ method: "POST", body: { kind: "upload" } },
+		],
+		[
 			"a path parameter that isn't one emoji",
 			`/messages/${MESSAGE}/reactions/ok`,
 			{ method: "PUT" },

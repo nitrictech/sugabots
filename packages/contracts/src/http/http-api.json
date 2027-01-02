@@ -1333,8 +1333,9 @@
 			},
 			"query": {},
 			"body": {
-				"kind": "\"markdown\" | \"slides\"",
-				"uploadId": "optional uuid"
+				"kind": "\"markdown\" | \"slides\" | \"upload\"",
+				"uploadId": "optional uuid",
+				"title": "optional string"
 			},
 			"errors": {
 				"ActionForbidden": 403,

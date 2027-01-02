@@ -891,8 +891,8 @@ export const chatServicesMistakes = named(
 				yield* filesService.create(canChange);
 				// @ts-expect-error TS2345 [Argument of type 'CanTakePart<NameA, NameC>' is not assignable to parameter of type 'CanChangeChat<NameA, NameC>'] Taking part does not authorize writing a file.
 				yield* filesService.create(canTakePart, approved);
-				// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Listing written files requires approval.
-				yield* filesService.listWritten(reach);
+				// @ts-expect-error TS2554 [Expected 2 arguments, but got 1.] Listing files in a turn requires approval.
+				yield* filesService.listForTurn(reach);
 				// @ts-expect-error TS2554 [Expected 3 arguments, but got 2.] Resolving a chat requires approval.
 				yield* chatsService.setResolved(reach, canResolve);
 

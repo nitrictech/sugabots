@@ -7,7 +7,7 @@ import {
 	seedProjectChat,
 	seedTurnAnswering,
 } from "../../authentication/seed.test-support.ts";
-import { chatFile, message, toolCall } from "../../database/schema.ts";
+import { bot, chatFile, message, toolCall } from "../../database/schema.ts";
 import { closeDatabase, onDatabase } from "../../database/testing.ts";
 import { downloaded } from "../../files/exports/exports.test-support.ts";
 import type { Principal } from "../../principal.ts";
@@ -107,6 +107,63 @@ describe("attachments and approvals in a chat", () => {
 		expect(await operationOutcome(call, who.ed, "chats.removeFile", address)).toBe(
 			"ResourceHidden",
 		);
+	});
+
+	it("saves an upload in its project without a chat and keeps the original download name", async () => {
+		const projectId = a.project;
+		const name = "sales.csv";
+		const bytes = new TextEncoder().encode("date,total");
+		const { id: uploadId } = await call(who.ed, "chats.uploadFile", {
+			projectId,
+			name,
+			type: "text/csv",
+			content: Stream.succeed(bytes),
+		});
+		const input = { projectId, kind: "upload" as const, uploadId, title: `Reports/Q4/${name}` };
+		await expect(call(who.admin, "files.create", input)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+		await expect(
+			call(who.ed, "files.create", { ...input, projectId: a.otherProject }),
+		).rejects.toMatchObject({ _tag: "ResourceHidden" });
+
+		const { fileId } = await call(who.ed, "files.create", input);
+		expect(await call(who.admin, "files.listInProject", { projectId })).toContainEqual(
+			expect.objectContaining({ id: fileId, chatId: null, kind: "upload", title: input.title }),
+		);
+		expect(await downloaded(call(who.admin, "files.original", { fileId }))).toEqual({
+			name,
+			contentType: "text/csv",
+			bytes,
+		});
+		await expect(call(who.ed, "files.create", input)).rejects.toMatchObject({
+			_tag: "ResourceHidden",
+		});
+	});
+
+	it("limits saved uploads to bots reading files in the right project", async () => {
+		const projectId = a.project;
+		const { id: uploadId } = await call(who.ed, "chats.uploadFile", {
+			projectId,
+			name: "notes.txt",
+			content: Stream.succeed(new TextEncoder().encode("For this project")),
+		});
+		const { fileId } = await call(who.ed, "files.create", { projectId, kind: "upload", uploadId });
+		const as = principals(await authenticators());
+		const here = await as.botFor(a.ed, a.helper.id, a.chat);
+		const elsewhere = await as.botFor(a.ed, a.helper.id, a.otherChat);
+		const read = (principal: Principal) =>
+			operationOutcome(call, principal, "chats.readChatFile", { file: fileId });
+		expect(await read(here)).toBe("ok");
+		expect(await read(elsewhere)).toBe("ResourceHidden");
+		const setDisabledTools = (disabledTools: string[]) =>
+			onDatabase((db) => db.update(bot).set({ disabledTools }).where(eq(bot.id, a.helper.id)));
+		await setDisabledTools(["file_read"]);
+		try {
+			expect(await read(here)).toBe("ApprovalRefused");
+		} finally {
+			await setDisabledTools([]);
+		}
 	});
 
 	it.each(["Files", "chat"])(

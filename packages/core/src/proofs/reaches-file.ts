@@ -1,5 +1,6 @@
+import { FILE_READ_TOOL } from "@sugabots/contracts";
 import { BotCannotReach, ResourceHidden } from "@sugabots/contracts/errors/proofs";
-import { and, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import { type Database, query } from "../database/database.ts";
 import {
@@ -18,8 +19,9 @@ import { defineProof, type Named, type Proof } from "./proof.ts";
 import { proveReachesChat } from "./reaches-chat.ts";
 import { proveReachesProject } from "./reaches-project.ts";
 import type { SignedInUser } from "./signed-in-user.ts";
+import { toolIsOn, toolSwitchedOff } from "./tool-switches.ts";
 
-/** P reaches written file F in its owning project. */
+/** P reaches file F in its owning project. */
 export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
 	readonly principal: Named<P, Principal>;
 	readonly file: Named<F, string>;
@@ -32,15 +34,12 @@ export interface ReachesFile<P, F> extends Proof<"ReachesFile", [P, F]> {
 	readonly as: ReachedAs;
 }
 
-/**
- * The file F is kept whole in a chat P reaches, as `ReachesChat` decides it
- * for that chat: attached to a message there, or a tool call's result there.
- */
+/** P can read F as a message attachment, a kept tool result or an upload in Files. */
 export interface ReachesChatFile<P, F> extends Proof<"ReachesChatFile", [P, F]> {
 	readonly projectId: string;
 	readonly file: Named<F, string>;
-	/** The chat F is kept in. */
-	readonly chat: string;
+	/** Null for a saved upload without a chat. */
+	readonly chat: string | null;
 	/** F's workspace. */
 	readonly workspace: string;
 }
@@ -106,43 +105,38 @@ const proveChatFileWhere = <P, F>(
 ) =>
 	Effect.gen(function* () {
 		const reached = yield* reachFoundFile(principal, fileId, "byProjectAccess", (id) =>
-			Effect.map(
-				query((db) =>
+			query((db) => {
+				const expected = inChat ? eq(placedChat.id, inChat) : undefined;
+				const inChats = db
+					.select({ chat: chatFile.chatId, project: placedChat.projectId })
+					.from(chatFile)
+					.innerJoin(placedChat, eq(placedChat.id, chatFile.chatId))
+					.where(and(eq(chatFile.id, id), isNotNull(chatFile.messageId), expected))
+					.unionAll(
+						db
+							.select({ chat: toolCallLongResult.chatId, project: placedChat.projectId })
+							.from(toolCallLongResult)
+							.innerJoin(placedChat, eq(placedChat.id, toolCallLongResult.chatId))
+							.where(and(eq(toolCallLongResult.id, id), expected)),
+					);
+				if (inChat) return inChats;
+				return inChats.unionAll(
 					db
-						.select({ chat: chatFile.chatId })
-						.from(chatFile)
-						.where(
-							and(
-								eq(chatFile.id, id),
-								isNotNull(chatFile.messageId),
-								inChat ? eq(chatFile.chatId, inChat) : undefined,
-							),
-						)
-						.unionAll(
-							db
-								.select({ chat: toolCallLongResult.chatId })
-								.from(toolCallLongResult)
-								.where(
-									and(
-										eq(toolCallLongResult.id, id),
-										inChat ? eq(toolCallLongResult.chatId, inChat) : undefined,
-									),
-								),
-						),
-				),
-				(rows) =>
-					rows.flatMap(({ chat }) =>
-						chat === null
-							? []
-							: [
-									{
-										chat,
-										project: sql`(select ${placedChat.projectId} from ${placedChat} where ${placedChat.id} = ${chat}::uuid)`,
-									},
-								],
-					),
-			),
+						.select({ chat: file.createdInChatId, project: file.projectId })
+						.from(file)
+						.where(and(eq(file.id, id), eq(file.kind, "upload"), isNull(file.createdInChatId))),
+				);
+			}),
 		);
+		// Attachments and tool results are part of a chat. Standalone uploads require Read files.
+		const acting = principal.value;
+		if (
+			reached.chat === null &&
+			(acting._tag === "BotForAsker" || acting._tag === "AutomationRun") &&
+			!(yield* query((db) => toolIsOn(db, acting.bot, FILE_READ_TOOL)))
+		) {
+			return yield* toolSwitchedOff(FILE_READ_TOOL);
+		}
 		const proof: ReachesChatFile<P, F> = ReachesChatFileProof.prove([principal, fileId], {
 			file: fileId,
 			projectId: reached.facts.project.id,
@@ -152,29 +146,30 @@ const proveChatFileWhere = <P, F>(
 		return proof;
 	});
 
-/** Where a file was found: its chat, when it has one, and its project or what reads it. */
-interface FoundIn<Chat extends string | null> {
-	readonly chat: Chat;
-	readonly project: string | SQL;
+/** A chat without a project grants no access to a file. */
+interface FoundIn {
+	readonly chat: string | null;
+	readonly project: string | null;
 }
 
 /**
  * What P reaches of the file F that `find` finds, as `ReachesChat` decides it
  * for the chat F is in, or for its project alone when it is in none.
  */
-const reachFoundFile = <P, F, Chat extends string | null>(
+const reachFoundFile = <P, F>(
 	principal: Named<P, Principal>,
 	fileId: Named<F, string>,
 	via: "byProjectAccess" | undefined,
-	find: (id: string) => Effect.Effect<readonly FoundIn<Chat>[], never, Database>,
+	find: (id: string) => Effect.Effect<readonly FoundIn[], never, Database>,
 ) =>
 	Effect.gen(function* () {
 		const acting = principal.value;
 		const id = fileId.value.toLowerCase();
 		const hidden = new ResourceHidden({ resource: "file" });
 		const [found] = isUuid(id) ? yield* find(id) : [];
-		if (!found) return yield* Effect.fail(hidden);
-		const facts = yield* query((db) => reachFacts(db, found.project, whoActs(acting)));
+		if (!found?.project) return yield* hidden;
+		const projectId = found.project;
+		const facts = yield* query((db) => reachFacts(db, projectId, whoActs(acting)));
 		if (!facts) return yield* Effect.fail(hidden);
 		const decision = decideReach(acting, facts, found.chat ?? undefined, via);
 		if (decision.kind === "hidden") return yield* Effect.fail(hidden);

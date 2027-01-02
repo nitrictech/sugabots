@@ -402,7 +402,7 @@ export const projectRequestSchema = Schema.Struct({
 		Schema.Array(uuidSchema).check(Schema.isMaxLength(MAX_FILE_COPIES), Schema.isUnique()),
 	).annotate({
 		description:
-			"Ids from file_list of the files the request shares, only those the member asked to share or the request can't do without. The member sees each one before sending, and the project gets its own copy.",
+			"Ids from file_list of the files the request shares, only those the member asked to share or the request can't do without. Exclude files with kind `upload`. The member sees each one before sending, and the project gets its own copy.",
 	}),
 	project: Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(200)).annotate({
 		description:

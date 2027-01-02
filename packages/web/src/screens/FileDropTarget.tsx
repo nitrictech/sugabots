@@ -2,19 +2,34 @@ import { Upload20 } from "@nitric/suga-icons";
 import { MAX_ATTACHMENT_MEGABYTES, MAX_ATTACHMENTS_PER_MESSAGE } from "@sugabots/contracts";
 import { cn } from "cn";
 import { type DragEvent, type ReactNode, useRef, useState } from "react";
+import type { UploadSelection } from "@/lib/project-file-uploads.ts";
 import { Text } from "@/ui/primitives/typography.tsx";
 
+/** The browser only lets us take the entries while the drop event is being handled. */
+function droppedFiles(data: DataTransfer): UploadSelection {
+	const items = Array.from(data.items ?? []).filter((item) => item.kind === "file");
+	if (!items.length) return Array.from(data.files);
+	return items.flatMap((item) => item.webkitGetAsEntry?.() ?? item.getAsFile() ?? []);
+}
+
+type DropAction =
+	| { uploadTo?: undefined; onDropFiles: ((files: File[]) => void) | undefined }
+	| {
+			/** In Files, name the destination and let the page read whole folders from the drop. */
+			uploadTo: string;
+			onDropFiles: ((files: UploadSelection) => void) | undefined;
+	  };
+
 /**
- * An area that takes files dragged onto it from the computer, such as the
- * whole chat below its header, so a drop that misses the composer still lands.
- * While files are over it, a veil across it says they can be dropped.
+ * Accept attachments over a chat or files and folders over a Files page.
+ * Without a handler the browser still won't open dropped files.
  */
 export function FileDropTarget({
-	onDropFiles,
 	className,
 	children,
-}: {
-	onDropFiles: ((files: File[]) => void) | undefined;
+	onDropFiles,
+	uploadTo,
+}: DropAction & {
 	className?: string;
 	children: ReactNode;
 }) {
@@ -24,7 +39,7 @@ export function FileDropTarget({
 	const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: dropping is a pointer shortcut; the composer's + and paste attach the same files from a keyboard.
+		// biome-ignore lint/a11y/noStaticElementInteractions: dropping is a shortcut for the keyboard-accessible file pickers.
 		<div
 			className={cn("relative", className)}
 			onDragEnter={(event) => {
@@ -34,7 +49,6 @@ export function FileDropTarget({
 				setFilesOver(true);
 			}}
 			onDragOver={(event) => {
-				// Keep the browser from opening a dropped file over a send in progress.
 				if (!hasFiles(event)) return;
 				event.preventDefault();
 				event.dataTransfer.dropEffect = onDropFiles ? "copy" : "none";
@@ -49,8 +63,10 @@ export function FileDropTarget({
 				event.preventDefault();
 				enters.current = 0;
 				setFilesOver(false);
+				if (!onDropFiles) return;
+				if (uploadTo !== undefined) return onDropFiles(droppedFiles(event.dataTransfer));
 				const files = [...event.dataTransfer.files];
-				if (files.length > 0) onDropFiles?.(files);
+				if (files.length > 0) onDropFiles(files);
 			}}
 		>
 			{children}
@@ -64,10 +80,12 @@ export function FileDropTarget({
 							<Upload20 />
 						</span>
 						<Text size="base" weight="semibold" tone="foreground" className="wrap-anywhere">
-							Drop files to attach
+							{uploadTo ? `Drop files and folders into ${uploadTo}` : "Drop files to attach"}
 						</Text>
 						<Text size="xs" tone="muted">
-							Up to {MAX_ATTACHMENTS_PER_MESSAGE} files, {MAX_ATTACHMENT_MEGABYTES} MB each
+							{uploadTo
+								? `Up to ${MAX_ATTACHMENT_MEGABYTES} MB per file`
+								: `Up to ${MAX_ATTACHMENTS_PER_MESSAGE} files, ${MAX_ATTACHMENT_MEGABYTES} MB each`}
 						</Text>
 					</div>
 				</div>

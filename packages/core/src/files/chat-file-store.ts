@@ -14,7 +14,7 @@ import {
 	UnsentAttachmentsNotFound,
 } from "@sugabots/contracts/errors/chats";
 import { type DomainError, userText } from "@sugabots/errors";
-import { and, count, eq, inArray, isNotNull, lt, max, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import {
 	Config,
 	Context,
@@ -41,6 +41,7 @@ import {
 	blobDeletion,
 	chatFile,
 	file,
+	fileVersion,
 	message,
 	placedChat,
 	toolCall,
@@ -103,6 +104,11 @@ export interface Interface {
 	 */
 	readonly read: (file: {
 		chatId: string;
+		fileId: string;
+	}) => Effect.Effect<StoredFile, FileNotFound | BlobStore.Failure>;
+	/** The saved upload in this project, only while it has no chat and hasn't been imported. */
+	readonly readProjectUpload: (file: {
+		projectId: string;
 		fileId: string;
 	}) => Effect.Effect<StoredFile, FileNotFound | BlobStore.Failure>;
 	/**
@@ -286,17 +292,13 @@ export const make = Effect.gen(function* () {
 				),
 			);
 
-	/** The file `fileId` in the chat, when `find` finds it there. */
-	const readFound = (
-		chatId: string,
-		fileId: string,
-		find: (chatId: string, fileId: string) => Effect.Effect<FoundFile | undefined, never, Database>,
-	) =>
+	/** Opens a file only if the scoped lookup still finds it. */
+	const readFound = (fileId: string, find: Effect.Effect<FoundFile | undefined, never, Database>) =>
 		Effect.gen(function* () {
 			// The id comes from the model or a URL, and Postgres rejects a uuid
 			// comparison against anything that is not one.
 			if (!isUuid(fileId)) return yield* new FileNotFound({ fileId });
-			const found = yield* find(chatId, fileId);
+			const found = yield* find;
 			if (!found) return yield* new FileNotFound({ fileId });
 			// The file may have been deleted after the lookup.
 			const stored = yield* blobs
@@ -351,9 +353,11 @@ export const make = Effect.gen(function* () {
 				}),
 			),
 		read: ({ chatId, fileId }) =>
-			operation("read", readFound(chatId, fileId, findMessageFileOrResult)),
+			operation("read", readFound(fileId, findMessageFileOrResult(chatId, fileId))),
+		readProjectUpload: ({ projectId, fileId }) =>
+			operation("readProjectUpload", readFound(fileId, findProjectUpload(projectId, fileId))),
 		readMessageFile: ({ chatId, fileId }) =>
-			operation("readMessageFile", readFound(chatId, fileId, findMessageFile)),
+			operation("readMessageFile", readFound(fileId, findMessageFile(chatId, fileId))),
 		attach: ({ chatId, messageId, uploaderId, fileIds }) =>
 			operation(
 				"attach",
@@ -595,7 +599,7 @@ export interface UnsentAttachment extends FileDescription {
 	name: string;
 }
 
-function unsentProjectUpload(projectId: string, uploaderId: string) {
+export function unsentProjectUpload(projectId: string, uploaderId: string) {
 	return and(
 		eq(chatFile.uploadProjectId, projectId),
 		eq(chatFile.uploaderId, uploaderId),
@@ -603,12 +607,32 @@ function unsentProjectUpload(projectId: string, uploaderId: string) {
 	);
 }
 
-/** A file found in a chat, before its blob is opened: an attachment's name; a tool result has none. */
+/** An upload or attachment has a name. A tool result has none. */
 interface FoundFile {
 	id: string;
 	name: string | undefined;
 	key: BlobStore.Key;
 }
+
+const findProjectUpload = (projectId: string, fileId: string) =>
+	Effect.map(
+		query((db) =>
+			db
+				.select({ id: file.id, name: fileVersion.originalName, key: fileVersion.originalKey })
+				.from(file)
+				.innerJoin(fileVersion, and(eq(fileVersion.fileId, file.id), eq(fileVersion.number, 1)))
+				.where(
+					and(
+						eq(file.id, fileId),
+						eq(file.projectId, projectId),
+						eq(file.kind, "upload"),
+						isNull(file.createdInChatId),
+					),
+				),
+		),
+		([row]): FoundFile | undefined =>
+			row?.key && row.name ? { id: row.id, name: row.name, key: row.key } : undefined,
+	);
 
 /** A file on a message in the chat: a sent attachment, or a bot's attachment to its reply. */
 const findMessageFile = (chatId: string, fileId: string) =>

@@ -35,12 +35,15 @@ export const readChatFile = defineOperation(
 				// Even a refusal can describe the file's type or size.
 				yield* recordTurnSources(principal.value, {
 					access: approved.directAccess,
-					chats: [reach.chat],
+					...(reach.chat === null ? { projects: [reach.projectId] } : { chats: [reach.chat] }),
 				});
 				const links = yield* sourceLinks(approved.directAccess);
-				return links && !("refused" in result)
-					? { ...result, link: links.chat(reach.chat) }
-					: result;
+				if (!links || "refused" in result) return result;
+				const link =
+					reach.chat === null
+						? links.file(reach.projectId, reach.file.value)
+						: links.chat(reach.chat);
+				return { ...result, link };
 			}),
 		);
 	},

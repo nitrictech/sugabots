@@ -1,7 +1,7 @@
 import type { WrittenFile } from "@sugabots/contracts";
 import { NotFound } from "@sugabots/contracts/http";
 import { userText } from "@sugabots/errors";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiAnswers, linear, mount, onWideScreen, projects, triager } from "@/api.test-support.tsx";
@@ -39,6 +39,168 @@ beforeEach(() => {
 	client.api.files.versions.mockReturnValue(Effect.succeed([salesPlan.shownVersion]));
 });
 
+describe("uploading directly to Files", () => {
+	beforeEach(stubAttachmentUploads);
+
+	async function answerUpload(index: number, id: string = crypto.randomUUID()) {
+		const { request, file } = await waitFor(() => {
+			const request = FakeRequest.made[index];
+			if (!(request?.body instanceof File)) throw new Error("Waiting for a file upload");
+			return { request, file: request.body };
+		});
+		request.answer(201, {
+			id,
+			name: file.name,
+			size: file.size,
+			contentType: file.type || "application/octet-stream",
+		});
+		return request;
+	}
+
+	it("shows a mixed drop made while the bot's files are loading, including nested folders and later batches", async () => {
+		const report = new File(["report"], "Report.pdf");
+		const notes = (fullPath: string) => ({
+			isFile: true,
+			isDirectory: false,
+			fullPath,
+			file: (read: FileCallback) => read(new File([fullPath], "Notes.txt")),
+		});
+		function folder(...batches: unknown[][]) {
+			return {
+				isDirectory: true,
+				createReader: () => ({
+					readEntries: (read: (batch: unknown[]) => void) => read(batches.shift() ?? []),
+				}),
+			};
+		}
+		const reports = folder(
+			[notes("/Reports/Notes.txt")],
+			[folder([notes("/Reports/Q4/Notes.txt")])],
+		);
+		client.api.files.create.mockReturnValue(Effect.succeed({ fileId: salesPlan.id }));
+		client.api.files.listInProject
+			.mockReturnValueOnce(Effect.never)
+			.mockReturnValue(Effect.succeed([{ ...salesPlan, title: "Reports/Q4/Notes.txt" }]));
+		mount(`/suga/bots/${linear.handle}/files`);
+		const loading = await screen.findByRole("status", { name: "Loading files" });
+		fireEvent.drop(loading, {
+			dataTransfer: {
+				types: ["Files"],
+				items: [
+					{ kind: "file", webkitGetAsEntry: () => reports },
+					{ kind: "file", getAsFile: () => report },
+				],
+			},
+		});
+
+		for (let index = 0; index < 3; index++) {
+			const request = await answerUpload(index);
+			expect(request.url).toContain(`/projects/${linear.defaultProjectId}/uploads`);
+		}
+		await screen.findByText("Uploaded 3 files");
+		await screen.findByText("Reports/Q4/Notes.txt");
+		expect(client.api.files.create).toHaveBeenCalledTimes(3);
+		for (const title of ["Reports/Notes.txt", "Reports/Q4/Notes.txt", undefined]) {
+			expect(client.api.files.create).toHaveBeenCalledWith({
+				params: { projectId: linear.defaultProjectId },
+				payload: { kind: "upload", uploadId: expect.any(String), title },
+			});
+		}
+	});
+
+	it("keeps uploading after one save fails and removes its unused upload", async () => {
+		const failed = new File(["one"], "refused.csv");
+		const next = new File(["two"], "saved.csv");
+		const failedId = crypto.randomUUID();
+		client.api.files.create
+			.mockReturnValueOnce(Effect.fail(new NotFound({ message: userText`File unavailable` })))
+			.mockReturnValue(Effect.succeed({ fileId: salesPlan.id }));
+		client.api.chats.removeFile.mockReturnValue(Effect.void);
+		mount(`/suga/projects/${salesProject.slug}/files`);
+		const row = await screen.findByText(salesPlan.title);
+		fireEvent.drop(row, { dataTransfer: { types: ["Files"], files: [failed] } });
+		await waitFor(() => expect(FakeRequest.made).toHaveLength(1));
+		fireEvent.change(screen.getByLabelText("Files to upload"), { target: { files: [next] } });
+		await answerUpload(0, failedId);
+		await answerUpload(1);
+
+		const error = await screen.findByRole("alert");
+		expect(error.textContent).toContain("refused.csv");
+		expect(error.textContent).toContain("File unavailable");
+		expect(error.textContent).toContain("Uploaded 1 file. 1 failed.");
+		expect(client.api.chats.removeFile).toHaveBeenCalledWith({
+			params: { projectId: salesProject.id, fileId: failedId },
+		});
+	});
+
+	it("cancels active and queued files and accepts a new folder selection", async () => {
+		client.api.files.create.mockReturnValue(Effect.succeed({ fileId: salesPlan.id }));
+		mount(`/suga/projects/${salesProject.slug}/files`);
+		const picker = await screen.findByLabelText("Files to upload");
+		fireEvent.change(picker, { target: { files: [new File(["first"], "first.csv")] } });
+		await waitFor(() => expect(FakeRequest.made).toHaveLength(1));
+		act(() => FakeRequest.made[0]?.progress(1, 2));
+		const progress = screen.getByRole("progressbar", { name: "Upload progress" });
+		expect(Number(progress.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
+		fireEvent.change(picker, { target: { files: [new File(["second"], "second.csv")] } });
+		await screen.findByText(/0 of 2 saved/);
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+		const report = new File(["sales"], "report.csv");
+		Object.defineProperty(report, "webkitRelativePath", { value: "  Q4\tReports/report.csv" });
+		fireEvent.change(screen.getByLabelText("Folders to upload"), { target: { files: [report] } });
+		expect((await answerUpload(1, salesPlan.id)).body).toBe(report);
+		expect(FakeRequest.made[0]?.aborted).toBe(true);
+		await screen.findByText("Uploaded 1 file");
+		expect(client.api.files.create).toHaveBeenCalledExactlyOnceWith({
+			params: { projectId: salesProject.id },
+			payload: { kind: "upload", uploadId: salesPlan.id, title: "Q4 Reports/report.csv" },
+		});
+	});
+
+	it("interrupts a pending save and refreshes Files in case the server already saved it", async () => {
+		const uploadId = crypto.randomUUID();
+		const file = new File(["sales"], "sales.csv", { type: "text/csv" });
+		client.api.files.create.mockReturnValue(Effect.never);
+		client.api.chats.removeFile.mockReturnValue(Effect.void);
+		mount(`/suga/projects/${salesProject.slug}/files`);
+		await screen.findByText(salesPlan.title);
+		fireEvent.change(screen.getByLabelText("Files to upload"), { target: { files: [file] } });
+		await answerUpload(0, uploadId);
+		await waitFor(() => expect(client.api.files.create).toHaveBeenCalled());
+		client.api.files.listInProject.mockReturnValue(
+			Effect.succeed([
+				{
+					...salesPlan,
+					id: uploadId,
+					chatId: null,
+					kind: "upload",
+					title: file.name,
+					original: { name: file.name, contentType: file.type, size: file.size },
+				},
+			]),
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		await screen.findByText(/Upload canceled/);
+		expect(client.api.chats.removeFile).toHaveBeenCalledWith({
+			params: { projectId: salesProject.id, fileId: uploadId },
+		});
+		await screen.findByText("sales.csv");
+	});
+
+	it("prevents the browser from opening dropped files in a read-only project without uploading them", async () => {
+		apiAnswers({ role: "viewer" });
+		mount(`/suga/projects/${salesProject.slug}/files`);
+		const row = await screen.findByText(salesPlan.title);
+		const dataTransfer = { types: ["Files"], files: [new File(["notes"], "notes.txt")] };
+		fireEvent.dragEnter(row, { dataTransfer });
+		expect(screen.queryByText(/Drop files and folders/)).toBeNull();
+		expect(fireEvent.drop(row, { dataTransfer })).toBe(false);
+		expect(screen.queryByRole("button", { name: "New file" })).toBeNull();
+		expect(FakeRequest.made).toHaveLength(0);
+	});
+});
+
 describe("switching projects and bots on the rail from Files", () => {
 	it("shows the next project's files without the previous project's filter", async () => {
 		onWideScreen();
@@ -62,26 +224,33 @@ describe("switching projects and bots on the rail from Files", () => {
 		await screen.findByText(agenda.title);
 	});
 
-	it("cancels a pending upload when switching bots", async () => {
-		onWideScreen();
-		stubAttachmentUploads();
-		mount(`/suga/bots/${linear.handle}/files`);
-		fireEvent.change(await screen.findByLabelText("Word, PowerPoint or Markdown file"), {
-			target: { files: [new File([], "Report.docx")] },
-		});
-		for (const action of screen.getAllByRole("button", { name: "New file" })) {
-			expect(action).toHaveProperty("disabled", true);
-		}
+	it.each([
+		{ picker: "Word, PowerPoint or Markdown file", menuDisabled: true },
+		{ picker: "Files to upload", menuDisabled: false },
+	])(
+		"cancels a pending upload from $picker when switching bots",
+		async ({ picker, menuDisabled }) => {
+			onWideScreen();
+			stubAttachmentUploads();
+			mount(`/suga/bots/${linear.handle}/files`);
+			fireEvent.change(await screen.findByLabelText(picker), {
+				target: { files: [new File([], "Report.docx")] },
+			});
+			await waitFor(() => expect(FakeRequest.made).toHaveLength(1));
+			for (const action of screen.getAllByRole("button", { name: "New file" })) {
+				expect(action).toHaveProperty("disabled", menuDisabled);
+			}
 
-		const rail = screen.getByRole("navigation", { name: "Projects and bots" });
-		fireEvent.click(within(rail).getByRole("link", { name: triager.name }));
+			const rail = screen.getByRole("navigation", { name: "Projects and bots" });
+			fireEvent.click(within(rail).getByRole("link", { name: triager.name }));
 
-		await screen.findByText(`No files from ${triager.name} yet`);
-		expect(FakeRequest.made[0]?.aborted).toBe(true);
-		for (const action of screen.getAllByRole("button", { name: "New file" })) {
-			expect(action).toHaveProperty("disabled", false);
-		}
-	});
+			await screen.findByText(`No files from ${triager.name} yet`);
+			expect(FakeRequest.made[0]?.aborted).toBe(true);
+			for (const action of screen.getAllByRole("button", { name: "New file" })) {
+				expect(action).toHaveProperty("disabled", false);
+			}
+		},
+	);
 });
 
 describe("a file opened by its address", () => {
