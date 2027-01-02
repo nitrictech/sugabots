@@ -20,7 +20,6 @@ import {
 	OwnerLink,
 	ownerName,
 	type ResourceOwner,
-	resourceProjectId,
 	useNavigateToOwnerPage,
 } from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
@@ -31,6 +30,7 @@ import { RecentChats } from "@/shell/WorkspaceItems.tsx";
 import { Button, buttonVariants } from "@/ui/primitives/button.tsx";
 import { ComboboxTrigger } from "@/ui/primitives/combobox.tsx";
 import { Row, Stack } from "@/ui/primitives/layout.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { draftAudience, useChatBots } from "./chat-recipients.ts";
@@ -59,8 +59,8 @@ export function NewChatPage({
 	held?: ReactNode;
 }) {
 	const viewer = useSession().user;
-	const projectId = resourceProjectId(owner);
-	const destination = held ? undefined : `new:${projectId}`;
+	const projectId = "bot" in owner ? owner.bot.defaultProjectId : owner.project.id;
+	const destination = held || !projectId ? undefined : `new:${projectId}`;
 	const key = viewer && destination ? draftKey(viewer.id, destination) : undefined;
 	const chats = useChatStarter(key);
 	if (!viewer) return null;
@@ -68,8 +68,9 @@ export function NewChatPage({
 	// the saved draft then, so a successful send leaves an empty composer.
 	const chat = (
 		<NewChat
-			key={`${viewer.id}:${chats.returningDuringSend}`}
+			key={`${viewer.id}:${chats.returningDuringSend}:${projectId ? "ready" : "opening"}`}
 			viewer={viewer}
+			projectId={projectId ?? undefined}
 			botPicker={botPicker}
 			held={held}
 			owner={owner}
@@ -82,6 +83,7 @@ export function NewChatPage({
 }
 
 function NewChat({
+	projectId,
 	botPicker,
 	held,
 	viewer,
@@ -89,6 +91,7 @@ function NewChat({
 	chats,
 	destination,
 }: {
+	projectId: string | undefined;
 	botPicker?: BotSelection;
 	held?: ReactNode;
 	viewer: CurrentUser;
@@ -97,7 +100,7 @@ function NewChat({
 	destination: string | undefined;
 }) {
 	const key = destination && draftKey(viewer.id, destination);
-	const attachments = useComposerAttachments(held ? undefined : resourceProjectId(owner), key);
+	const attachments = useComposerAttachments(held ? undefined : projectId, key);
 	const navigateToOwnerPage = useNavigateToOwnerPage();
 	const router = useRouter();
 	const [draft, setDraft] = useChatDraft(viewer.id, destination);
@@ -106,11 +109,12 @@ function NewChat({
 	const name = ownerName(owner);
 	const roomy = useMediaQuery(`${SIDE_BY_SIDE} and (min-height: 32rem)`);
 	const picker = botPicker && <ChooseBot chosen={botPicker.chosen} inHeader={!roomy} />;
-	const waiting = useProjectChats(resourceProjectId(owner)).data?.chats.find(needsViewer);
+	const history = useProjectChats(projectId);
+	const waiting = history.data?.chats.find(needsViewer);
 	const project = "project" in owner ? owner.project : undefined;
 	const chatBots = useChatBots(owner);
 	const { projectBots } = chatBots;
-	const membersQuery = useMembersReachingProject(resourceProjectId(owner));
+	const membersQuery = useMembersReachingProject(projectId);
 	const members = membersQuery.data ?? [];
 	const mentionable = composerMentionable(
 		{ participants: [], projectBots, membersReachingProject: [...members] },
@@ -144,10 +148,11 @@ function NewChat({
 			: undefined,
 	);
 	async function submit() {
+		if (!projectId) return;
 		setFailedDraft(undefined);
 		const sentFrom = historyEntryKey(router);
 		const started = await chats.start({
-			projectId: resourceProjectId(owner),
+			projectId,
 			draft,
 			files: attachments.items,
 		});
@@ -175,16 +180,22 @@ function NewChat({
 				actions={!roomy && picker}
 			/>
 			<FileDropTarget
-				onDropFiles={held || chats.isPending ? undefined : attachments.attach}
-				className="flex flex-chat-viewport flex-col items-center px-4 max-md:mb-chat md:justify-center-safe md:overflow-y-auto md:px-5 md:short-view:justify-end-safe md:short-view:pb-3"
+				onDropFiles={!projectId || held || chats.isPending ? undefined : attachments.attach}
+				className="flex flex-chat-viewport flex-col items-center px-4 max-md:mb-chat md:overflow-y-auto md:px-5 md:short-view:justify-end-safe md:short-view:pb-3"
 			>
-				<div className="flex w-full max-w-3xl flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-16 md:short-view:mb-0">
+				<div className="flex w-full max-w-3xl shrink-0 flex-col items-center max-md:min-h-0 max-md:flex-1 md:mb-4 md:short-view:mb-0">
 					{/* Leave the composer in reach when a phone keyboard takes most of the screen. */}
-					<div className="flex w-full flex-col items-center justify-center-safe max-md:flex-chat-viewport max-md:overflow-y-auto">
+					<div className="flex w-full flex-col items-center justify-center-safe max-md:max-h-new-chat-greeting max-md:flex-chat-viewport max-md:overflow-y-auto md:min-h-chat-greeting md:justify-end md:short-view:min-h-0">
 						<div className="w-full pb-6 max-md:short-greeting:hidden">
 							<Stack gap={3} align="center">
+								{!held && waiting && <WaitingChat owner={owner} row={waiting} />}
 								{"project" in owner ? (
-									<ProjectGreeting name={name} members={members} bots={projectBots} />
+									<ProjectGreeting
+										name={name}
+										members={members}
+										bots={projectBots}
+										pending={membersQuery.isPending || (chatBots.pending && !chatBots.records)}
+									/>
 								) : (
 									<BotGreeting
 										bot={held ? undefined : owner.bot}
@@ -192,53 +203,61 @@ function NewChat({
 										busy={chats.isPending}
 									/>
 								)}
-								{!held && waiting && <WaitingChat owner={owner} row={waiting} />}
 							</Stack>
 						</div>
 					</div>
-					<ChatComposer
-						owner={held ? undefined : owner}
-						label={held ? "Message" : `Message ${name}`}
-						placeholder={
-							project
-								? project.botCount === 0
-									? "Message project members"
-									: "Use @ to mention a member or bot"
-								: "Write a message…"
-						}
-						newChat
-						model={model}
-						attachments={attachments}
-						value={draft}
-						onValueChange={(next) => {
-							chats.clearRetry();
-							setFailedDraft(undefined);
-							setDraft(next);
-						}}
-						onSubmit={submit}
-						submitLabel="Start chat"
-						sending={chats.isPending}
-						status={
-							chats.isPending ? (
-								<Text role="status">Sending…</Text>
-							) : (
-								project && (
-									<Row role="status" aria-live="polite" gap={1.5}>
-										{hint && repliers.length > 0 && (
-											<ParticipantFaces participants={repliers} shown={3} size={16} />
-										)}
-										{hint}
-									</Row>
+					{!projectId ? (
+						<Stack gap={3} className="w-full max-md:mt-auto" role="status" aria-busy="true">
+							<Skeleton className="h-32 w-full" />
+							<Text size="xs" tone="muted">
+								Opening {name}…
+							</Text>
+						</Stack>
+					) : (
+						<ChatComposer
+							owner={held ? undefined : owner}
+							label={held ? "Message" : `Message ${name}`}
+							placeholder={
+								project
+									? project.botCount === 0
+										? "Message project members"
+										: "Use @ to mention a member or bot"
+									: "Write a message…"
+							}
+							newChat
+							model={model}
+							attachments={attachments}
+							value={draft}
+							onValueChange={(next) => {
+								chats.clearRetry();
+								setFailedDraft(undefined);
+								setDraft(next);
+							}}
+							onSubmit={submit}
+							submitLabel="Start chat"
+							sending={chats.isPending}
+							status={
+								chats.isPending ? (
+									<Text role="status">Sending…</Text>
+								) : (
+									project && (
+										<Row role="status" aria-live="polite" gap={1.5}>
+											{hint && repliers.length > 0 && (
+												<ParticipantFaces participants={repliers} shown={3} size={16} />
+											)}
+											{hint}
+										</Row>
+									)
 								)
-							)
-						}
-						held={held || replyHeld}
-						loading={loading}
-						error={signature === failedDraft ? CHAT_NOT_STARTED : undefined}
-						mentionable={held ? [] : mentionable}
-					/>
+							}
+							held={held || replyHeld}
+							loading={loading}
+							error={signature === failedDraft ? CHAT_NOT_STARTED : undefined}
+							mentionable={held ? [] : mentionable}
+						/>
+					)}
 					{botPicker && roomy && (
-						<div className="mt-6 w-full empty:hidden short-view:hidden">
+						<div data-recent-chats="" className="mt-6 w-full empty:hidden short-view:hidden">
 							<RecentChats limit={3} />
 						</div>
 					)}
@@ -309,20 +328,36 @@ function ProjectGreeting({
 	name,
 	members,
 	bots,
+	pending,
 }: {
 	name: string;
 	members: readonly MemberParticipant[];
 	bots: readonly BotParticipant[];
+	pending: boolean;
 }) {
+	const narrow = useMediaQuery("(max-width: 22rem)");
+	const shown = narrow && members.length && bots.length ? 2 : 3;
 	const names = [members, bots]
 		.map((group) => listNames(group.map((participant) => participant.name)))
 		.filter(Boolean)
 		.join(". ");
 	return (
 		<Stack align="center" gap={3} className="w-full md:short-view:hidden">
-			<Row role="group" aria-label={names} justify="center" gap={3} wrap>
-				{members.length > 0 && <ParticipantFaces participants={members} shown={3} size={48} />}
-				{bots.length > 0 && <ParticipantFaces participants={bots} shown={3} size={48} />}
+			<Row
+				role="group"
+				aria-label={pending ? "Loading participants" : names}
+				aria-busy={pending}
+				justify="center"
+				gap={3}
+				className="min-h-12"
+				wrap
+			>
+				{!pending && members.length > 0 && (
+					<ParticipantFaces participants={members} shown={shown} size={48} />
+				)}
+				{!pending && bots.length > 0 && (
+					<ParticipantFaces participants={bots} shown={shown} size={48} />
+				)}
 			</Row>
 			<Heading
 				level={2}

@@ -1,5 +1,5 @@
 import { type Bot, botLabel, type ChatDetails } from "@sugabots/contracts";
-import { createRoute, Outlet, redirect, useRouter } from "@tanstack/react-router";
+import { createRoute, Outlet, redirect, useMatchRoute, useRouter } from "@tanstack/react-router";
 import { botsQuery, deletedBotNotice, useBotAtAddress, useOpenBot } from "@/lib/bots.ts";
 import { chatQuery } from "@/lib/chat-query.ts";
 import { prefetchChat, useBotChatPlace } from "@/lib/chats.ts";
@@ -13,8 +13,8 @@ import { LoadFailure } from "@/shell/LoadFailure.tsx";
 import { MobileOwner } from "@/shell/MobileHome.tsx";
 import { OwnerNotFound } from "@/shell/OwnerNotFound.tsx";
 import { Panes } from "@/shell/Shell.tsx";
-import { Splash } from "@/shell/Splash.tsx";
 import { EmptyState } from "@/ui/patterns/empty-state.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import {
 	ChatNotFound,
 	ChatPage,
@@ -59,12 +59,20 @@ function BotRoute() {
 	const { bot: address } = botRoute.useParams();
 	const { bot, error } = useBotAtAddress(address);
 	const opening = useOpenBot(bot);
+	const matchRoute = useMatchRoute();
 	if (!bot?.permissions.resources.readHistory || opening.error)
 		return <OwnerNotFound kind="bot" error={error ?? opening.error} />;
-	if (opening.pending) return <Splash />;
+	const canShowWhileOpening =
+		matchRoute({ to: "/$workspace/bots/$bot/new" }) || matchRoute({ to: "/$workspace/bots/$bot" });
 	return (
 		<Panes>
-			<Outlet />
+			{opening.pending && !canShowWhileOpening ? (
+				<Text role="status" size="sm" tone="muted" className="m-auto">
+					Opening {bot.name}…
+				</Text>
+			) : (
+				<Outlet />
+			)}
 		</Panes>
 	);
 }

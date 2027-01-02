@@ -14,6 +14,7 @@ import { HttpResponse, http } from "msw";
 import { type ComponentProps, useEffect, useState } from "react";
 import { expect, fn, screen, waitFor, within } from "storybook/test";
 import preview from "#storybook/preview";
+import { formatDay } from "@/lib/list-time.ts";
 import { usePanelKeys } from "@/lib/panel-keys.ts";
 import { growthDesk } from "@/shell/story-fixtures.test-support.ts";
 import { ChatMessages } from "./ChatMessages.tsx";
@@ -607,9 +608,11 @@ export const ANewDay = meta.story({
 			},
 		],
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Sep 22")).toBeInTheDocument();
-		await expect(canvas.getByText("Sep 23")).toBeInTheDocument();
+	play: async ({ canvas, args }) => {
+		await expect(canvas.getAllByRole("separator")).toHaveLength(2);
+		for (const { createdAt } of args.messages) {
+			await expect(canvas.getByText(formatDay(new Date(createdAt)))).toBeVisible();
+		}
 	},
 });
 

@@ -221,6 +221,11 @@ export function ChatPane({
 			<div className="flex min-w-0 flex-1 flex-col">
 				<PageTitle title={failure ?? (projectChat.name || "Chat")} />
 				{header}
+				{!failure && (
+					<Text role="status" data-page-loading="" size="xs" tone="muted" className="m-auto">
+						Loading chat…
+					</Text>
+				)}
 				{failure && (
 					<EmptyState
 						title={failure}

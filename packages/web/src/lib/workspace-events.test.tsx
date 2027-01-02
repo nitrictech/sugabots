@@ -181,8 +181,7 @@ describe("the workspace's stream", () => {
 		client.api.files.get.mockReturnValue(
 			Effect.fail(new NotFound({ message: userText`There's no such file, or you can't see it` })),
 		);
-		// Deleting a file says so with the workspace-wide reach change.
-		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace" } }));
+		updates.emit(streamEvent("reach.changed", { about: { kind: "workspace", filesOnly: true } }));
 
 		await screen.findByText("File not found");
 		expect(screen.queryByRole("heading", { name: plan.title })).toBeNull();

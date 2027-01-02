@@ -1,5 +1,6 @@
 import { isApiFailure } from "@sugabots/sdk";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryCache, QueryClient, type QueryKey } from "@tanstack/react-query";
+import { isAccessDenied } from "@/lib/failure.ts";
 
 /**
  * The query cache.
@@ -19,6 +20,18 @@ import { QueryClient } from "@tanstack/react-query";
  */
 export function createQueryClient(): QueryClient {
 	return new QueryClient({
+		queryCache: new QueryCache({
+			onError(error, query) {
+				// A later outage replaces the error. It mustn't bring back a refused history.
+				if (
+					query.state.data !== undefined &&
+					query.meta?.discardOnAccessDenied &&
+					isAccessDenied(error)
+				) {
+					query.setState({ data: undefined, dataUpdatedAt: 0 });
+				}
+			},
+		}),
 		defaultOptions: {
 			queries: {
 				staleTime: 30_000,
@@ -28,6 +41,17 @@ export function createQueryClient(): QueryClient {
 			mutations: { retry: false },
 		},
 	});
+}
+
+/** Invalidation alone can reuse a first request that started before the change. */
+export function refreshAfterChange(queries: QueryClient, queryKey: QueryKey) {
+	void queries.cancelQueries({
+		queryKey,
+		type: "active",
+		fetchStatus: "fetching",
+		predicate: (query) => query.state.data === undefined,
+	});
+	return queries.invalidateQueries({ queryKey });
 }
 
 /**

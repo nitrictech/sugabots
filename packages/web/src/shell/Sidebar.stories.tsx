@@ -153,9 +153,10 @@ export const ReorderPins = meta.story({
 		const options = await pins.findByRole("button", { name: "Options for Piper" });
 		options.focus();
 		await userEvent.keyboard("{Enter}");
-		const up = await screen.findByRole("menuitem", { name: "Move up" });
+		const unpin = await screen.findByRole("menuitem", { name: "Unpin bot" });
+		await waitFor(() => expect(unpin).toHaveFocus());
 		await userEvent.keyboard("{End}");
-		await expect(up).toHaveFocus();
+		await waitFor(() => expect(screen.getByRole("menuitem", { name: "Move up" })).toHaveFocus());
 		await userEvent.keyboard("{Enter}");
 		await waitFor(async () => {
 			const links = pins.getAllByRole("link");

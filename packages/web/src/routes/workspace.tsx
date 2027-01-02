@@ -152,7 +152,6 @@ function HomeRoute() {
 			</Panes>
 		);
 	}
-	if (opening.pending) return <Splash />;
 	return (
 		<Panes>
 			<NewChatPage

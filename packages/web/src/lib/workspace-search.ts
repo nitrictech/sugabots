@@ -16,6 +16,7 @@ const TYPING_PAUSE_MS = 150;
 export function workspaceSearchQuery(workspaceId: string | undefined, query: string) {
 	return queryOptions({
 		queryKey: ["workspace-search", workspaceId, query] as const,
+		meta: { discardOnAccessDenied: true },
 		queryFn:
 			workspaceId && query.length >= MIN_SEARCH_CHARACTERS && query.length <= MAX_SEARCH_CHARACTERS
 				? ({ signal }) =>

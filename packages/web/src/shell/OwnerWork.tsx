@@ -46,6 +46,7 @@ import {
 	SidebarMenuItem,
 	SidebarSeparator,
 } from "@/ui/primitives/sidebar.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Spinner } from "@/ui/primitives/spinner.tsx";
 import { Heading, Text } from "@/ui/primitives/typography.tsx";
@@ -64,7 +65,7 @@ export function OwnerWork({
 	phone = false,
 }: {
 	owner: ResourceOwner;
-	work: OwnerWorkList;
+	work: ReturnType<typeof useOwnerWork>;
 	/** The chat open, marked in the list. */
 	selectedChatId: string | undefined;
 	/** Give chat links and their actions separate touch targets on a phone. */
@@ -73,12 +74,8 @@ export function OwnerWork({
 	const memberId = useSession().user?.id;
 	const canHover = useMediaQuery("(hover: hover)") && !phone;
 	const now = useNow(MINUTE_MS);
-	// Nothing until the chats are in, rather than No chats yet, or runs the chats would push down.
-	if (work.chatsPending) {
-		return (
-			<div role="status" aria-label="Loading chats" aria-busy="true" className="min-h-0 flex-1" />
-		);
-	}
+	// Show chats as soon as possible. Runs and resolved work follow them.
+	if (work.chatsPending) return <WorkLoading label="Loading chats" />;
 	const open = work.chats
 		.filter((row) => row.chat.resolvedAt === null)
 		.toSorted((a, b) => lastMovedAt(b) - lastMovedAt(a));
@@ -88,7 +85,13 @@ export function OwnerWork({
 		...work.runs.filter((run) => run.resolvedAt !== null),
 	].toSorted((a, b) => movedAt(b) - movedAt(a));
 
-	if (!work.chatsFailed && !work.runsPending && !work.chats.length && !work.runs.length) {
+	if (
+		!work.retryChats &&
+		!work.retryRuns &&
+		!work.runsPending &&
+		!work.chats.length &&
+		!work.runs.length
+	) {
 		return (
 			<Row gap={2} className="mx-4 my-3">
 				<Text tone="muted">
@@ -119,17 +122,26 @@ export function OwnerWork({
 
 	return (
 		<>
-			{(open.length > 0 || work.chatsFailed) && (
+			{open.length > 0 && (
 				<WorkSection
 					title="Chats"
 					icon={<MessageCircle />}
 					entries={open}
 					selectedChatId={selectedChatId}
 					phone={phone}
-					note={work.chatsFailed ? "Couldn't load these chats." : undefined}
 				>
 					{entry}
 				</WorkSection>
+			)}
+			{work.retryChats && (
+				<Stack gap={1} align="start" className="mx-4 my-3">
+					<Text size="sm" tone="muted">
+						Couldn't load these chats.
+					</Text>
+					<Button variant="outline" size="sm" onClick={work.retryChats}>
+						Retry chats
+					</Button>
+				</Stack>
 			)}
 			{runs.length > 0 && (
 				<WorkSection
@@ -143,7 +155,18 @@ export function OwnerWork({
 					{entry}
 				</WorkSection>
 			)}
-			{resolved.length > 0 && (
+			{work.retryRuns && (
+				<Stack gap={1} align="start" className="mx-4 my-3">
+					<Text size="sm" tone="muted">
+						Couldn't load all automation runs.
+					</Text>
+					<Button variant="outline" size="sm" onClick={work.retryRuns}>
+						Retry automation runs
+					</Button>
+				</Stack>
+			)}
+			{work.runsPending && !runs.length && <WorkLoading label="Loading automation runs" />}
+			{!work.runsPending && resolved.length > 0 && (
 				<>
 					<SidebarSeparator />
 					<WorkSection
@@ -158,6 +181,25 @@ export function OwnerWork({
 				</>
 			)}
 		</>
+	);
+}
+
+/** Match a title and two-line chat rows, without adding focusable destinations. */
+function WorkLoading({ label }: { label: string }) {
+	return (
+		<div role="status" aria-label={label} aria-busy="true" data-page-loading="" className="m-4">
+			<Stack gap={4}>
+				<Text size="sm" tone="muted">
+					{label}…
+				</Text>
+				{[1, 2, 3].map((row) => (
+					<Stack key={row} gap={1}>
+						<Skeleton className="h-4 w-3/4" />
+						<Skeleton className="h-3 w-1/2" />
+					</Stack>
+				))}
+			</Stack>
+		</div>
 	);
 }
 
@@ -179,7 +221,6 @@ function WorkSection({
 	selectedChatId,
 	phone,
 	hasNews = false,
-	note,
 	children,
 }: {
 	title: "Chats" | "Automation runs" | "Resolved";
@@ -188,7 +229,6 @@ function WorkSection({
 	selectedChatId: string | undefined;
 	phone: boolean;
 	hasNews?: boolean;
-	note?: string;
 	children: (entry: Work) => ReactNode;
 }) {
 	const selectedIndex = entries.findIndex((item) => chatIdOf(item) === selectedChatId);
@@ -221,13 +261,6 @@ function WorkSection({
 				<CollapsibleContent>
 					<SidebarMenu className="gap-1">
 						{shown.map(children)}
-						{note && (
-							<li className="px-2 py-1">
-								<Text as="p" size="sm" tone="muted">
-									{note}
-								</Text>
-							</li>
-						)}
 						{entries.length > limit && (
 							<li>
 								<Button
@@ -252,10 +285,14 @@ function WorkSection({
  * and the latest runs of its automations, with whether one of its automations
  * is failing (see `AutomationListStatus.failing`).
  */
-export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
-	const list = useProjectChats(resourceProjectId(owner));
-	const openRuns = useProjectRuns(resourceProjectId(owner), "open");
-	const resolvedRuns = useProjectRuns(resourceProjectId(owner), "resolved");
+export function useOwnerWork(owner: ResourceOwner) {
+	const projectId = resourceProjectId(owner);
+	const list = useProjectChats(projectId);
+	const openRuns = useProjectRuns(projectId, "open");
+	const resolvedRuns = useProjectRuns(projectId, "resolved");
+	// A cached run can outlive the member's access to its project.
+	const runLists = list.data ? [openRuns, resolvedRuns] : [];
+	const failed = runLists.filter((runs) => runs.isLoadingError);
 	// Without how it stands, for somebody who may not read its runs, one that paused itself is still failing.
 	const automationFailing = (list.data?.automations ?? []).some(
 		(row) => row.status?.failing ?? row.automation.pausedAfterFailures,
@@ -263,27 +300,18 @@ export function useOwnerWork(owner: ResourceOwner): OwnerWorkList {
 	return {
 		chats: list.data?.chats ?? [],
 		chatsPending: list.isPending,
-		chatsFailed: list.isError,
-		runs: [...(openRuns.data ?? []), ...(resolvedRuns.data ?? [])],
+		retryChats: list.isLoadingError ? () => void list.refetch() : undefined,
+		runs: runLists.flatMap((runs) => runs.data ?? []),
 		runMarks: new Map(list.data?.runs.map((mark) => [mark.chatId, mark])),
-		runsPending: openRuns.isPending || resolvedRuns.isPending,
+		runsPending: runLists.some((runs) => runs.isPending),
+		retryRuns: failed.length
+			? () => {
+					for (const runs of failed) void runs.refetch();
+				}
+			: undefined,
 		automationFailing,
 	};
 }
-
-/** What `useOwnerWork` reads for a bot or a project. */
-type OwnerWorkList = {
-	chats: readonly ListedChat[];
-	/** Whether the chats have yet to load; `chats` is empty until they have. */
-	chatsPending: boolean;
-	chatsFailed: boolean;
-	/** Its open runs, the latest to move first, then its latest resolved ones. */
-	runs: ListedRun[];
-	/** How the runs members wrote in stand for the viewer, by the run's chat; see `ProjectChatList.runs`. */
-	runMarks: ReadonlyMap<string, RunMark>;
-	runsPending: boolean;
-	automationFailing: boolean;
-};
 
 /**
  * Chats and runs open the same way. The action beside the link and the context

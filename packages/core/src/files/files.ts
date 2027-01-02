@@ -94,7 +94,7 @@ import type { ReachesChat } from "../proofs/reaches-chat.ts";
 import type { ReachesFile } from "../proofs/reaches-file.ts";
 import type { ReachesProject } from "../proofs/reaches-project.ts";
 import type { SignedInUser } from "../proofs/signed-in-user.ts";
-import { reachNarrowed } from "../streams/reach-changes.ts";
+import { reachChanged } from "../streams/reach-changes.ts";
 import { processLayer, Tier } from "../tiers.ts";
 import { ChatFileStore } from "./chat-file-store.ts";
 import { copyImages, FileImages } from "./images.ts";
@@ -549,7 +549,9 @@ export const make = Effect.gen(function* () {
 								.returning({ id: file.id }),
 						);
 						if (!removed) return yield* new ResourceHidden({ resource: "file" });
-						yield* outbox.publish([reachNarrowed(reach.workspace)]);
+						yield* outbox.publish([
+							reachChanged(reach.workspace, { kind: "workspace", filesOnly: true }),
+						]);
 					}),
 				),
 			),

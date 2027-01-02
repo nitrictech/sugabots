@@ -26,7 +26,7 @@ import {
 	sendReadiness,
 } from "@/lib/composer-attachments.ts";
 import { useAvailableEmoji } from "@/lib/emoji.ts";
-import { matchesMedia, REDUCED_MOTION } from "@/lib/media.ts";
+import { matchesMedia, REDUCED_MOTION, SIDE_BY_SIDE, useMediaQuery } from "@/lib/media.ts";
 import { formatCount } from "@/lib/name-list.ts";
 import { rememberEmoji } from "@/lib/recent-emoji.ts";
 import type { ResourceOwner } from "@/lib/resource-owner.tsx";
@@ -236,7 +236,7 @@ export function ChatComposer({
 	/** A message is on its way, so another cannot be sent yet. */
 	sending?: boolean;
 	error?: ReactNode;
-	/** Said under the draft, level with the model at the other end: who is typing, or who will reply. An error takes its place. */
+	/** Who is typing, or who will reply. An error takes its place. */
 	status?: ReactNode;
 	/** Who the draft can mention, offered in this order. */
 	mentionable: readonly MentionTarget[];
@@ -263,7 +263,7 @@ export function ChatComposer({
 	 * describes, and is announced as it changes. Send is off while there is one.
 	 */
 	held?: ReactNode;
-	/** What Send waits for, such as models still loading. Shown in the model's place, on a phone too. */
+	/** What Send waits for, such as models still loading. */
 	loading?: string;
 	/**
 	 * Stops the replies being written that the member may stop. While there is
@@ -272,6 +272,15 @@ export function ChatComposer({
 	interrupt?: Interrupt;
 }) {
 	const attachedFiles = attachments.items;
+	// On a narrow screen, a loading or reply hint can wrap below the
+	// audience. Put it above a new draft so the keyboard and caret stay put.
+	const aboveDraft = !useMediaQuery(SIDE_BY_SIDE) && newChat;
+	const replyStatus = !error && status && <div className="min-w-0 wrap-anywhere">{status}</div>;
+	const waiting = loading && (
+		<Text align="end" className="ml-auto" data-page-loading={newChat ? "" : undefined}>
+			{loading}
+		</Text>
+	);
 	const sendable = canSend(value, attachedFiles);
 	const canSubmit = !held && !loading && !sending && sendable;
 	// Taking the reason away announces nothing, so say once that it no longer applies.
@@ -418,7 +427,7 @@ export function ChatComposer({
 				setWasHeld(false);
 				void onSubmit();
 			}}
-			className="relative flex w-full shrink-0 flex-col"
+			className={cn("relative flex w-full shrink-0 flex-col", newChat && "max-md:mt-auto")}
 		>
 			{menu?.kind === "mention" && (
 				<SuggestionList
@@ -564,8 +573,24 @@ export function ChatComposer({
 					</button>
 				)}
 			</div>
+			{aboveDraft && (replyStatus || waiting) && (
+				<Text
+					as="div"
+					size="xs"
+					tone="muted"
+					className="order-first mx-4 mb-1.5 flex flex-wrap items-center gap-1"
+				>
+					{replyStatus}
+					{waiting}
+				</Text>
+			)}
 			{/* Always here, as a live region added along with its words may not be read out. */}
-			<div id={heldId} aria-live="polite" aria-atomic="true">
+			<div
+				id={heldId}
+				aria-live="polite"
+				aria-atomic="true"
+				className={newChat && held ? "max-md:order-first max-md:mb-1.5" : undefined}
+			>
 				{held ? (
 					<HeldNote>{held}</HeldNote>
 				) : (
@@ -577,13 +602,10 @@ export function ChatComposer({
 				<div aria-live="polite" className="min-w-0 text-destructive empty:hidden">
 					{error ?? attachments.storageError}
 				</div>
-				{!error && status && <div className="min-w-0 wrap-anywhere">{status}</div>}
-				{loading ? (
-					<Text align="end" className="ml-auto">
-						{loading}
-					</Text>
-				) : (
-					!held && <SendNote>{filesNote(attachedFiles) ?? model ?? "Enter to send"}</SendNote>
+				{!aboveDraft && replyStatus}
+				{!aboveDraft && waiting}
+				{!loading && !held && (
+					<SendNote>{filesNote(attachedFiles) ?? model ?? "Enter to send"}</SendNote>
 				)}
 			</div>
 		</form>

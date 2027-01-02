@@ -42,7 +42,10 @@ const reachChangeSchema = Schema.Union([
 		deletedChatId: Schema.optionalKey(chatId),
 	}),
 	Schema.Struct({ kind: Schema.Literal("bot"), botId: uuidSchema }),
-	Schema.Struct({ kind: Schema.Literal("workspace") }),
+	Schema.Struct({
+		kind: Schema.Literal("workspace"),
+		filesOnly: Schema.optionalKey(Schema.Literal(true)),
+	}),
 ]);
 
 export type ReachChange = typeof reachChangeSchema.Type;

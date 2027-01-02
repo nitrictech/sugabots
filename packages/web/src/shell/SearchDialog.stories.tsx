@@ -1,3 +1,4 @@
+import { listedChat } from "@sugabots/contracts/testing";
 import type { WorkspaceSearchResults } from "@sugabots/contracts/workspace-search";
 import { delay, HttpResponse, http } from "msw";
 // The dialog is portalled to the body, so reaching it means `screen`.
@@ -465,6 +466,42 @@ export const ArrowsWaitForTheSearch = meta.story({
 		await waitFor(() => expect(list).toHaveAttribute("aria-busy", "true"));
 		await waitFor(() => expect(list).toHaveAttribute("aria-busy", "false"));
 		await expect(first).toHaveAttribute("data-highlighted");
+	},
+});
+
+/** Pending history must neither pick a shortcut for Enter nor change one chosen with the arrows. */
+export const ChoosingWhileRecentChatsLoad = meta.story({
+	loaders: [() => ({ history: Promise.withResolvers<void>() })],
+	beforeEach({ msw, loaded }) {
+		localStorage.setItem(
+			RECENT_CHATS_KEY,
+			JSON.stringify([{ chatId: growthChat.id, projectId: growthChat.projectId }]),
+		);
+		msw.use(
+			http.get(`${API}/projects/${growthChat.projectId}/chats`, async () => {
+				await loaded.history.promise;
+				return HttpResponse.json({ chats: [listedChat(growthChat)], automations: [], runs: [] });
+			}),
+		);
+		return () => localStorage.removeItem(RECENT_CHATS_KEY);
+	},
+	render: () => <StoryApp path={APPROVALS} />,
+	play: async ({ canvas, userEvent, loaded }) => {
+		const { dialog } = await openFromTheSidebar(canvas, userEvent);
+		const project = within(dialog).getByRole("option", { name: /^New project/ });
+		try {
+			await userEvent.keyboard("{Enter}");
+			await expect(dialog).toBeVisible();
+			await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+			await waitFor(() => expect(project).toHaveAttribute("data-highlighted"));
+		} finally {
+			loaded.history.resolve();
+		}
+		await within(dialog).findByRole("option", { name: new RegExp(`^${growthChat.title}`) });
+		await expect(project).toHaveAttribute("data-highlighted");
+		await userEvent.keyboard("{Enter}");
+		const create = await screen.findByRole("dialog", { name: "New project" });
+		await waitFor(() => expect(create).toBeVisible());
 	},
 });
 

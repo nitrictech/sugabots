@@ -77,6 +77,7 @@ const SIDEBAR_RUN_COUNT = 30;
 export function useProjectRuns(projectId: string, resolution: "open" | "resolved") {
 	return useQuery({
 		queryKey: [...projectRunsKey(projectId), resolution],
+		meta: { discardOnAccessDenied: true },
 		queryFn: ({ signal }) =>
 			Effect.runPromise(
 				client.api.automations.projectRuns({

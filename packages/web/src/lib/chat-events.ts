@@ -2,7 +2,6 @@ import {
 	type ChatDetails,
 	type ChatRead,
 	chatUpdateEventSchema,
-	DEFAULT_CHAT_HISTORY_LIMIT,
 	isAttached,
 	type MemberParticipant,
 	type Message,
@@ -21,13 +20,19 @@ import { v4 as uuidv4 } from "uuid";
 import { client } from "@/api.ts";
 import { automationListQuery } from "@/lib/automations.ts";
 import { refreshAfterBotChange } from "@/lib/bots.ts";
+import { chatQuery } from "@/lib/chat-query.ts";
 import {
 	findCachedMessage,
+	projectChatsKey,
 	refreshAfterChatChange,
+	removeChatFromLists,
 	removeRepliesGoneFromTimeline,
+	resetWorkspaceHistory,
 	updateCachedMessage,
 } from "@/lib/chats.ts";
+import { isAccessDenied } from "@/lib/failure.ts";
 import { filesKey, refreshFilesAfter } from "@/lib/files.ts";
+import { refreshAfterChange } from "@/lib/query.ts";
 import { changeReactions } from "@/lib/reactions.ts";
 import { useSession } from "@/lib/session.ts";
 import { useWorkspace } from "@/lib/workspace.ts";
@@ -53,22 +58,26 @@ export function useChatEvents(chatId: string | undefined): void {
 		void consume(stream, (event) => applyChatEvent(queries, chatId, event, waiting)).catch(
 			(refusal) => {
 				if (isSignedOut(refusal)) return void refreshSession().catch(() => {});
-				if (isUnreached(refusal)) return void dropUnreachedChat(queries, chatId, workspaceId);
+				if (isAccessDenied(refusal)) return dropUnreachedChat(queries, chatId, workspaceId);
 				void queries.invalidateQueries({ queryKey: ["chat", chatId] });
 			},
 		);
-		return () => stream.close();
+		return () => {
+			stream.close();
+			// A reply may finish while nobody is listening. Let the next route
+			// preload refresh it, without repeating that read when the pane mounts.
+			void queries.invalidateQueries({
+				queryKey: ["chat", chatId],
+				exact: true,
+				refetchType: "none",
+			});
+		};
 	}, [queries, chatId, workspaceId, refreshSession]);
 }
 
 /** Whether a stream ended because its session did. */
 function isSignedOut(refusal: unknown): boolean {
 	return isApiFailure(refusal) && refusal._tag === "Unauthorized";
-}
-
-/** Whether a stream ended because its member no longer reaches what it follows. */
-function isUnreached(refusal: unknown): boolean {
-	return isApiFailure(refusal) && (refusal._tag === "NotFound" || refusal._tag === "Forbidden");
 }
 
 /**
@@ -80,13 +89,17 @@ export function dropUnreachedChat(
 	chatId: string,
 	workspaceId: string | undefined,
 ) {
-	return Promise.all([
-		queries.resetQueries({ queryKey: ["chat", chatId], exact: true }),
-		queries.resetQueries({ queryKey: ["chat-messages", chatId] }),
-		...(workspaceId
-			? [refreshAfterReachChange(queries), refreshAfterChatChange(queries, workspaceId)]
-			: []),
-	]);
+	// Invalidate only after removing the title. A failed or paused refresh could
+	// otherwise leave a deleted chat in Home, Search and the sidebar indefinitely.
+	const lists = workspaceId ? projectChatsKey(workspaceId) : projectChatsKey();
+	void queries.cancelQueries({ queryKey: lists });
+	removeChatFromLists(queries, lists, chatId);
+	void queries.resetQueries({ queryKey: ["chat", chatId], exact: true });
+	void queries.resetQueries({ queryKey: ["chat-messages", chatId] });
+	if (!workspaceId) return;
+	refreshAccessLists(queries);
+	refreshFilesAndSearch(queries);
+	void refreshAfterChatChange(queries, workspaceId);
 }
 
 /** Something the chat's events told its watchers that no message records. */
@@ -204,12 +217,11 @@ type RefreshChats = (change?: { runProjectId?: string }) => void;
 export function useWorkspaceEvents(): void {
 	const queries = useQueryClient();
 	const workspaceId = useWorkspace().workspace?.id;
-	const { refresh: refreshSession } = useSession();
+	const { user, refresh: refreshSession } = useSession();
+	const memberId = user?.id;
 
 	useEffect(() => {
-		if (!workspaceId) {
-			return;
-		}
+		if (!workspaceId || !memberId) return;
 		const stream = client.events.workspace(workspaceId);
 		let closed = false;
 		let refreshing = false;
@@ -240,21 +252,21 @@ export function useWorkspaceEvents(): void {
 		// again; a signed-out member's session is asked about again.
 		void consume(stream, (event) => {
 			if (closed) return;
-			return applyWorkspaceEvent(queries, workspaceId, event, refreshChats);
+			return applyWorkspaceEvent(queries, workspaceId, memberId, event, refreshChats);
 		}).catch((refusal) => {
 			if (closed) return;
 			if (isSignedOut(refusal)) {
 				closed = true;
 				return void refreshSession().catch(() => {});
 			}
-			refreshChats();
-			void refreshAfterReachChange(queries);
+			resetWorkspaceHistory(queries, workspaceId);
+			refreshAfterReachChange(queries);
 		});
 		return () => {
 			closed = true;
 			stream.close();
 		};
-	}, [queries, workspaceId, refreshSession]);
+	}, [queries, workspaceId, memberId, refreshSession]);
 }
 
 function upsertChatMessage(details: ChatDetails, incoming: Message): ChatDetails {
@@ -595,12 +607,14 @@ function withDelta(current: Message, delta: ReplyDelta): Message | "stale" | "un
 	};
 }
 
-async function applyWorkspaceEvent(
+/** Apply cache changes in order, but keep reading for revocations while requests are in flight. */
+function applyWorkspaceEvent(
 	queries: QueryClient,
 	workspaceId: string,
+	memberId: string,
 	event: StreamEvent,
 	refreshChats: RefreshChats,
-): Promise<void> {
+): void {
 	const parsed = Schema.decodeUnknownResult(workspaceUpdateEventSchema)(event);
 	if (parsed._tag === "Failure") {
 		return;
@@ -610,93 +624,101 @@ async function applyWorkspaceEvent(
 		case "chat.nested_chat_changed":
 			// A run being accepted or settled changes its automation's feed.
 			refreshChats();
-			await Promise.all([
-				queries.invalidateQueries({ queryKey: ["chat", update.chatId] }),
-				queries.invalidateQueries({
-					queryKey: ["chat-messages", update.rootChatId],
-				}),
-			]);
+			void queries.invalidateQueries({ queryKey: ["chat", update.chatId] });
+			void queries.invalidateQueries({ queryKey: ["chat-messages", update.rootChatId] });
 			return;
 		case "chat.changed":
 			// A message, a reply, or an approval asked for may change how a chat stands in the lists.
 			refreshChats(update);
 			return;
-		case "reach.changed":
-			if (update.about.kind === "project" && update.about.deletedChatId) {
-				await dropUnreachedChat(queries, update.about.deletedChatId, workspaceId);
+		case "reach.changed": {
+			const { about } = update;
+			if (about.kind === "workspace" && about.filesOnly) {
+				refreshFilesAndSearch(queries);
 				return;
 			}
-			refreshChats();
-			await refreshAfterReachChange(queries);
+			if (about.kind === "project" && about.deletedChatId) {
+				dropUnreachedChat(queries, about.deletedChatId, workspaceId);
+				return;
+			}
+			// Only a workspace-wide event or our own membership can revoke history.
+			// Check immediately, even if the previous sidebar refresh is still running.
+			const ownMembership = about.kind === "membership" && about.memberId === memberId;
+			if (ownMembership || about.kind === "workspace") {
+				resetWorkspaceHistory(queries, workspaceId);
+			} else {
+				refreshChats();
+			}
+			refreshAfterReachChange(queries, about.kind !== "membership" || ownMembership);
 			return;
+		}
 		case "member.changed":
 			// A member's display name appears throughout the workspace.
-			await queries.invalidateQueries();
+			void queries.invalidateQueries();
 			return;
 		case "bot.changed":
-			await refreshAfterBotChange(queries, workspaceId);
+			void refreshAfterBotChange(queries, workspaceId);
 			return;
 		case "ready":
 		case "reset":
 			// What the lists were fetched before may be behind the stream, or any
 			// number of the events above were missed, so everything they keep fresh
 			// is fetched again.
-			refreshChats();
-			await Promise.all([
-				refreshAfterReachChange(queries),
-				queries.invalidateQueries({ queryKey: ["models", workspaceId] }),
-			]);
+			if (update.type === "reset") {
+				resetWorkspaceHistory(queries, workspaceId);
+			} else {
+				refreshChats();
+			}
+			refreshAfterReachChange(queries);
+			void queries.invalidateQueries({ queryKey: ["models", workspaceId] });
 			return;
 		default:
 			update satisfies never;
 	}
 }
 
-/**
- * Fetches again what a change of who reaches what may have changed: who
- * reaches a project, bot or the workspace,
- * or what someone's role lets them do there, changes what the lists show,
- * what the member may do in the workspace, and whose turns each member may
- * interrupt in a chat. A stream that lost what it follows ends on its own.
- */
-function refreshAfterReachChange(queries: QueryClient) {
-	// Deleting a file is a reach change too, so an open file finds out it's gone. Not awaited, as
-	// in `refreshFilesAfter`: files carry their content, and the stream's next events shouldn't
-	// wait for it to download.
+/** A deleted file can be open or in the search results. Its content needn't hold up the stream. */
+function refreshFilesAndSearch(queries: QueryClient) {
 	void queries.invalidateQueries({ queryKey: ["files"] });
-	return Promise.all([
-		// Reset, so what each found is searched for again, not kept: it may hold what the member no longer reaches.
-		queries.resetQueries({ queryKey: ["workspace-search"] }),
-		queries.invalidateQueries({ queryKey: ["chat"] }),
-		queries.invalidateQueries({ queryKey: ["chat-messages"] }),
-		queries.invalidateQueries({ queryKey: ["projects"] }),
-		queries.invalidateQueries({ queryKey: ["project-members"] }),
-		queries.invalidateQueries({ queryKey: ["project-bots"] }),
-		queries.invalidateQueries({ queryKey: ["bots"] }),
-		queries.invalidateQueries({ queryKey: ["bot-managers"] }),
-		queries.invalidateQueries({ queryKey: ["workspaces"] }),
-		queries.invalidateQueries({ queryKey: ["workspace-standing"] }),
-	]);
+	void queries.resetQueries({ queryKey: ["workspace-search"] });
+}
+
+/** Another member's role can change who can interrupt a turn without revoking the viewer's access. */
+function refreshAfterReachChange(queries: QueryClient, recheckAccess = true) {
+	refreshAccessLists(queries);
+	void refreshAfterChange(queries, ["chat"]);
+	void refreshAfterChange(queries, ["chat-messages"]);
+	if (recheckAccess) refreshFilesAndSearch(queries);
+	else void queries.invalidateQueries({ queryKey: ["workspace-search"] });
+}
+
+function refreshAccessLists(queries: QueryClient) {
+	for (const key of [
+		"projects",
+		"project-members",
+		"project-bots",
+		"bots",
+		"bot-managers",
+		"workspaces",
+		"workspace-standing",
+	]) {
+		void refreshAfterChange(queries, [key]);
+	}
 }
 
 /**
  * Replaces what the cache holds of the chat with the chat as fetched now,
  * merging nothing kept from before, which may be text an execution since
- * superseded. A refusal to show the chat ends its stream as the server's own
- * would; any other failure leaves the chat to be fetched as usual.
+ * superseded. Only an access refusal ends the stream. A deletion or another
+ * refresh can cancel the read while it is in flight.
  */
 async function replaceChat(queries: QueryClient, chatId: string): Promise<void> {
-	await queries.cancelQueries({ queryKey: ["chat", chatId], exact: true });
+	const options = chatQuery(chatId, withEarlierPagesKept);
+	void queries.cancelQueries({ queryKey: options.queryKey, exact: true });
 	try {
-		const latest = await Effect.runPromise(
-			client.api.chats.get({ params: { chatId }, query: { limit: DEFAULT_CHAT_HISTORY_LIMIT } }),
-		);
-		queries.setQueryData<ChatDetails>(["chat", chatId], (current) =>
-			withEarlierPagesKept(current, latest),
-		);
+		await queries.fetchQuery({ ...options, staleTime: 0 });
 	} catch (failure) {
-		if (isSignedOut(failure) || isUnreached(failure)) throw failure;
-		await queries.invalidateQueries({ queryKey: ["chat", chatId] });
+		if (isAccessDenied(failure)) throw failure;
 	}
 }
 
@@ -706,9 +728,9 @@ async function replaceChat(queries: QueryClient, chatId: string): Promise<void> 
  * to what comes before them. Only where the two meet: with messages between
  * them unloaded, `latest` alone, which the member loads back from.
  */
-function withEarlierPagesKept(current: ChatDetails | undefined, latest: ChatDetails): ChatDetails {
+function withEarlierPagesKept(current: ChatDetails, latest: ChatDetails): ChatDetails {
 	const [oldestLatest] = latest.messages;
-	if (!current || !oldestLatest || latest.olderMessagesCursor === null) return latest;
+	if (!oldestLatest || latest.olderMessagesCursor === null) return latest;
 	if (!current.messages.some(({ id }) => id === oldestLatest.id)) return latest;
 	const earlier = current.messages.filter((message) => comesBefore(message, oldestLatest));
 	if (earlier.length === 0) return latest;

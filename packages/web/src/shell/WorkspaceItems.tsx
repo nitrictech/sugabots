@@ -8,13 +8,12 @@ import {
 	FolderOpen,
 	Plus,
 } from "@nitric/suga-icons";
-import type { ListedChat } from "@sugabots/contracts";
-import { useQueryClient } from "@tanstack/react-query";
-import { Link, useMatchRoute } from "@tanstack/react-router";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation, useMatchRoute, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { type ReactElement, type ReactNode, useMemo, useState } from "react";
 import { useBots, useModels } from "@/lib/bots.ts";
-import { lastMovedAt, needsViewer, projectChatsKey, useAttentionMarks } from "@/lib/chats.ts";
+import { lastMovedAt, needsViewer, projectChatsQuery, useAttentionMarks } from "@/lib/chats.ts";
 import { useComputerAccess } from "@/lib/computer-providers.ts";
 import { useFolded } from "@/lib/folded.ts";
 import { botsLink, PROJECTS_TO_JOIN, projectsLink, settingsSectionLink } from "@/lib/links.ts";
@@ -26,7 +25,13 @@ import { ownerOfProject } from "@/lib/owner-of-project.ts";
 import { type OwnerPageName, ownerPages } from "@/lib/owner-pages.ts";
 import { useProjects } from "@/lib/projects.ts";
 import { readRecentChats, useListedRecentChats } from "@/lib/recent-chats.ts";
-import { type OwnerPage, ownerLink, ownerName, type ResourceOwner } from "@/lib/resource-owner.tsx";
+import {
+	type OwnerPage,
+	ownerLink,
+	ownerName,
+	type ResourceOwner,
+	resourcePermissions,
+} from "@/lib/resource-owner.tsx";
 import { useSession } from "@/lib/session.ts";
 import { shortcutKey, useSidebarShortcuts } from "@/lib/sidebar-shortcuts.ts";
 import { useWorkspace, useWorkspacePermissions } from "@/lib/workspace.ts";
@@ -39,6 +44,7 @@ import { ProjectInitial } from "@/shell/SidebarProject.tsx";
 import { WorkspaceShortcut } from "@/shell/WorkspaceShortcut.tsx";
 import { Alert, AlertDescription, AlertTitle } from "@/ui/primitives/alert.tsx";
 import { Badge } from "@/ui/primitives/badge.tsx";
+import { Button } from "@/ui/primitives/button.tsx";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -50,6 +56,8 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/primitives/dropdown-menu.tsx";
+import { Item } from "@/ui/primitives/item.tsx";
+import { Stack } from "@/ui/primitives/layout.tsx";
 import {
 	SidebarGroup,
 	SidebarGroupAction,
@@ -58,6 +66,7 @@ import {
 	SidebarMenuButton,
 	SidebarMenuItem,
 } from "@/ui/primitives/sidebar.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
@@ -114,54 +123,144 @@ export function DirectoriesMenu({ phone = false }: { phone?: boolean }) {
 export function RecentChats({ limit }: { limit: number }) {
 	const memberId = useSession().user?.id;
 	const workspaceId = useWorkspace().workspace?.id;
-	const { data: projects } = useProjects();
-	const { bots } = useBots();
-	const recent = memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [];
-	const rows = useListedRecentChats(
+	const projects = useProjects();
+	const bots = useBots();
+	const recent = useMemo(
+		() => (memberId && workspaceId ? readRecentChats(memberId, workspaceId) : []),
+		[memberId, workspaceId],
+	);
+	const { rows, pending, retry } = useListedRecentChats(
 		workspaceId,
 		recent,
-		(projectId) => ownerOfProject(projectId, bots, projects),
+		(projectId) => ownerOfProject(projectId, bots.bots, projects.data),
 		limit,
 	);
-	if (!rows.length) return null;
+	function retryRecentChats() {
+		if (projects.error) void projects.refetch();
+		if (bots.error) void bots.refetch();
+		retry?.();
+	}
+
+	// Keep the space below the list until the next visit if a saved chat is missing.
+	const count = rows.length + pending.length + (retry ? 1 : 0);
+	const [reserved] = useState(count);
+	if (!reserved && !count) return null;
 	const now = new Date();
 	return (
-		<DirectoryGroup heading="Recent chats">
-			{rows.map(({ owner, listed }) => (
-				<DirectoryRow
-					key={listed.chat.id}
-					render={ownerLink(owner, { page: "chat", chatId: listed.chat.id })}
-					icon={
-						"project" in owner ? (
-							<ProjectInitial project={owner.project} size="row" />
-						) : (
-							<BotAvatar
-								color={owner.bot.color}
-								eyes={owner.bot.eyes}
-								shape={owner.bot.shape}
-								size={28}
-							/>
-						)
-					}
-					name={<Text className="block truncate">{listed.chat.title}</Text>}
-					details={<Text className="block truncate">{ownerName(owner)}</Text>}
-					status={
-						needsViewer(listed) ? (
-							<Badge>Needs you</Badge>
-						) : (
-							<Text tone="muted" size="xs" className="shrink-0">
-								{formatListTime(new Date(lastMovedAt(listed)), now)}
-							</Text>
-						)
-					}
-				/>
-			))}
-		</DirectoryGroup>
+		<div
+			className={!count ? "invisible" : undefined}
+			aria-busy={pending.length > 0}
+			data-page-loading={!rows.length && pending.length && !retry ? "" : undefined}
+		>
+			<DirectoryGroup heading="Recent chats">
+				{rows.map(({ owner, listed }) => (
+					<DirectoryRow
+						key={listed.chat.id}
+						render={ownerLink(owner, { page: "chat", chatId: listed.chat.id })}
+						icon={
+							"project" in owner ? (
+								<ProjectInitial project={owner.project} size="row" />
+							) : (
+								<BotAvatar
+									color={owner.bot.color}
+									eyes={owner.bot.eyes}
+									shape={owner.bot.shape}
+									size={28}
+								/>
+							)
+						}
+						name={<Text className="block truncate">{listed.chat.title}</Text>}
+						details={<Text className="block truncate">{ownerName(owner)}</Text>}
+						status={
+							needsViewer(listed) ? (
+								<Badge>Needs you</Badge>
+							) : (
+								<Text tone="muted" size="xs" className="shrink-0">
+									{formatListTime(new Date(lastMovedAt(listed)), now)}
+								</Text>
+							)
+						}
+					/>
+				))}
+				{recent.slice(rows.length, Math.max(reserved, count)).map(({ chatId }, index) => (
+					<RecentChatSpace
+						key={`space:${chatId}`}
+						pending={index < pending.length}
+						retry={retry && index === pending.length ? retryRecentChats : undefined}
+					/>
+				))}
+			</DirectoryGroup>
+		</div>
+	);
+}
+
+/** Keep the same two text lines for a pending, failed or removed visit. */
+function RecentChatSpace({ pending, retry }: { pending?: boolean; retry?: () => void }) {
+	return (
+		<li
+			aria-hidden={!retry}
+			data-page-loading={pending ? "" : undefined}
+			className={pending || retry ? undefined : "invisible"}
+		>
+			<Item size="xs">
+				{retry ? (
+					<Button variant="ghost" size="sm" onClick={retry}>
+						Retry recent chats
+					</Button>
+				) : (
+					<Skeleton className="size-7" />
+				)}
+				<Stack gap={0.5} className={cn("min-w-0 flex-1", retry && "invisible")}>
+					<Text as="div" size="sm">
+						<Skeleton className="h-lh w-2/3" />
+					</Text>
+					<Text as="div" size="xs">
+						<Skeleton className="h-lh w-1/3" />
+					</Text>
+				</Stack>
+			</Item>
+		</li>
 	);
 }
 
 function projectIdOf(owner: ResourceOwner) {
 	return "project" in owner ? owner.project.id : owner.bot.defaultProjectId;
+}
+
+/** A visit can lose a shortcut to a chat, but loading Home or Search mustn't retarget a link under the pointer. */
+function useReopenChats(
+	memberId: string | undefined,
+	workspaceId: string | undefined,
+	selected?: ResourceOwner,
+) {
+	const client = useQueryClient();
+	const path = useLocation({ select: (location) => location.pathname });
+	const { chat } = useParams({ strict: false });
+	function onEntry() {
+		const recent = memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [];
+		const latest = new Map(recent.toReversed().map(({ projectId, chatId }) => [projectId, chatId]));
+		// The open chat isn't remembered until after this render.
+		const current = selected && projectIdOf(selected);
+		if (current && chat) latest.set(current, chat);
+		const known = [...latest].filter(([projectId, chatId]) => {
+			const history = client.getQueryData(projectChatsQuery(workspaceId, projectId).queryKey);
+			return history?.chats.some(({ chat }) => chat.id === chatId);
+		});
+		return { path, chat, known };
+	}
+	const [visit, setVisit] = useState(onEntry);
+	if (visit.path !== path || visit.chat !== chat) setVisit(onEntry());
+	const histories = useQueries({
+		queries: visit.known.map(([projectId]) => ({
+			...projectChatsQuery(workspaceId, projectId),
+			enabled: false,
+		})),
+	});
+	return new Map(
+		visit.known.filter(([, id], index) =>
+			histories[index]?.data?.chats.some(({ chat }) => chat.id === id),
+		),
+	);
 }
 
 /** Shared by the workspace column and Home on a phone. A shortcut is listed only once. */
@@ -188,12 +287,14 @@ export function WorkspaceItems({
 	const newProject = useNewProject();
 	const [folded, toggleFolded] = useFolded();
 	const [expanded, setExpanded] = useState({ projects: false, bots: false });
-	const client = useQueryClient();
 	const memberId = useSession().user?.id;
 	const workspaceId = useWorkspace().workspace?.id;
-	const recent = memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [];
+	const reopen = useReopenChats(phone || page ? undefined : memberId, workspaceId, selected);
 	// Keep the preview in place as the member changes chats or projects in this workspace.
-	const [initialOrder] = useState(() => [...new Set(recent.map((chat) => chat.projectId))]);
+	const [initialOrder] = useState(() => {
+		const recent = memberId && workspaceId ? readRecentChats(memberId, workspaceId) : [];
+		return [...new Set(recent.map((chat) => chat.projectId))];
+	});
 	const canJoin = projects?.some((project) => project.permissions.join) ?? false;
 	const joined = (projects ?? [])
 		.filter((project) => project.isMember)
@@ -222,13 +323,8 @@ export function WorkspaceItems({
 					page: "home",
 				}
 			);
-		// Reopen a known chat without loading every project's history, or linking to a removed chat.
-		const last = recent.find((chat) => chat.projectId === projectId);
-		const history = client.getQueryData<{ chats: readonly ListedChat[] }>(
-			projectChatsKey(workspaceId, projectId),
-		);
-		if (last && history?.chats.some(({ chat }) => chat.id === last.chatId))
-			return { page: "chat", chatId: last.chatId };
+		const chatId = reopen.get(projectId);
+		if (chatId && resourcePermissions(owner).readHistory) return { page: "chat", chatId };
 		return { page: "home" };
 	}
 

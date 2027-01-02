@@ -21,6 +21,11 @@
 [data-page-loading] {
 	animation: wait-for-page 800ms step-end;
 }
+@media (prefers-reduced-motion: reduce) {
+	:is([aria-busy="true"], [data-page-loading]) [data-slot="skeleton"] {
+		animation: none;
+	}
+}
 @keyframes wait-for-page {
 	from {
 		visibility: hidden;

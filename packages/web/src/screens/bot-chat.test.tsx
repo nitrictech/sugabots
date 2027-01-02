@@ -7,7 +7,7 @@ import {
 	START_CHAT_TOOL,
 	streamEvent,
 } from "@sugabots/contracts";
-import { InternalServerError, NotFound, Unauthorized } from "@sugabots/contracts/http";
+import { BadRequest, InternalServerError, NotFound, Unauthorized } from "@sugabots/contracts/http";
 import { listedChat, testMember } from "@sugabots/contracts/testing";
 import { userText } from "@sugabots/errors";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -1746,10 +1746,10 @@ describe("the chat's stream", () => {
 		const { updates } = await openChat();
 		const usualChat = client.api.chats.get.getMockImplementation();
 		const refetched = vi.fn();
-		// A refusal is not retried, so the refetch fails at once.
+		// Fail without a retry, but keep access to the chat. NotFound revokes it.
 		answerChatWith(() => {
 			refetched();
-			return Effect.fail(new NotFound({ message: userText`No such chat` }));
+			return Effect.fail(new BadRequest({ message: userText`Couldn't fetch this update` }));
 		});
 
 		updates.emit(

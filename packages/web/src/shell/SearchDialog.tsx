@@ -64,6 +64,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/primitives/in
 import { Kbd } from "@/ui/primitives/kbd.tsx";
 import { Row as LayoutRow } from "@/ui/primitives/layout.tsx";
 import { SidebarMenuButton } from "@/ui/primitives/sidebar.tsx";
+import { Skeleton } from "@/ui/primitives/skeleton.tsx";
 import { SpacedText } from "@/ui/primitives/spaced-text.tsx";
 import { Text } from "@/ui/primitives/typography.tsx";
 
@@ -350,7 +351,11 @@ function SearchPanel({
 	const ownerOf = (projectId: string) => ownerOfProject(projectId, bots, projects);
 	// Keep the previous results in place so Ask doesn't jump under the pointer while typing.
 	const found = searchable && search.data ? resultGroups(search.data, ownerOf, allMatchesOf) : [];
-	const beforeTyping = useStartingGroups({
+	const {
+		groups: beforeTyping,
+		pending,
+		waitingForFirst,
+	} = useStartingGroups({
 		workspaceId,
 		recentChats:
 			open && !typed ? recentChats.filter((recent) => recent.chatId !== routeParams.chat) : [],
@@ -382,9 +387,9 @@ function SearchPanel({
 	);
 	const results = useRef<HTMLDivElement>(null);
 	// When a failed search leaves only Ask, Enter retries until the member picks a bot.
-	const [pickedAfterFailure, setPickedAfterFailure] = useState<string>();
+	const [pickedId, setPickedId] = useState<string>();
 	const onlyAskAfterFailure = failed && directoryMatches.length === 0;
-	const retryOnEnter = onlyAskAfterFailure && pickedAfterFailure === undefined;
+	const retryOnEnter = onlyAskAfterFailure && pickedId === undefined;
 	const canSend = typed !== "" && !waiting && !retryOnEnter && !asking.isPending;
 	const box = useRef<HTMLInputElement>(null);
 	/**
@@ -393,7 +398,7 @@ function SearchPanel({
 	 */
 	function retrySearch() {
 		box.current?.focus();
-		setPickedAfterFailure(undefined);
+		setPickedId(undefined);
 		void search.refetch();
 	}
 
@@ -411,7 +416,29 @@ function SearchPanel({
 			does: { kind: "ask", bot },
 		}),
 	);
-	const items: RowGroup[] = [...shown, ...(ask.length > 0 ? [{ value: "Ask", items: ask }] : [])];
+	// Base UI follows a highlighted item by identity when earlier rows arrive.
+	const rows = new Map(
+		[...shown.flatMap((group) => group.items), ...ask].map((row) => [row.id, row]),
+	);
+	const holdDefault = !typed && (pickedId ? !rows.has(pickedId) : waitingForFirst);
+	const groups = shown.map(({ value, items }) => ({ value, items: items.map((row) => row.id) }));
+	const askingOptions = ask.map((row) => row.id);
+	const items = [...groups, ...(ask.length > 0 ? [{ value: "Ask", items: askingOptions }] : [])];
+
+	function renderOption(id: string) {
+		const row = rows.get(id);
+		if (!row) return null;
+		const asking = row.does.kind === "ask";
+		return (
+			<ResultItem
+				key={row.id}
+				row={row}
+				choose={choose}
+				matches={asking ? undefined : matches}
+				canSend={asking && canSend}
+			/>
+		);
+	}
 
 	async function askBot(bot: Bot, choice: number) {
 		if (typed === "") {
@@ -474,6 +501,11 @@ function SearchPanel({
 					event.stopPropagation();
 					return;
 				}
+				if (event.key === "Enter" && event.target instanceof HTMLInputElement && holdDefault) {
+					event.preventDefault();
+					event.stopPropagation();
+					return;
+				}
 				// With no directory match, Enter retries a failed search unless the member chose Ask.
 				if (retryOnEnter && event.key === "Enter" && event.target instanceof HTMLInputElement) {
 					event.preventDefault();
@@ -510,20 +542,20 @@ function SearchPanel({
 					setQuery(value);
 					setAllMatchesOf(new Set());
 					setAsked(undefined);
-					setPickedAfterFailure(undefined);
+					setPickedId(undefined);
 					// Base UI does this for a list that scrolls itself; these results scroll inside it.
 					results.current?.scrollTo({ top: 0 });
 				}}
-				itemToStringValue={(row: Row) => row.label}
-				onItemHighlighted={(row, details) => {
-					if (!onlyAskAfterFailure) return;
-					// Showing the hint can report the same row again as an automatic highlight.
-					if (details.reason !== "none") setPickedAfterFailure(row?.id);
-					else if (row?.id !== pickedAfterFailure) setPickedAfterFailure(undefined);
+				itemToStringValue={(id: string) => rows.get(id)?.label ?? ""}
+				onItemHighlighted={(id, details) => {
+					if (typed && !onlyAskAfterFailure) return;
+					if (details.reason !== "none") setPickedId(id);
+					// Showing the retry hint may report the same choice again.
+					else if (onlyAskAfterFailure && id !== pickedId) setPickedId(undefined);
 				}}
 				// The first row is highlighted, and each edit moves the highlight back to it: the
 				// best result once the search answers, or asking, when nothing matches.
-				autoHighlight="always"
+				autoHighlight={holdDefault ? false : "always"}
 				keepHighlight
 				highlightItemOnHover={!waiting}
 			>
@@ -587,7 +619,7 @@ function SearchPanel({
 					)}
 				</div>
 				<Autocomplete.List
-					aria-busy={waiting}
+					aria-busy={waiting || pending.length > 0}
 					className={cn(
 						"flex min-h-0 flex-1 flex-col",
 						typed === "" && "scrollbar-on-hover overflow-y-auto",
@@ -603,31 +635,38 @@ function SearchPanel({
 							shown.length > 0 && "min-h-11",
 						)}
 					>
-						{shown.map((group) => (
-							<Autocomplete.Group key={group.value} items={group.items}>
+						{groups.map((group) => (
+							<Autocomplete.Group
+								key={group.value}
+								items={group.items}
+								data-page-loading={group.items.length === 0 ? "" : undefined}
+							>
 								<Autocomplete.GroupLabel className="px-2.5 pt-3 pb-1 md:pt-4">
 									<Text as="div" size="xs" tone="muted" weight="medium">
 										{group.value}
 									</Text>
 								</Autocomplete.GroupLabel>
-								<Autocomplete.Collection>
-									{(row: Row) => (
-										<ResultItem key={row.id} row={row} choose={choose} matches={matches} />
-									)}
-								</Autocomplete.Collection>
+								<Autocomplete.Collection>{renderOption}</Autocomplete.Collection>
+								{group.value === "Recent chats" &&
+									pending.map((id) => (
+										<div
+											key={id}
+											aria-hidden
+											data-page-loading=""
+											className="flex h-8 items-center px-3 max-md:h-11"
+										>
+											<Skeleton className="h-4 w-2/3" />
+										</div>
+									))}
 							</Autocomplete.Group>
 						))}
 					</div>
 					{ask.length > 0 && (
 						<Autocomplete.Group
-							items={ask}
+							items={askingOptions}
 							className="border-border border-t p-2 max-md:pb-safe-or-2"
 						>
-							<Autocomplete.Collection>
-								{(row: Row) => (
-									<ResultItem key={row.id} row={row} choose={choose} canSend={canSend} />
-								)}
-							</Autocomplete.Collection>
+							<Autocomplete.Collection>{renderOption}</Autocomplete.Collection>
 						</Autocomplete.Group>
 					)}
 				</Autocomplete.List>
@@ -675,7 +714,7 @@ function ResultItem({
 	const opensOwner = row.does.kind === "page" && row.does.to.page === "home";
 	return (
 		<Autocomplete.Item
-			value={row}
+			value={row.id}
 			aria-description={opensOwner ? "Enter to open" : undefined}
 			onClick={() => choose(row)}
 			className={cn(
@@ -974,8 +1013,14 @@ function useStartingGroups({
 	newBot: (() => void) | undefined;
 	newProject: (() => void) | undefined;
 	automationOwner: ResourceOwner | undefined;
-}): RowGroup[] {
-	const recent = useListedRecentChats(workspaceId, recentChats, ownerOf, RECENT_CHATS_SHOWN).map(
+}) {
+	const { rows, pending } = useListedRecentChats(
+		workspaceId,
+		recentChats,
+		ownerOf,
+		RECENT_CHATS_SHOWN,
+	);
+	const recent = rows.map(
 		({ owner, listed: { chat } }): Row => ({
 			id: `recent:${chat.id}`,
 			label: chat.title,
@@ -1031,7 +1076,13 @@ function useStartingGroups({
 			],
 		},
 	];
-	return groups.filter((group) => group.items.length > 0);
+	return {
+		groups: groups.filter(
+			(group) => group.items.length > 0 || (group.value === "Recent chats" && pending.length > 0),
+		),
+		pending,
+		waitingForFirst: !recent.length && pending.length > 0,
+	};
 }
 
 /**
