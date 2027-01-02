@@ -293,13 +293,11 @@ function useInvalidateBots(): () => Promise<void> {
 	};
 }
 
-export function useBotManagers(botId: string | undefined) {
+export function useBotManagers(botId: string) {
 	return useQuery({
 		queryKey: ["bot-managers", botId],
-		queryFn: botId
-			? ({ signal }) =>
-					Effect.runPromise(client.api.bots.listManagers({ params: { botId } }), { signal })
-			: skipToken,
+		queryFn: ({ signal }) =>
+			Effect.runPromise(client.api.bots.listManagers({ params: { botId } }), { signal }),
 	});
 }
 

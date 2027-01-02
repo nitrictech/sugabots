@@ -122,8 +122,6 @@ function BotSettings({ bot }: { bot: Bot }) {
 		bot.instructions === undefined &&
 		(bot.visibility === "draft" || bot.visibility === "personal");
 	const chats = useProjectChats(needsSetup ? (bot.defaultProjectId ?? undefined) : undefined);
-	const showManagers = bot.visibility === "public" && may.update;
-	const managers = useBotManagers(showManagers ? bot.id : undefined);
 	const workspaceName = useWorkspace().workspace?.name ?? "the workspace";
 
 	return (
@@ -181,24 +179,17 @@ function BotSettings({ bot }: { bot: Bot }) {
 				)}
 				{!assistant && <AddedByRow bot={bot} />}
 			</SettingsGroup>
-			{showManagers && <BotManagers bot={bot} managers={managers} />}
-			{/* Keep dependent reads parallel, but don't move controls under the pointer. */}
-			<div
-				className={
-					showManagers && managers.isLoading && !managers.isFetched ? "hidden" : "contents"
-				}
-			>
-				{!assistant && (
-					<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
-				)}
-				{!bot.deleted && bot.defaultProjectId && (
-					<ProjectAccessSettings bot={bot} projectId={bot.defaultProjectId} />
-				)}
-				<BuiltInTools bot={bot} workspaceName={workspaceName} canChange={may.update} save={save} />
-				<BotConnectors bot={bot} />
-				<BotAutomations bot={bot} />
-				{may.delete && <DeleteBot bot={bot} />}
-			</div>
+			{bot.visibility === "public" && may.update && <BotManagers bot={bot} />}
+			{!assistant && (
+				<Instructions bot={bot} editable={may.update} save={save} savePending={savePending} />
+			)}
+			{!bot.deleted && bot.defaultProjectId && (
+				<ProjectAccessSettings bot={bot} projectId={bot.defaultProjectId} />
+			)}
+			<BuiltInTools bot={bot} workspaceName={workspaceName} canChange={may.update} save={save} />
+			<BotConnectors bot={bot} />
+			<BotAutomations bot={bot} />
+			{may.delete && <DeleteBot bot={bot} />}
 		</SettingsPage>
 	);
 }
@@ -804,13 +795,13 @@ function BotType({ bot }: { bot: Bot }) {
 	);
 }
 
-function BotManagers({ bot, managers }: { bot: Bot; managers: ReturnType<typeof useBotManagers> }) {
+function BotManagers({ bot }: { bot: Bot }) {
+	const managers = useBotManagers(bot.id);
 	const change = useChangeBotManager(bot.id);
 	const viewerId = useSession().user?.id;
 	return (
 		<SettingsGroup
 			label="Bot Managers"
-			className="min-h-20 content-center"
 			description="Managers can change this bot’s settings and appoint other Managers. This gives them no access to anyone else’s direct chats or files."
 			action={
 				<AddMembersMenu
@@ -827,15 +818,6 @@ function BotManagers({ bot, managers }: { bot: Bot; managers: ReturnType<typeof 
 				/>
 			}
 		>
-			{managers.isPending && (
-				<SettingsRow
-					label={
-						<Text role="status" data-page-loading="" tone="muted">
-							{managers.isPaused ? "Waiting to reconnect…" : "Loading Managers…"}
-						</Text>
-					}
-				/>
-			)}
 			<MemberRows
 				layout="settings"
 				members={managers}
