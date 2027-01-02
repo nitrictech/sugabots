@@ -33,14 +33,22 @@ export function useProjectComputerActions(projectId: string) {
 				void queryClient.invalidateQueries({ queryKey: ["project-bots"] });
 			},
 		}),
-		reset: useMutation({
-			mutationFn: () =>
-				Effect.runPromise(client.api.projectComputer.reset({ params: { projectId } })),
-			...settle,
-		}),
-		upgrade: useMutation({
-			mutationFn: () =>
-				Effect.runPromise(client.api.projectComputer.upgrade({ params: { projectId } })),
+		change: useMutation({
+			mutationFn: ({
+				action,
+				sessions,
+			}: {
+				action: "reset" | "upgrade";
+				sessions?: readonly string[] | undefined;
+			}) => {
+				const params = { projectId };
+				return Effect.runPromise(
+					sessions
+						? client.api.projectComputer.forceChange({ params, payload: { action, sessions } })
+						: client.api.projectComputer[action]({ params }),
+				);
+			},
+			onError: () => queryClient.invalidateQueries({ queryKey: ["project-computer", projectId] }),
 			...settle,
 		}),
 	};

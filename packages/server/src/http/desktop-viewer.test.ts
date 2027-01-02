@@ -1,9 +1,10 @@
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
+import { DESKTOP_SESSION_ENDED_CLOSE_CODE } from "@sugabots/contracts";
 import { answerChallenge } from "@sugabots/core/chats/tools/browser/vnc-authentication";
 import { Operations } from "@sugabots/core/operations/registry";
 import { unimplemented } from "@sugabots/core/testing";
-import { Context, Effect, Exit, Layer, Scope, Stream } from "effect";
+import { Context, type Duration, Effect, Exit, Layer, Scope, Stream } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -18,7 +19,7 @@ import { DesktopViewerTiming } from "./desktop-viewer.ts";
 /**
  * The desktop viewer's WebSocket, served on real ports: the API relays the
  * member's socket to the desktop's, here a stand-in that signs a viewer in as
- * Xvnc does, with VNC authentication, then echoes what it is sent.
+ * Xvnc does, with VNC authentication, then echoes one message and closes.
  */
 const signedIn = {
 	id: "0199a3a0-0000-7000-8000-0000000000ff",
@@ -35,7 +36,6 @@ const PASSWORD = "Abc-12_x";
 const CHALLENGE = Uint8Array.from({ length: 16 }, (_, index) => index * 7);
 
 const scope = Effect.runSync(Scope.make());
-let apiPort: number;
 /** Where the stand-in desktop listens. */
 let desktopPort: number;
 
@@ -86,7 +86,6 @@ beforeAll(async () => {
 								yield* write.write(Uint8Array.of(0, 0, 0, 0));
 								return yield* read.pull.pipe(
 									Effect.flatMap((frames) => Effect.forEach(frames, (frame) => write.write(frame))),
-									Effect.forever,
 								);
 							}),
 						).pipe(Effect.ignore);
@@ -96,14 +95,14 @@ beforeAll(async () => {
 			}),
 		),
 	);
-	apiPort = await serveViewer(Effect.never);
 });
 
-const serveViewer = (ended: Effect.Effect<void>) =>
-	served(
+const openViewer = async (ended: Effect.Effect<void>, maxAge?: Duration.Input) => {
+	const port = await served(
 		testRoutes(
 			Layer.mergeAll(
 				identifiedBy(resolveUser),
+				maxAge ? Layer.succeed(DesktopViewerTiming, { maxAge }) : Layer.empty,
 				unimplemented(Operations.LongRunning, {
 					"computers.viewDesktop": () =>
 						Effect.succeed({
@@ -118,31 +117,34 @@ const serveViewer = (ended: Effect.Effect<void>) =>
 			),
 		),
 	);
+	return new WebSocket(`ws://127.0.0.1:${port}${PATH}`, {
+		headers: { origin: WEB_ORIGIN, cookie: "session=good" },
+	} as unknown as string[]);
+};
+
+const closeCode = (socket: WebSocket) =>
+	new Promise<number>((resolve, reject) => {
+		socket.onclose = (event) => resolve(event.code);
+		socket.onerror = () => reject(new Error("The socket failed"));
+	});
 
 afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)));
 
 describe("the desktop viewer's WebSocket", () => {
-	it("logs a current user in to the desktop without its password, then relays both ways", async () => {
-		const socket = new WebSocket(`ws://127.0.0.1:${apiPort}${PATH}`, {
-			headers: { origin: WEB_ORIGIN, cookie: "session=good" },
-		} as unknown as string[]);
+	it("relays both ways without giving out the password and ends the session when the desktop closes first", async () => {
+		const socket = await openViewer(Effect.never);
 		socket.binaryType = "arraybuffer";
 		const frames: number[][] = [];
 		// What noVNC sends at each step: its version, no authentication, then a message.
 		const replies = [new TextEncoder().encode("RFB 003.008\n"), Uint8Array.of(1), undefined];
-		await new Promise<void>((resolve, reject) => {
-			socket.onmessage = (event) => {
-				frames.push([...new Uint8Array(event.data as ArrayBuffer)]);
-				if (frames.length <= replies.length) {
-					const reply = replies[frames.length - 1];
-					socket.send(reply ?? new TextEncoder().encode("hello"));
-				}
-				if (frames.length === 4) resolve();
-			};
-			socket.onerror = () => reject(new Error("The socket failed"));
-		});
-		socket.close();
-
+		socket.onmessage = (event) => {
+			frames.push([...new Uint8Array(event.data as ArrayBuffer)]);
+			if (frames.length <= replies.length) {
+				const reply = replies[frames.length - 1];
+				socket.send(reply ?? new TextEncoder().encode("hello"));
+			}
+		};
+		expect(await closeCode(socket)).toBe(DESKTOP_SESSION_ENDED_CLOSE_CODE);
 		expect(frames.map((frame) => new TextDecoder().decode(Uint8Array.from(frame)))).toEqual([
 			"RFB 003.008\n",
 			"\u0001\u0001",
@@ -151,47 +153,14 @@ describe("the desktop viewer's WebSocket", () => {
 		]);
 	});
 
-	it("closes the socket once the member may no longer see the desktop", async () => {
-		const closingPort = await serveViewer(Effect.void);
-		const socket = new WebSocket(`ws://127.0.0.1:${closingPort}${PATH}`, {
-			headers: { origin: WEB_ORIGIN, cookie: "session=good" },
-		} as unknown as string[]);
-		await new Promise<void>((resolve, reject) => {
-			socket.onclose = () => resolve();
-			socket.onerror = () => reject(new Error("The socket failed"));
-			setTimeout(() => reject(new Error("The socket stayed open")), 5_000);
-		});
+	it("ends the session once the member may no longer see the desktop", async () => {
+		const socket = await openViewer(Effect.void);
+		expect(await closeCode(socket)).toBe(DESKTOP_SESSION_ENDED_CLOSE_CODE);
 	});
 
-	it("closes the socket once the viewer has been open its longest", async () => {
-		const shortLived = await served(
-			testRoutes(
-				Layer.mergeAll(
-					identifiedBy(resolveUser),
-					unimplemented(Operations.LongRunning, {
-						"computers.viewDesktop": () =>
-							Effect.succeed({
-								stream: Stream.make({
-									endpoint: { url: `http://127.0.0.1:${desktopPort}`, headers: {} },
-									password: PASSWORD,
-									control: true,
-								}),
-								ended: Effect.never,
-							}),
-					}),
-					Layer.succeed(DesktopViewerTiming, { maxAge: "200 millis" }),
-				),
-			),
-		);
-		const socket = new WebSocket(`ws://127.0.0.1:${shortLived}${PATH}`, {
-			headers: { origin: WEB_ORIGIN, cookie: "session=good" },
-		} as unknown as string[]);
-
-		await new Promise<void>((resolve, reject) => {
-			socket.onclose = () => resolve();
-			socket.onerror = () => reject(new Error("The socket failed"));
-			setTimeout(() => reject(new Error("The socket stayed open")), 5_000);
-		});
+	it("leaves a session reconnectable when it reaches its time limit", async () => {
+		const socket = await openViewer(Effect.never, "200 millis");
+		expect(await closeCode(socket)).not.toBe(DESKTOP_SESSION_ENDED_CLOSE_CODE);
 	});
 
 	it("refuses a page on another origin, cookie or not", async () => {

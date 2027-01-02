@@ -276,6 +276,19 @@ export function formatDiskSize(bytes: number) {
 	return `${shown} ${BYTE_UNITS[exponent]}`;
 }
 
+/** The session ended intentionally. A background tab must not reopen the computer on its own. */
+export const DESKTOP_SESSION_ENDED_CLOSE_CODE = 4409;
+
+/** Only the member who can interrupt this work sees the details and can confirm a change. */
+const computerImpactSchema = Schema.Struct({
+	viewers: Schema.Array(Schema.String),
+	work: Schema.Array(Schema.Struct({ bot: Schema.String, chat: Schema.String })),
+	/** What the member confirms. A change is refused if anyone else is using the computer by then. */
+	sessions: Schema.Array(Schema.String),
+});
+
+export type ComputerImpact = typeof computerImpactSchema.Type;
+
 /** A project's computer as its settings show it, a bot's default project's in the bot's. */
 const projectComputerStateSchema = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("none") }),
@@ -290,6 +303,7 @@ const projectComputerStateSchema = Schema.Union([
 		lastUsedAt: isoTimestampSchema,
 		turnsUsing: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 		membersWatching: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+		impact: Schema.optional(computerImpactSchema),
 		/** Whether the workspace's enabled provider would make it from another image, or is another provider. */
 		upgradeAvailable: Schema.Boolean,
 		/** Null until it has been measured. */

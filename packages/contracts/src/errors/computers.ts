@@ -204,7 +204,7 @@ export class ComputerHostBlocked
 	}
 }
 
-/** A turn is using the computer, and resetting or upgrading it would pull it out from under the project. */
+/** A reset or upgrade would interrupt work the member hasn't confirmed. */
 export class ComputerInUse
 	extends Schema.TaggedError<ComputerInUse>()("ComputerInUse", {})
 	implements DomainError
@@ -212,10 +212,10 @@ export class ComputerInUse
 	readonly isRetryable = true;
 	override readonly [ErrorReporter.severity] = "Info" as const;
 	override get message() {
-		return "A turn is using the computer";
+		return "The computer is in use";
 	}
 	get userMessage() {
-		return userText`A bot is using the computer right now. Try again when it has finished.`;
+		return userText`Check the computer's current activity. Wait for desktop sessions and bot work to finish, or review what you'd interrupt.`;
 	}
 }
 

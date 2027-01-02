@@ -689,8 +689,7 @@ describe.skipIf(!process.env.DATABASE_URL)("steering and interrupting a turn", a
 				}
 				const retryEvents = delivered.length;
 
-				await time.adjust(delay);
-				await workflow.completed();
+				await time.adjustUntil(workflow.completed(), delay);
 
 				expect(requests).toHaveLength(1);
 				expect(readOf(requests[0])).toContain("Summarise.");

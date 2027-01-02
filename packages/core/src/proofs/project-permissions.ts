@@ -306,6 +306,14 @@ export const proveCanManageProject = <P, J>(
 	return Effect.succeed(proof);
 };
 
+/** Interrupting another session is for a signed-in Manager or the member in their private chats.
+ * Managing a bot in its legacy shared project is not enough.
+ */
+export const proveCanInterruptComputer = <P, J>(reach: ReachesProject<P, J>) =>
+	reach.as.kind === "member" && (!reach.facts.defaultOf || reach.facts.personalMemberId !== null)
+		? proveCanManageProject(reach)
+		: Effect.fail(new ActionForbidden({ proof: "CanInterruptComputer" }));
+
 /** A Contributor's bot can only propose the changes that require approval in chat. */
 export const proveCanManageAutomations = <P, J, Via extends "settings" | "chat">(
 	reach: ReachesProject<P, J>,

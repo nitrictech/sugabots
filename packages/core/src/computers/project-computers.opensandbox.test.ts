@@ -10,7 +10,7 @@ import { createWorkspaceFixture } from "../database/workspace.test-support.ts";
 import { Ids } from "../ids/ids.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
 import { Computers } from "./computers.ts";
-import { sweepIdleComputers } from "./project-computers.test-support.ts";
+import { managerChange, sweepIdleComputers } from "./project-computers.test-support.ts";
 import { ProjectComputers } from "./project-computers.ts";
 import { localComputerEgress, recordingIds, removeWorkVolumes } from "./testing.ts";
 
@@ -137,7 +137,7 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 		} = await createWorkspaceFixture(
 			{ name: `Computer ${suffix}`, slug: `computer-${suffix}` },
 			{ owner: { name: "Sam", role: "editor" } },
-			() => ({ project: { name: "Launch", slug: "launch" } }),
+			({ owner }) => ({ project: { name: "Launch", slug: "launch", managers: [owner.id] } }),
 		);
 		ownerId = owner.id;
 		theProject = { workspaceId: space.id, projectId: made.id };
@@ -329,7 +329,9 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 				}),
 			);
 
-			await runOnPostgres(projectComputers.upgrade(theProject, await enabledProvider()));
+			await runOnPostgres(
+				projectComputers.upgrade(theProject, await enabledProvider(), await managerChange(ownerId)),
+			);
 			const upgraded = await open();
 
 			expect(upgraded.computer.id).not.toBe(first.computer.id);
@@ -348,7 +350,9 @@ describe.skipIf(!configured)("bots' computers, against Postgres and OpenSandbox"
 			await runOnPostgres(projectComputers.release(HOLDER));
 			await addProvider(secondProviderUrl);
 
-			await runOnPostgres(projectComputers.upgrade(theProject, await enabledProvider()));
+			await runOnPostgres(
+				projectComputers.upgrade(theProject, await enabledProvider(), await managerChange(ownerId)),
+			);
 			const upgraded = await open();
 
 			expect(upgraded.computer.id).not.toBe(first.computer.id);

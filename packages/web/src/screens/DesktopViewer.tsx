@@ -1,6 +1,6 @@
 import { Keyboard, Monitor20 } from "@nitric/suga-icons";
 import type RFB from "@novnc/novnc";
-import type { Bot } from "@sugabots/contracts";
+import { type Bot, DESKTOP_SESSION_ENDED_CLOSE_CODE } from "@sugabots/contracts";
 import { DesktopViewerApi } from "@sugabots/contracts/http";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
@@ -401,7 +401,13 @@ export function DesktopScreen({
 		// Loaded only when somebody watches: noVNC is large, and most members never do.
 		void import("@novnc/novnc").then(({ default: RFBClient }) => {
 			if (unmounted) return;
-			const opened = new RFBClient(element, desktopUrl(chatId, botId));
+			const socket = new WebSocket(desktopUrl(chatId, botId));
+			// noVNC's disconnect event omits the close code. Listen before it does.
+			let sessionEnded = false;
+			socket.addEventListener("close", ({ code }) => {
+				sessionEnded = code === DESKTOP_SESSION_ENDED_CLOSE_CODE;
+			});
+			const opened = new RFBClient(element, socket);
 			viewer = opened;
 			connected.current = opened;
 			opened.scaleViewport = true;
@@ -416,7 +422,7 @@ export function DesktopScreen({
 				if (viewer !== opened) return;
 				viewer = undefined;
 				connected.current = undefined;
-				if (!hiddenWhileConnected) return setStanding("ended");
+				if (sessionEnded || !hiddenWhileConnected) return setStanding("ended");
 				if (!document.hidden) return reconnect();
 				droppedWhileHidden = true;
 				setStanding("connecting");

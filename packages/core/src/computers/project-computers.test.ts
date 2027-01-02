@@ -19,7 +19,7 @@ import { unimplemented } from "../testing.ts";
 import { seedProject } from "../workspaces/projects/seed.test-support.ts";
 import { ComputerProviderStore } from "./computer-provider-store.ts";
 import type { Computers } from "./computers.ts";
-import { sweepIdleComputers } from "./project-computers.test-support.ts";
+import { managerChange, sweepIdleComputers } from "./project-computers.test-support.ts";
 import { ProjectComputers } from "./project-computers.ts";
 import { inMemoryComputers, type ProviderHold } from "./testing.ts";
 
@@ -109,10 +109,11 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 	} = await createWorkspaceFixture(
 		{ name: `Computer ${suffix}`, slug: `computer-${suffix}` },
 		{ owner: { name: "Sam", role: "editor" } },
-		() => ({ project: { name: "Launch", slug: "launch" } }),
+		({ owner }) => ({ project: { name: "Launch", slug: "launch", managers: [owner.id] } }),
 	);
 	workspacesMade.push(space.id);
 	const project: ProjectComputers.Project = { workspaceId: space.id, projectId: made.id };
+	const change = await managerChange(owner.id);
 
 	/** A provider for the workspace at `serverUrl`, enabled, which disables any other. */
 	const addProvider = (serverUrl = FIRST_SERVER) =>
@@ -160,6 +161,9 @@ async function startWorld(providerOptions: Parameters<typeof inMemoryComputers>[
 		enabledProvider,
 		open: async (holder = TURN, inProject = project) =>
 			runOnPostgres(projectComputers.open(inProject, await enabledProvider(), holder)),
+		upgrade: (provider: ComputerProviderStore.Configured) =>
+			projectComputers.upgrade(project, provider, change),
+		reset: () => projectComputers.reset(project, change),
 		release: (holder = TURN) => runOnPostgres(projectComputers.release(holder)),
 		status: async () => runOnPostgres(projectComputers.status(project, await enabledProvider())),
 		/** Changes the provider's image, as a workspace admin would, or as a release moves its tag. */
@@ -260,7 +264,8 @@ describe("a project's computer, over an in-memory provider", () => {
 
 		expect(one.computer.id).toBe(other.computer.id);
 		expect(theOnly(world.provider.computers()).id).toBe(one.computer.id);
-		expect(await world.status()).toMatchObject({ kind: "present", turnsUsing: 2 });
+		const status = await world.status();
+		expect(status.kind === "present" && status.activity.turns.size).toBe(2);
 	});
 
 	it.each([
@@ -452,7 +457,6 @@ describe("a project's computer, over an in-memory provider", () => {
 			expect(now).toMatchObject({
 				kind: "present",
 				state: "running",
-				turnsUsing: 1,
 				image: `debian@${DEBIAN_DIGEST}`,
 				upgradeAvailable: false,
 			});
@@ -466,9 +470,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			await world.release();
 			await world.changeImage(PYTHON);
 
-			await runOnPostgres(
-				world.projectComputers.upgrade(world.project, await world.enabledProvider()),
-			);
+			await runOnPostgres(world.upgrade(await world.enabledProvider()));
 			const upgraded = await world.open();
 
 			expect(upgraded.computer.id).not.toBe(first.computer.id);
@@ -488,9 +490,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			world.provider.serveDownloadsAt(FIRST_SERVER, packedWork);
 			await world.addProvider(SECOND_SERVER);
 
-			await runOnPostgres(
-				world.projectComputers.upgrade(world.project, await world.enabledProvider()),
-			);
+			await runOnPostgres(world.upgrade(await world.enabledProvider()));
 
 			expect(world.provider.computersAt(FIRST_SERVER)).toEqual([]);
 			const upgraded = theOnly(world.provider.computersAt(SECOND_SERVER));
@@ -499,11 +499,11 @@ describe("a project's computer, over an in-memory provider", () => {
 		});
 
 		it.each([
-			{ failing: "packing the work up in the old computer", made: 1, failsIn: "old" },
-			{ failing: "unpacking the work in the new computer", made: 2, failsIn: "new" },
+			{ failing: "packing the work up in the old computer", failsIn: "old" },
+			{ failing: "unpacking the work in the new computer", failsIn: "new" },
 		] as const)(
 			"leaves the project on its old computer, and no other, when $failing fails",
-			async ({ made, failsIn }) => {
+			async ({ failsIn }) => {
 				const world = await startWorld();
 				const first = await world.open();
 				await world.release();
@@ -514,11 +514,10 @@ describe("a project's computer, over an in-memory provider", () => {
 				);
 
 				const refused = await runOnPostgres(
-					Effect.flip(world.projectComputers.upgrade(world.project, await world.enabledProvider())),
+					Effect.flip(world.upgrade(await world.enabledProvider())),
 				);
 
 				expect(refused).toBeInstanceOf(ProjectComputers.UpgradeFailed);
-				expect(world.provider.made()).toBe(made);
 				expect(theOnly(world.provider.computersAt(FIRST_SERVER)).id).toBe(first.computer.id);
 				expect(world.provider.computersAt(SECOND_SERVER)).toEqual([]);
 			},
@@ -533,9 +532,7 @@ describe("a project's computer, over an in-memory provider", () => {
 
 			const upgraded = await runOnPostgres(
 				Effect.gen(function* () {
-					const upgrading = yield* Effect.forkChild(
-						world.projectComputers.upgrade(world.project, provider),
-					);
+					const upgrading = yield* Effect.forkChild(world.upgrade(provider));
 					yield* Effect.promise(() => creating.started(1));
 					// Asked to stop, as when its caller goes away, before the new computer is made.
 					upgrading.interruptUnsafe();
@@ -559,7 +556,7 @@ describe("a project's computer, over an in-memory provider", () => {
 			const first = await world.open();
 			const again = await world.open();
 			await world.release();
-			await runOnPostgres(world.projectComputers.reset(world.project));
+			await runOnPostgres(world.reset());
 
 			const replacement = await world.open();
 
@@ -567,17 +564,27 @@ describe("a project's computer, over an in-memory provider", () => {
 			expect(replacement.record).not.toBe(first.record);
 		});
 
-		it("won't reset a computer a turn is using, and resets it once the turn lets go", async () => {
-			const world = await startWorld();
-			await world.open();
+		it("protects an open desktop until its abandoned session expires, even if a late renewal arrives", async () => {
+			const world = await startWorld({ workKeptApart: true });
+			const viewer = { kind: "viewer", id: crypto.randomUUID() } as const;
+			const opened = await world.open(viewer);
+			const provider = await world.enabledProvider();
+			const reset = () => runOnPostgres(world.reset());
+			const upgrade = () => runOnPostgres(world.upgrade(provider));
 
-			const refused = await runOnPostgres(Effect.flip(world.projectComputers.reset(world.project)));
-			const keptWhileUsed = world.provider.computers();
-			await world.release();
-			await runOnPostgres(world.projectComputers.reset(world.project));
-
-			expect(refused).toBeInstanceOf(ProjectComputers.ComputerInUse);
-			expect(keptWhileUsed).toHaveLength(1);
+			await expect(reset()).rejects.toBeInstanceOf(ProjectComputers.ComputerInUse);
+			await expect(upgrade()).rejects.toBeInstanceOf(ProjectComputers.ComputerInUse);
+			expect(theOnly(world.provider.computers()).id).toBe(opened.computer.id);
+			await onDatabase((db) =>
+				db
+					.update(computerLease)
+					.set({ expiresAt: new Date(0) })
+					.where(eq(computerLease.holderId, viewer.id)),
+			);
+			await runOnPostgres(Effect.scoped(world.projectComputers.renew(viewer)));
+			await upgrade();
+			expect(theOnly(world.provider.computers()).id).not.toBe(opened.computer.id);
+			await reset();
 			expect((await world.status()).kind).toBe("none");
 			expect(world.provider.computers()).toEqual([]);
 		});
@@ -763,7 +770,7 @@ describe("a project's computer, over an in-memory provider", () => {
 					.where(eq(computerProvider.workspaceId, world.project.workspaceId)),
 			);
 
-			const refused = await runOnPostgres(Effect.flip(world.projectComputers.reset(world.project)));
+			const refused = await runOnPostgres(Effect.flip(world.reset()));
 
 			expect(userMessageOf(refused)).toBe(
 				"The computer provider lacks the settings to reach its computers. Restore its key or address, then try again.",

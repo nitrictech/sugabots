@@ -2,6 +2,7 @@ import { SystemWorkAuthentication } from "@sugabots/core/authentication/system-w
 import { ComputerProviderStore } from "@sugabots/core/computers/computer-provider-store";
 import { Computers } from "@sugabots/core/computers/computers";
 import { ProjectComputers } from "@sugabots/core/computers/project-computers";
+import { managerChange } from "@sugabots/core/computers/project-computers.test-support";
 import { Database, layer as databaseLayer, query } from "@sugabots/core/database/database";
 import { computer, computerLease, project } from "@sugabots/core/database/schema";
 import {
@@ -223,6 +224,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
 		afterAll(closeDatabase);
 
+		let change: ProjectComputers.Change;
+
 		beforeEach(async () => {
 			await emptyDatabase();
 			atProvider.clear();
@@ -241,11 +244,20 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				name: `Pausing ${suffix}`,
 				slug: `pausing-${suffix}`,
 			});
-			const owner = await createTestUser({ name: "Sam", email: `pausing-${suffix}@example.com` });
+			const owner = await createTestUser(
+				{ name: "Sam" },
+				{ workspaceId: space.id, role: "editor" },
+			);
 			const made = await onDatabase((db) =>
-				seedProject(db, { workspaceId: space.id, name: "Launch", slug: "launch" }),
+				seedProject(db, {
+					workspaceId: space.id,
+					name: "Launch",
+					slug: "launch",
+					managers: [owner.id],
+				}),
 			);
 			theProject = { workspaceId: space.id, projectId: made.id };
+			change = await managerChange(owner.id);
 			await runOnPostgres(
 				providers.create(theProject.workspaceId, {
 					createdById: owner.id,
@@ -373,7 +385,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			const id = await usedThenAsleep();
 
 			const failed = await runOnPostgres(
-				Effect.exit(projectComputers.upgrade(theProject, await enabledProvider())),
+				Effect.exit(projectComputers.upgrade(theProject, await enabledProvider(), change)),
 			);
 			await idleForAnHour();
 			await runOnPostgres(sleepIdle);
@@ -551,7 +563,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 			await onDatabase((db) =>
 				db.update(computerLease).set({ expiresAt: expiredAt }).where(heldLease),
 			);
-			await runOnPostgres(projectComputers.upgrade(theProject, provider));
+			await runOnPostgres(projectComputers.upgrade(theProject, provider, change));
 			await runOnPostgres(Effect.scoped(projectComputers.renew(HOLDER)));
 
 			const readLease = () => onDatabase((db) => db.select().from(computerLease).where(heldLease));
@@ -759,8 +771,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				beforeProviderAccess = waiting.wait;
 				const work =
 					operation === "reset"
-						? projectComputers.reset(theProject)
-						: projectComputers.upgrade(theProject, provider);
+						? projectComputers.reset(theProject, change)
+						: projectComputers.upgrade(theProject, provider, change);
 				const result = runOnPostgres(Effect.exit(work));
 				await waiting.hasStarted;
 				const intentId = crypto.randomUUID();
@@ -1022,7 +1034,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 				};
 			};
 			const provider = await enabledProvider();
-			const upgrading = runOnPostgres(projectComputers.upgrade(theProject, provider));
+			const upgrading = runOnPostgres(projectComputers.upgrade(theProject, provider, change));
 			await moved.hasStarted;
 			const replacement = await recordedComputerId();
 			const intentId = crypto.randomUUID();

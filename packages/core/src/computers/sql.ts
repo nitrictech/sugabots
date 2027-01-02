@@ -145,9 +145,8 @@ export const computerLease = pgTable(
 			.notNull()
 			.references(() => computer.id, { onDelete: "cascade" }),
 		providerComputerId: text("provider_computer_id").$type<Computers.ComputerId>().notNull(),
-		/** Only a turn's lease stops a reset or upgrade; a viewer's just keeps the computer awake. */
 		holderKind: text("holder_kind").$type<ComputerLeaseHolderKind>().notNull(),
-		/** The turn's id, or the viewer's connection: one per connection, so closing one tab leaves the others' leases. */
+		/** Turn/execution or member/tab. Each execution and tab releases only its own lease. */
 		holderId: text("holder_id").notNull(),
 		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 	},

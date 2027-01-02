@@ -2076,6 +2076,31 @@
 				"ResourceHidden": 404
 			}
 		},
+		"projectComputer.forceChange": {
+			"route": "POST /projects/:projectId/computer/force-change",
+			"answers": [
+				200
+			],
+			"params": {
+				"projectId": "uuid"
+			},
+			"query": {},
+			"body": {
+				"action": "\"reset\" | \"upgrade\"",
+				"sessions": "Array<string>"
+			},
+			"errors": {
+				"ActionForbidden": 403,
+				"BotCannotReach": 403,
+				"ClaimLost": 409,
+				"ComputerInUse": 409,
+				"ComputerUnavailable": 409,
+				"NoComputer": 404,
+				"NoComputerProvider": 400,
+				"ResourceHidden": 404,
+				"UpgradeFailed": 409
+			}
+		},
 		"projectComputer.get": {
 			"route": "GET /projects/:projectId/computer",
 			"answers": [

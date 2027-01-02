@@ -2,14 +2,16 @@ import {
 	type Bot,
 	type ComputerDisk,
 	type ComputerDiskFolder,
+	type ComputerImpact,
 	computerDiskLevel,
 	formatDiskSize,
 	type ProjectComputer,
 } from "@sugabots/contracts";
+import { isApiFailure } from "@sugabots/sdk";
 import { useState } from "react";
 import { failureMessage } from "@/lib/failure.ts";
 import { formatFullTimestamp, formatListTimeInSentence } from "@/lib/list-time.ts";
-import { formatCount } from "@/lib/name-list.ts";
+import { formatCount, listNames } from "@/lib/name-list.ts";
 import { useProjectComputer, useProjectComputerActions } from "@/lib/project-computer.ts";
 import {
 	type ResourceOwner,
@@ -23,6 +25,7 @@ import { Alert } from "@/ui/primitives/alert.tsx";
 import { RowValue } from "@/ui/primitives/list-row.tsx";
 import { Switch } from "@/ui/primitives/switch.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/primitives/tooltip.tsx";
+import { Text } from "@/ui/primitives/typography.tsx";
 import { DiskMeter, DiskPercent, diskSummary } from "./ComputerDisk.tsx";
 import { ProjectComputerNetworkSettings } from "./ProjectComputerNetworkSettings.tsx";
 
@@ -51,7 +54,7 @@ export function ProjectComputerSettings({
 	if (!shown.providerEnabled && shown.computer.kind === "none") return null;
 	return (
 		<>
-			<ComputerGroup owner={owner} shown={shown} />
+			<ComputerGroup key={projectId} owner={owner} shown={shown} />
 			{resourcePermissions(owner).manageComputer && bots.length > 0 && (
 				<SettingsGroup
 					label="Bot access"
@@ -95,12 +98,14 @@ const STATE_WORDS = {
 } as const;
 
 function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectComputer }) {
-	const actions = useProjectComputerActions(resourceProjectId(owner));
-	const [confirm, setConfirm] = useState<"reset" | "upgrade">();
+	const { change } = useProjectComputerActions(resourceProjectId(owner));
+	// A refresh must never confirm different work from what the member reviewed.
+	const [confirm, setConfirm] = useState<{
+		action: "reset" | "upgrade";
+		impact?: ComputerImpact;
+	}>();
 	const { computer } = shown;
 	const canManage = resourcePermissions(owner).manageComputer;
-	const pending = actions.reset.isPending || actions.upgrade.isPending;
-	const failure = actions.reset.error ?? actions.upgrade.error;
 
 	if (computer.kind === "none") {
 		return (
@@ -120,13 +125,18 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 		computer.membersWatching > 0 &&
 			`${formatCount(computer.membersWatching, "member", "members")} watching`,
 	].filter(Boolean);
-	const inUse = computer.turnsUsing > 0;
+	const review = (action: "reset" | "upgrade") => {
+		if (change.isPending || (busy.length > 0 && !computer.impact)) return;
+		return () => {
+			change.reset();
+			setConfirm({ action, impact: computer.impact });
+		};
+	};
+	const label = confirm?.action === "upgrade" ? "Upgrade" : "Reset";
+	const failure = change.error && failureMessage(change.error);
 
 	return (
-		<SettingsGroup
-			label="Computer"
-			note={failure ? failureMessage(failure) : stateNote(computer.state)}
-		>
+		<SettingsGroup label="Computer" note={failure ?? stateNote(computer.state)}>
 			<SettingsRow
 				label={computer.providerName}
 				sub={
@@ -139,7 +149,7 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 				label="Activity"
 				sub={
 					busy.length > 0
-						? busy.join(", ")
+						? `${busy.join(", ")}.${canManage && !computer.impact ? " Wait until activity ends, then choose Upgrade or Reset. This page refreshes automatically." : ""}`
 						: `Last used ${formatListTimeInSentence(new Date(computer.lastUsedAt), now)}`
 				}
 				trailing={
@@ -150,43 +160,62 @@ function ComputerGroup({ owner, shown }: { owner: ResourceOwner; shown: ProjectC
 				<>
 					<SettingsRow
 						label={computer.upgradeAvailable ? "Upgrade available" : "Upgrade"}
-						sub="Moves its files to a new computer with the latest software."
-						onClick={pending || inUse ? undefined : () => setConfirm("upgrade")}
+						sub="Moves working files to a new computer and closes open programs."
+						onClick={review("upgrade")}
 					/>
 					<SettingsRow
 						label="Reset"
 						sub="Clears the computer. Anything saved in Files stays available."
-						onClick={pending || inUse ? undefined : () => setConfirm("reset")}
+						onClick={review("reset")}
 					/>
 				</>
 			)}
-			<DeleteDialog
-				open={confirm === "upgrade"}
-				onOpenChange={(open) => setConfirm(open ? "upgrade" : undefined)}
-				title="Upgrade the computer?"
-				description="The files in its workspace move to a new computer with the latest software. Programs installed outside the workspace are lost, and running programs and open browser tabs are closed."
-				confirmLabel="Upgrade"
-				pending={actions.upgrade.isPending}
-				error={actions.upgrade.error ? failureMessage(actions.upgrade.error) : undefined}
-				onDelete={async () => {
-					await actions.upgrade.mutateAsync();
-					setConfirm(undefined);
-				}}
-			/>
-			<DeleteDialog
-				open={confirm === "reset"}
-				onOpenChange={(open) => setConfirm(open ? "reset" : undefined)}
-				title="Reset the computer?"
-				description="This permanently deletes everything on the computer, including working files and installed programs. Anything saved in Files stays available."
-				confirmLabel="Reset"
-				pending={actions.reset.isPending}
-				error={actions.reset.error ? failureMessage(actions.reset.error) : undefined}
-				onDelete={async () => {
-					await actions.reset.mutateAsync();
-					setConfirm(undefined);
-				}}
-			/>
+			{canManage && confirm && (
+				<DeleteDialog
+					open
+					onOpenChange={() => setConfirm(undefined)}
+					title={`${label} the computer?`}
+					description={
+						<>
+							{confirm.impact && <Interruptions impact={confirm.impact} />}
+							{confirm.action === "upgrade"
+								? "Programs and browser tabs close. You can lose unsaved changes, files ignored by Git and anything installed or saved outside /workspace."
+								: "This permanently deletes working files, installed programs and unsaved changes."}{" "}
+							Anything saved in Files stays available.
+						</>
+					}
+					confirmLabel={confirm.impact ? `${label} anyway` : label}
+					pending={change.isPending}
+					error={failure ?? undefined}
+					onDelete={() =>
+						change.mutate(
+							{ action: confirm.action, sessions: confirm.impact?.sessions },
+							{
+								onSuccess: () => setConfirm(undefined),
+								onError: (error) => {
+									if (
+										isApiFailure(error) &&
+										(error.error?._tag === "ComputerInUse" || error.error?._tag === "ClaimLost")
+									)
+										setConfirm(undefined);
+								},
+							},
+						)
+					}
+				/>
+			)}
 		</SettingsGroup>
+	);
+}
+
+function Interruptions({ impact: { viewers, work } }: { impact: ComputerImpact }) {
+	const jobs = work.map(({ bot, chat }) => `${bot} in “${chat}”`);
+	return (
+		<Text className="mb-2 block" weight="medium">
+			{viewers.length > 0 &&
+				`This disconnects ${listNames(viewers, { maxNamed: viewers.length })}. `}
+			{jobs.length > 0 && `This stops ${listNames(jobs, { maxNamed: jobs.length })}.`}
+		</Text>
 	);
 }
 

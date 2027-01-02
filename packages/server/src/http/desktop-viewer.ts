@@ -1,3 +1,4 @@
+import { DESKTOP_SESSION_ENDED_CLOSE_CODE } from "@sugabots/contracts";
 import { API_BASE_PATH, desktopViewerEndpoint } from "@sugabots/contracts/http";
 import { computersContracts } from "@sugabots/contracts/operations/computers";
 import {
@@ -61,13 +62,19 @@ export const desktopViewerRoutes = Layer.effectDiscard(
 						const [desktop] = yield* Stream.runCollect(Stream.take(viewing.stream, 1));
 						if (!desktop) return HttpServerResponse.empty({ status: 404 });
 						const browserSide = yield* request.upgrade;
-						// Ending the relay closes the member's socket; the operation ending, or its
-						// time running out, ends the relay.
-						yield* Effect.raceAll([
+						// A reset can close the desktop before the access change reaches the relay.
+						// Either ends the session. Keep the ordinary time limit reconnectable.
+						yield* Effect.raceFirst(
 							relay(browserSide, upstream(desktop.endpoint, egress), desktop.password),
 							viewing.ended,
-							Effect.sleep(maxAge),
-						]);
+						).pipe(
+							Effect.andThen(browserSide.writer),
+							Effect.flatMap((writer) =>
+								writer.write(new Socket.CloseEvent(DESKTOP_SESSION_ENDED_CLOSE_CODE)),
+							),
+							Effect.ignore,
+							Effect.timeoutOption(maxAge),
+						);
 						return HttpServerResponse.empty();
 					}),
 				).pipe(
@@ -131,27 +138,25 @@ function relay(
 	desktopSide: Effect.Effect<Socket.Socket>,
 	password: string,
 ) {
-	return Effect.scoped(
-		Effect.gen(function* () {
-			const desktopSocket = yield* desktopSide;
-			const browser = bytesOf(yield* browserSide.reader);
-			const desktop = bytesOf(yield* desktopSocket.reader);
-			const [toBrowser, toDesktop] = yield* Effect.all([browserSide.writer, desktopSocket.writer]);
-			yield* signIn({ browser, toBrowser, desktop, toDesktop, password });
-			const pump = (from: Bytes, to: Socket.Writer) =>
-				Effect.gen(function* () {
-					const unread = from.rest();
-					if (unread.length > 0) yield* to.write(unread);
-					return yield* from.reader.pull.pipe(
-						Effect.flatMap((frames) =>
-							Effect.forEach(frames, (frame) => to.write(frame), { discard: true }),
-						),
-						Effect.forever,
-					);
-				});
-			return yield* Effect.raceFirst(pump(browser, toDesktop), pump(desktop, toBrowser));
-		}),
-	).pipe(
+	return Effect.gen(function* () {
+		const desktopSocket = yield* desktopSide;
+		const browser = bytesOf(yield* browserSide.reader);
+		const desktop = bytesOf(yield* desktopSocket.reader);
+		const [toBrowser, toDesktop] = yield* Effect.all([browserSide.writer, desktopSocket.writer]);
+		yield* signIn({ browser, toBrowser, desktop, toDesktop, password });
+		const pump = (from: Bytes, to: Socket.Writer) =>
+			Effect.gen(function* () {
+				const unread = from.rest();
+				if (unread.length > 0) yield* to.write(unread);
+				return yield* from.reader.pull.pipe(
+					Effect.flatMap((frames) =>
+						Effect.forEach(frames, (frame) => to.write(frame), { discard: true }),
+					),
+					Effect.forever,
+				);
+			});
+		return yield* Effect.raceFirst(pump(browser, toDesktop), pump(desktop, toBrowser));
+	}).pipe(
 		Effect.catchTag("DesktopSignInFailed", (failure) =>
 			Effect.logWarning(`Couldn't sign in to the desktop for its viewer: ${failure.reason}`),
 		),

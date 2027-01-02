@@ -18,7 +18,7 @@ interface Clipboard {
 /** The parts of noVNC's client the desktop viewer uses; noVNC ships no types. */
 declare module "@novnc/novnc" {
 	export default class RFB extends EventTarget {
-		constructor(target: HTMLElement, url: string);
+		constructor(target: HTMLElement, socket: WebSocket);
 		viewOnly: boolean;
 		scaleViewport: boolean;
 		/** The JPEG quality, 0 to 9, it asks the server to encode with. */

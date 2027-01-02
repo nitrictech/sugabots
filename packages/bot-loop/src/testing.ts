@@ -291,27 +291,38 @@ export async function controlledClock() {
 				);
 			}),
 	};
+	/**
+	 * Resolves once at least `count` sleeps wait on the clock, optionally
+	 * counting only sleeps of `duration`. Returns the matching durations in milliseconds.
+	 */
+	const sleepsWaiting = (count: number, duration?: Duration.Duration) =>
+		new Promise<readonly number[]>((resolve) => {
+			const check = () => {
+				const matching = duration
+					? waiting.filter((sleep) => Duration.equals(sleep, duration))
+					: waiting;
+				if (matching.length < count) return;
+				checks.delete(check);
+				resolve(matching.map(Duration.toMillis).toSorted((left, right) => left - right));
+			};
+			checks.add(check);
+			check();
+		});
+	/** Moves the clock on by `duration`, waking what slept until then. */
+	const adjust = (duration: Duration.Duration) => Effect.runPromise(testClock.adjust(duration));
 	return {
 		clock,
+		waiting: sleepsWaiting,
+		adjust,
 		/**
-		 * Resolves once at least `count` sleeps wait on the clock, optionally
-		 * counting only sleeps of `duration`. Returns the matching durations in milliseconds.
+		 * Wakes every sleep of `duration` until `done`. A retry's delay lasts as long as the wait
+		 * for connector sessions to close, so one sleep can't be told from the other.
 		 */
-		waiting: (count: number, duration?: Duration.Duration) =>
-			new Promise<readonly number[]>((resolve) => {
-				const check = () => {
-					const matching = duration
-						? waiting.filter((sleep) => Duration.equals(sleep, duration))
-						: waiting;
-					if (matching.length < count) return;
-					checks.delete(check);
-					resolve(matching.map(Duration.toMillis).toSorted((left, right) => left - right));
-				};
-				checks.add(check);
-				check();
-			}),
-		/** Moves the clock on by `duration`, waking what slept until then. */
-		adjust: (duration: Duration.Duration) => Effect.runPromise(testClock.adjust(duration)),
+		adjustUntil: async (done: Promise<unknown>, duration: Duration.Duration) => {
+			const finished = done.then(() => true);
+			while (!(await Promise.race([finished, sleepsWaiting(1, duration).then(() => false)])))
+				await adjust(duration);
+		},
 	};
 }
 

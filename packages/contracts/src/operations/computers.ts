@@ -77,6 +77,16 @@ const aWorkspaceHost = Schema.Struct({
 /** A project, by its id. */
 const aProject = Schema.Struct({ projectId: uuidSchema });
 
+const upgradeRefusals = [
+	...refusals,
+	NoComputerProvider,
+	ClaimLost,
+	ComputerInUse,
+	NoComputer,
+	UpgradeFailed,
+	ComputerUnavailable,
+] as const;
+
 /** A host in a project's list. */
 const aProjectHost = Schema.Struct({ projectId: uuidSchema, host: computerHostSchema });
 
@@ -420,7 +430,7 @@ export const computersContracts = {
 	}),
 	"projectComputer.reset": OperationContract.make("projectComputer.reset", {
 		description:
-			"Destroy a project's computer and forget it, so its next use makes a new one. Refused while a bot uses it.",
+			"Reset a project's idle computer, clearing its working files. Refused while anyone uses it.",
 		input: aProject,
 		output: projectComputerSchema,
 		errors: [...refusals, ClaimLost, ComputerInUse, ComputerUnavailable],
@@ -434,25 +444,30 @@ export const computersContracts = {
 	}),
 	"projectComputer.upgrade": OperationContract.make("projectComputer.upgrade", {
 		description:
-			"Move a project's computer's work to a new computer made from the current image. Refused while a bot uses it.",
+			"Move an idle computer's work to a new computer made from the current image. Refused while anyone uses it.",
 		input: aProject,
 		output: projectComputerSchema,
-		errors: [
-			...refusals,
-			NoComputerProvider,
-			ClaimLost,
-			ComputerInUse,
-			NoComputer,
-			UpgradeFailed,
-			ComputerUnavailable,
-		],
+		errors: upgradeRefusals,
 		changes: true,
 		http: { kind: "offered", method: "POST", path: "/projects/:projectId/computer/upgrade" },
 		botLoop: {
 			kind: "heldBack",
-			reason:
-				"Upgrading moves a computer's work to a new one, which can't happen while a turn uses it, the asking turn's included; members do it in the web app.",
+			reason: "Upgrading closes running programs. Members confirm it in the web app.",
 		},
+	}),
+	"projectComputer.forceChange": OperationContract.make("projectComputer.forceChange", {
+		description:
+			"Reset or upgrade a busy computer after confirming the sessions and bot work to interrupt.",
+		input: Schema.Struct({
+			projectId: uuidSchema,
+			action: Schema.Literals(["reset", "upgrade"]),
+			sessions: Schema.Array(Schema.String),
+		}),
+		output: projectComputerSchema,
+		errors: upgradeRefusals,
+		changes: true,
+		http: { kind: "offered", method: "POST", path: "/projects/:projectId/computer/force-change" },
+		botLoop: signedInMemberOnly,
 	}),
 	"projectComputer.network": OperationContract.make("projectComputer.network", {
 		description:

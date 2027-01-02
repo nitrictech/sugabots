@@ -170,6 +170,7 @@ interface StepTools {
 }
 
 export interface Interface {
+	/** Ends what an execution held for its steps: its connector sessions and its lease on the computer. */
 	readonly release: ConnectorCalls.Interface["release"];
 	/**
 	 * The tools step `turn` offers.
@@ -395,7 +396,11 @@ export const make = Effect.gen(function* () {
 			Effect.updateContext((step: Context.Context<Scope.Scope>) => Context.merge(database, step)),
 		);
 
-	return Service.of({ forStep, release: connectorCalls.release });
+	return Service.of({
+		forStep,
+		release: (execution) =>
+			Effect.andThen(connectorCalls.release(execution), turnComputers.release(execution)),
+	});
 });
 
 export const layerNoDeps = processLayer(Layer.effect(Service, make));

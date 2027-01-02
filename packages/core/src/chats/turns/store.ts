@@ -323,6 +323,7 @@ export type Cancellation<P, T> =
 			readonly deletedBotId: string | undefined;
 	  }
 	| CanInterrupt<P, T>
+	| { readonly kind: "computerChange"; readonly turns: ReadonlyMap<string, number> }
 	| { readonly kind: "chatDeletion"; readonly chatId: string }
 	| { readonly kind: "settlement"; readonly runChatId: string };
 
@@ -1670,6 +1671,7 @@ export const make = Effect.gen(function* () {
 						for (const row of turns) {
 							const event =
 								work.kind === "CanInterrupt" ||
+								work.kind === "computerChange" ||
 								work.kind === "chatDeletion" ||
 								row.botId === deletedBotId
 									? TurnEvent.Interrupt({ request: "interrupted" })
@@ -1691,6 +1693,15 @@ export const layer = layerNoDeps.pipe(Layer.provide([ToolCallStore.layer, ChatFi
 
 /** A member's question in a run chat is separate from the run. */
 function turnsToCancel<P, T>(work: Cancellation<P, T>) {
+	if (work.kind === "computerChange") {
+		if (work.turns.size === 0) return sql`false`;
+		// A late lease from a previous execution must never stop the one that replaced it.
+		return or(
+			...Array.from(work.turns, ([id, execution]) =>
+				and(eq(turn.id, id), eq(turn.executionNumber, execution)),
+			),
+		);
+	}
 	if (work.kind === "CanInterrupt") {
 		return work.helpersOf
 			? and(eq(turn.reason, "collaboration"), eq(turn.triggerMessageId, work.helpersOf))
