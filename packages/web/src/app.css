@@ -20,7 +20,6 @@
 @import "./screens/live-document.css";
 @import "./screens/message-markdown.css";
 @import "./screens/slides.css";
-@import "./ui/primitives/typing-dots.css";
 @import "./screens/layout.css";
 
 /* Streamdown builds its markdown elements from Tailwind utilities; scan them in. */

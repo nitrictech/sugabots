@@ -8,7 +8,6 @@ Don't import these files in new code. Use the replacement for each task. The [im
 | [close-button.tsx](../patterns/close-button.tsx) | Close control | Ghost `Button` in size `icon-sm`, `DialogClose` or `SheetClose` |
 | [copy-icon-button.tsx](../primitives/copy-icon-button.tsx) | Copy with result hint | Icon `Button` with `Tooltip` |
 | [file-row.tsx](../primitives/file-row.tsx) | File list row | `Item` with an icon or image |
-| [fold-section.tsx](../primitives/fold-section.tsx) | Foldable sidebar section | `Collapsible` in a `SidebarGroup` |
 | [icon-tile.tsx](../primitives/icon-tile.tsx) | Square icon holder | `Item` with an icon |
 | [letter-tile.tsx](../patterns/letter-tile.tsx) | Initial tile | `Avatar` with `AvatarFallback` |
 | [member-avatar.tsx](../../screens/member-avatar.tsx) | Member photo or initials | `Avatar` with `AvatarFallback` |
@@ -18,9 +17,6 @@ Don't import these files in new code. Use the replacement for each task. The [im
 | [resize-handle.tsx](../primitives/resize-handle.tsx) | Pane resize handle | `ResizableHandle` |
 | [section-label.tsx](../primitives/section-label.tsx) | Group heading | `FieldLegend`, `SidebarGroupLabel` or `DropdownMenuLabel` |
 | [segmented-control.tsx](../primitives/segmented-control.tsx) | Compact choice | Outline `ToggleGroup` for values or `Tabs` for panels |
-| [sidebar-row.ts](../primitives/sidebar-row.ts) | Sidebar row styles | `SidebarMenuButton` |
 | [tip.tsx](../patterns/tip.tsx) | Tooltip wrapper | `Tooltip` with `TooltipTrigger` and `TooltipContent` |
-| [title-tag.tsx](../primitives/title-tag.tsx) | Name or role tag | Secondary `Badge` |
 | [toast.tsx](../primitives/toast.tsx) | Brief notice | [shadcn's Base UI Toast](../COMPONENTS.md#alternatives) once installed |
-| [typing-dots.tsx](../primitives/typing-dots.tsx) | Typing indicator | `Spinner` sized to the surrounding text |
 | [warning-text.tsx](../primitives/warning-text.tsx) | Warning line | Destructive `Alert` or `FieldError` |
